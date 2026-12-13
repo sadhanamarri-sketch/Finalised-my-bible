@@ -40,6 +40,7 @@ TOGETHER = [("MINOR PROPHETS", "Hosea", "Malachi"), ("EPISTLES OF PAUL", "Romans
 MUSIC = 8.0                # seconds without the narrator's digital silence: closing music
 BLOCK = 10 * 60            # seconds of chapters matched together, by their text's length
 HEADING_PAUSES = (2.5, 1.7)  # the narrator's pauses before "Chapter two" and after it, about
+SILENCE = 1e-3             # quieter than this (RMS, -60 dB) is a pause: the narrator's are digital silence
 
 
 def kjv_text(osis_path):
@@ -160,7 +161,7 @@ def timed(path, chapters, out):
         q = [(qa, qb) for qa, qb in quiet if qa >= t0 - 0.5 and qb <= t1 + 0.5]
         texts = [[chapters[k][3]] + chapters[k][2] for k in range(i, last + 1)]
         groups = time_group(x[int(t0 * SR):int(t1 * SR)], texts, "en-us", q, offset=t0, begin_s=free, expected=expected,
-                            heading_pauses=HEADING_PAUSES)
+                            heading_pauses=HEADING_PAUSES, silence=SILENCE)
         upto = last if final else j
         for k in range(i, upto + 1):
             ga, _, verses, m = groups[k - i]
@@ -173,6 +174,17 @@ def timed(path, chapters, out):
         rate = 0.5 * rate + 0.5 * (anchor - m0["heading"]) / max(1, sum(letters[i:j + 1]))
         t0, free = max(t0 + 1.0, anchor - 8.0), 16.0
         i = j + 1
+    # The narrator's heading near where the matching put it: chapter starts there and, after a plain
+    # "Chapter two", verse 1 where the pause after it ends.
+    verse_one = {}
+    for k in range(n):
+        island = heading_island(quiet, found[k][2]["heading"])
+        if island is None: continue
+        a, raw_starts, m, block = found[k]
+        found[k] = (island[0] - 0.15, raw_starts, dict(m, heading=island[0]), block)
+        plain = chapters[k][3].count(".") == 1   # just "Chapter two.": no book's title, no psalm's
+        if plain and (len(raw_starts) < 2 or island[1] < raw_starts[1] - 0.3):
+            verse_one[k] = island[1]
     # How long the narrator takes over a heading and the pause after it, against espeak, so that verse 1
     # isn't put on a pause inside one ("Chapter … three", a psalm's title): refine's guard.
     syn, offsets, ssr = synth([ch[3] for ch in chapters], "en-us", 175)
@@ -191,6 +203,9 @@ def timed(path, chapters, out):
         last_end = b if k + 1 < n else narration_end(silences, raw_starts[-1], duration)
         starts = refine(raw_starts, unsure, [len(re.sub(r"\s+", "", t)) for t in verses], q, last_end,
                         head=(m["heading"], factor * said_len[k]), votes=m["votes"])
+        if k in verse_one:
+            starts[0] = verse_one[k]
+            unsure.discard(0)
         ends = []
         for v, st in enumerate(starts):
             if v + 1 < len(starts):
@@ -216,6 +231,20 @@ def timed(path, chapters, out):
     fits = [ch["corr"] for ch in result["chapters"].values() if ch["corr"] is not None]
     return out, (f"{n} chapters in {len(blocks)} blocks, length fit median {np.median(fits):.3f}, "
                  f"under 0.8: {sum(1 for f in fits if f < 0.8)}, block cost {max(bl['cost'] for bl in blocks):.2f} at most")
+
+
+def heading_island(quiet, t, reach=6.0, before=1.2, after=0.9, longest=2.6):
+    """The narrator's heading near [t]: speech of no more than [longest] seconds between a pause of at
+    least [before] seconds and one of at least [after] (2.5 s, "Chapter two", 2 s, verse 1), the one
+    starting nearest [t], within [reach]. Returns (where it starts, where the speech after it starts),
+    or None (some files have music between chapters instead)."""
+    longs = [(a, b) for a, b in quiet if b - a >= min(before, after)]
+    best = None
+    for (a1, b1), (a2, b2) in zip(longs, longs[1:]):
+        if b1 - a1 >= before and b2 - a2 >= after and 0.4 <= a2 - b1 <= longest and abs(b1 - t) <= reach:
+            if best is None or abs(b1 - t) < abs(best[0] - t):
+                best = (b1, b2)
+    return (round(best[0] - 0.08, 2), round(best[1] - 0.08, 2)) if best else None
 
 
 def narration_end(silences, after, duration):

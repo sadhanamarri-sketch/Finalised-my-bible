@@ -116,8 +116,12 @@ def _bank(sr, nfft, nfilt=26):
 
 DCT = np.cos(np.pi / 26 * (np.arange(26)[None, :] + 0.5) * np.arange(13)[:, None]).astype(np.float32)
 
-def mfcc(x, sr=SR, normalise=True):
-    """12 cepstral coefficients every 20 ms (32 ms windows), normalised over the whole signal."""
+SILENT = -2.0         # every coefficient of a silent frame, when silence is marked (mfcc's [silence])
+
+def mfcc(x, sr=SR, normalise=True, silence=None):
+    """12 cepstral coefficients every 20 ms (32 ms windows), normalised over the whole signal. With
+    [silence] (a level, RMS), frames quieter than that are all one point (SILENT), away from speech,
+    normalised over the rest: silence then matches silence and nothing else."""
     win, hop = round(0.032 * sr), round(STEP * sr)
     nfft = 1 << (win - 1).bit_length()
     fb = _bank(sr, nfft)
@@ -130,7 +134,15 @@ def mfcc(x, sr=SR, normalise=True):
         idx = np.arange(win)[None, :] + hop * np.arange(s, e)[:, None]
         pw = np.abs(np.fft.rfft(x[idx] * w, nfft)) ** 2 / nfft
         out[s:e] = (np.log(pw @ fb.T + 1e-10) @ DCT.T)[:, 1:]
-    return (out - out.mean(0)) / (out.std(0) + 1e-8) if normalise else out
+    if silence is None or n == 0:
+        return (out - out.mean(0)) / (out.std(0) + 1e-8) if normalise else out
+    raw = np.asarray(x, np.float32)
+    level = np.array([np.sqrt(np.mean(raw[hop * i:hop * i + win] ** 2)) for i in range(n)])
+    quiet = level < silence
+    voiced = out[~quiet] if (~quiet).sum() > 10 else out
+    out = (out - voiced.mean(0)) / (voiced.std(0) + 1e-8)
+    out[quiet] = SILENT
+    return out
 
 
 # ---- espeak ----
@@ -322,21 +334,22 @@ def time_chapter(real, texts, voice, quiet, offset=0.0, spread=(0.88, 1.0, 1.12)
 
 
 def time_group(real, chapters, voice, quiet, offset=0.0, spread=(0.88, 1.0, 1.12), base=160, begin_s=None,
-               expected=None, heading_pauses=None):
+               expected=None, heading_pauses=None, silence=None):
     """Verse timings for a recording [real] of one or more chapters read one after another, with no
     join between them ([chapters]: each chapter's texts, its heading first). Matched as one reading,
     then split at the headings. Returns, per chapter, (start, end, [[start, end] per verse], metrics)
     in file seconds. With [begin_s], the reading is found inside the recording (match_within): it
     starts somewhere in its first [begin_s] seconds and may end before it does, [expected] seconds
     long by a guess. [heading_pauses]: (before, after) seconds of quiet the reading keeps around each
-    heading, as long as the narrator's, so that headings meet headings."""
+    heading, as long as the narrator's, so that headings meet headings. [silence]: mfcc's, for a
+    narrator whose pauses are silent."""
     texts = [t for ch in chapters for t in ch]
     keep = None
     if heading_pauses:
         keep = []
         for c, ch in enumerate(chapters):
             keep += [heading_pauses[1]] + [KEEP_GAP] * (len(ch) - 2) + [heading_pauses[0] if c + 1 < len(chapters) else KEEP_GAP]
-    A = mfcc(real)
+    A = mfcc(real, silence=silence)
     syn, _, ssr = synth(texts, voice, base, keep)
     length = expected if expected else len(real) / SR
     pace = min(max(base * (len(syn) / ssr) / length, 80 / spread[0]), 400)
@@ -344,10 +357,11 @@ def time_group(real, chapters, voice, quiet, offset=0.0, spread=(0.88, 1.0, 1.12
     votes, raws, edges, ends, costs = [], [], 0, [], []
     for rate in rates:
         syn, starts, ssr = synth(texts, voice, rate, keep)
+        B = mfcc(syn, ssr, silence=silence)
         if begin_s is None:
-            first, edge = match_diag(A, mfcc(syn, ssr))
+            first, edge = match_diag(A, B)
         else:
-            first, end, edge, cost = match_within(A, mfcc(syn, ssr), begin_s, length)
+            first, end, edge, cost = match_within(A, B, begin_s, length)
             ends.append(end * STEP); costs.append(cost)
         edges += edge
         raw = [offset + first[min(int(s / STEP), len(first) - 1)] * STEP for s in starts]
