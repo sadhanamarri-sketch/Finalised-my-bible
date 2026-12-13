@@ -334,7 +334,7 @@ def time_chapter(real, texts, voice, quiet, offset=0.0, spread=(0.88, 1.0, 1.12)
 
 
 def time_group(real, chapters, voice, quiet, offset=0.0, spread=(0.88, 1.0, 1.12), base=160, begin_s=None,
-               expected=None, heading_pauses=None, silence=None):
+               expected=None, heading_pauses=None, silence=None, interlude=None):
     """Verse timings for a recording [real] of one or more chapters read one after another, with no
     join between them ([chapters]: each chapter's texts, its heading first). Matched as one reading,
     then split at the headings. Returns, per chapter, (start, end, [[start, end] per verse], metrics)
@@ -342,13 +342,18 @@ def time_group(real, chapters, voice, quiet, offset=0.0, spread=(0.88, 1.0, 1.12
     starts somewhere in its first [begin_s] seconds and may end before it does, [expected] seconds
     long by a guess. [heading_pauses]: (before, after) seconds of quiet the reading keeps around each
     heading, as long as the narrator's, so that headings meet headings. [silence]: mfcc's, for a
-    narrator whose pauses are silent."""
-    texts = [t for ch in chapters for t in ch]
+    narrator whose pauses are silent. A chapter whose heading is None has none read (a narrator who
+    doesn't say "Chapter two"): its 'heading' is where its first verse starts, and the reading keeps
+    [interlude] seconds of quiet before it (or heading_pauses' first) for the music between chapters."""
+    texts = [t for ch in chapters for t in ch if t is not None]
     keep = None
     if heading_pauses:
         keep = []
         for c, ch in enumerate(chapters):
-            keep += [heading_pauses[1]] + [KEEP_GAP] * (len(ch) - 2) + [heading_pauses[0] if c + 1 < len(chapters) else KEEP_GAP]
+            nxt = chapters[c + 1] if c + 1 < len(chapters) else None
+            if ch[0] is not None: keep.append(heading_pauses[1])
+            keep += [KEEP_GAP] * (len(ch) - 2)
+            keep.append(KEEP_GAP if nxt is None else heading_pauses[0] if nxt[0] is not None or interlude is None else interlude)
     A = mfcc(real, silence=silence)
     syn, _, ssr = synth(texts, voice, base, keep)
     length = expected if expected else len(real) / SR
@@ -382,14 +387,16 @@ def time_group(real, chapters, voice, quiet, offset=0.0, spread=(0.88, 1.0, 1.12
 
     out, at = [], 0
     for c, ch in enumerate(chapters):
-        h, n = at, len(ch)
-        idx = range(h + 1, h + n)
+        read = ch[0] is not None                   # its heading is read
+        h, n = at, len(ch) if read else len(ch) - 1  # where its heading (or first verse) is in texts, how many
+        idx = range(h + 1, h + n) if read else range(h, h + n)
+        v1 = idx[0]
         verses = [[round(float(starts[k]), 2), round(end_before(k), 2)] for k in idx]
         inside = sum(1 for k in idx if any(a - 0.25 <= raw[k] <= b + 0.25 for a, b in quiet if a <= raw[k] + 1 and b >= raw[k] - 1))
         lengths = np.array([len(re.sub(r'\s+', '', texts[k])) for k in idx], float)
         durs = np.array([e - s for s, e in verses])
         corr = float(np.corrcoef(durs[:-1], lengths[:-1])[0, 1]) if len(durs) >= 6 else None
-        metrics = {'on_pause': round(inside / max(1, n - 1), 3), 'unsure': [k - h for k in idx if spread_[k] > 0.3],
+        metrics = {'on_pause': round(inside / max(1, len(idx)), 3), 'unsure': [k - v1 + 1 for k in idx if spread_[k] > 0.3],
                    'edge': edges, 'rates': rates, 'group': len(chapters),
                    'corr': None if corr is None or np.isnan(corr) else round(corr, 3),
                    'heading': round(float(starts[h]), 2),

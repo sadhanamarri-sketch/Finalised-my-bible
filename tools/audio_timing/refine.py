@@ -88,5 +88,30 @@ def heading_factor(gaps, lengths, fallback=None):
     return float(np.median(ratios)) if len(ratios) >= 3 or fallback is None else fallback
 
 
+def short_words(starts, quiet, word=0.45, ratio=1.3, more=0.25):
+    """A verse start beside a short word that stands alone between two pauses ("So | Naomi returned",
+    "of me. | But if ye"), on the shorter pause: moved to the longer one's end, which is where a narrator
+    pauses between verses. Verse 1 stays. Returns the starts and the verses (1-based) moved."""
+    out, moved = list(starts), []
+    for k in range(1, len(starts)):
+        s = starts[k]
+        i = min(range(len(quiet)), key=lambda j: abs(quiet[j][1] - 0.08 - s), default=None)
+        if i is None or abs(quiet[i][1] - 0.08 - s) > 0.05: continue
+        a, b = quiet[i]
+        best, longest = None, 0.0
+        if i > 0:              # the word starts this verse
+            pa, pb = quiet[i - 1]
+            if a - pb <= word and pb - pa >= ratio * (b - a) and (pb - pa) - (b - a) >= more:
+                best, longest = pb - 0.08, pb - pa
+        if i + 1 < len(quiet):  # the word ends the verse before
+            na, nb = quiet[i + 1]
+            if na - b <= word and nb - na >= ratio * (b - a) and (nb - na) - (b - a) >= more and nb - na > longest:
+                best = nb - 0.08
+        if best is not None and best > out[k - 1] + 0.5 and (k + 1 == len(starts) or best < starts[k + 1] - 0.5):
+            out[k] = round(best, 2)
+            moved.append(k + 1)
+    return out, moved
+
+
 def letters(text):
     return len(re.sub(r'\s+', '', text))
