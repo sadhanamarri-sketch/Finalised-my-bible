@@ -1460,7 +1460,7 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     line there.
     *In steps:* 1. the Reader, a verse's sheet and the books (built 23 Dec); 2. read aloud and Verse Scroll (built 23 Dec);
     3. Search (by voice; "యోహాను 3:16" and "యోహాను మూడు పదహారు" open the verse; సమాధానం finds సమాధానము),
-    Highlighted Verses and Cross References; 4. Settings, widgets, reminders and the tour.
+    Highlighted Verses and Cross References (built 23 Dec); 4. Settings, widgets, reminders and the tour.
 
 ## Noted 30 Oct 2026
 
