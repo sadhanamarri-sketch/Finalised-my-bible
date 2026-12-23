@@ -65,6 +65,24 @@ class TeluguReferenceTest {
         assertEquals(TypedPlace("love", BiblePlace.Book("Psalms")), typedPlace("love in psalms"))
     }
 
+    @Test fun aBooksNameBesideTheWords() {
+        fun assertIn(place: BiblePlace, vararg typed: String) = typed.forEach { assertEquals(it, TypedPlace("ప్రేమ", place), typedPlace(it)) }
+        assertIn(BiblePlace.Book("Psalms"), "ప్రేమ కీర్తనలు", "కీర్తనలు ప్రేమ", "ప్రేమ కీర్తనల గ్రంథము")
+        assertIn(BiblePlace.Book("Romans"), "ప్రేమ రోమీయులకు", "రోమీయులు ప్రేమ")
+        assertIn(BiblePlace.Book("Genesis"), "ప్రేమ ఆదికాండం", "ఆదికాండము ప్రేమ")
+        assertIn(BiblePlace.Book("Acts"), "ప్రేమ అపొస్తలుల కార్యములు", "అపొస్తలుల కార్యాలు ప్రేమ")
+        assertIn(BiblePlace.Book("1 John"), "ప్రేమ 1 యోహాను", "మొదటి యోహాను ప్రేమ")
+        assertIn(BiblePlace.Book("1 Corinthians"), "ప్రేమ 1 కొరింథీయులకు", "1 కొరింథీయులు ప్రేమ")
+        assertIn(BiblePlace.Book("John"), "ప్రేమ యోహాను సువార్త", "యోహాను సువార్త ప్రేమ")
+        assertIn(BiblePlace.Book("Revelation"), "ప్రేమ ప్రకటన గ్రంథం")
+        assertIn(BiblePlace.Chapter("John", 15), "ప్రేమ యోహాను 15", "యోహాను 15 ప్రేమ", "యోహాను పదిహేనవ అధ్యాయం ప్రేమ")
+        assertIn(BiblePlace.Chapter("Psalms", 119), "ప్రేమ కీర్తన 119", "కీర్తనలు 119 ప్రేమ")
+        assertEquals(TypedPlace("దేవుని ప్రేమ", BiblePlace.Book("Psalms")), typedPlace("దేవుని ప్రేమ కీర్తనలు"))
+        // People, words, books alone and verses: searched for as they always were.
+        for (q in listOf("యోహాను ప్రేమ", "దానియేలు ప్రార్థన", "యూదా రాజు", "క్రొత్త కీర్తన", "దేవుని కార్యములు", "ప్రకటన ప్రేమ", "హెబ్రీయుల దేవుడు", "కీర్తనలు", "ప్రకటన గ్రంథము",
+            "కీర్తనలు ఇరవై మూడు", "యోహాను 3:16", "యోహాను 3:16 ప్రేమ", "యోహాను 3 16 18", "ప్రేమ యోహాను 99")) assertNull(q, typedPlace(q))
+    }
+
     @Test fun todaysSpellings() {
         fun found(query: String, text: String) = TeluguSearch.search(query, listOf(Verse("John", 1, 1, text, teluguText = text))).exactCount == 1
         assertEquals(true, found("సమాధానం", "సమాధానము మీకు"))

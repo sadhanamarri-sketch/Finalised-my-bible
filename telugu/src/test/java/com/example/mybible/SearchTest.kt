@@ -44,6 +44,9 @@ class SearchTest : AppTest() {
         search("యోహాను 15లో ప్రేమ")
         assertTrue(found().isNotEmpty() && found().all { it.startsWith("John 15:") })
         assertNoEnglish("in a chapter"); shot("63-in-a-chapter")
+        search("ప్రేమ కీర్తనలు")
+        assertTrue(found().isNotEmpty() && found().all { it.startsWith("Psalms ") })
+        assertNoEnglish("in a book"); shot("68-in-a-book")
         app { viewModel.clearSearchInput() }
 
         search("పౌలు ప్రార్థన"); assertNoEnglish("in Paul's letters"); shot("64-paul")

@@ -1477,7 +1477,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Another search in place of the words searched for ("Did you mean"), where a place was typed with them, there. */
     fun searchInstead(words: String) {
         val typed = typedPlaceSet
-        searchFromHistory(if (typed == null) words else words + _searchQuery.value.trim().removePrefix(typed.words))
+        searchFromHistory(if (typed == null) words else _searchQuery.value.trim().replaceFirst(typed.words, words))
     }
 
     // The word chips picked under the search box ("loveth", "KJV: charity", "Greek agapē"): only

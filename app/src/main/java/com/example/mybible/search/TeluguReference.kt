@@ -7,8 +7,8 @@ import com.example.mybible.ui.components.BOOK_CHAPTER_COUNTS
 
 /**
  * References typed or said in Telugu, for the Telugu app's Search: "యోహాను 3:16", "యోహాను మూడు పదహారు",
- * "మొదటి కొరింథీయులకు 13వ అధ్యాయం"; and a place to look in: "కీర్తనలలో ప్రేమ", "ప్రేమ యోహాను 15లో".
- * Books go by their names, everyday spellings of them, or a name's beginning.
+ * "మొదటి కొరింథీయులకు 13వ అధ్యాయం"; and a place to look in: "కీర్తనలలో ప్రేమ", "ప్రేమ యోహాను 15లో",
+ * or only its name beside the words, "ప్రేమ కీర్తనలు". Books go by their names, everyday spellings of them, or a name's beginning.
  */
 object TeluguReference {
 
@@ -42,7 +42,7 @@ object TeluguReference {
         }
     }
 
-    /** The book, or chapter of one, that [query] says to look in ("…లో"), at its start or its end. */
+    /** The book, or chapter of one, that [query] says to look in ("…లో", or only its name), at its start or its end. */
     fun typedPlace(query: String): TypedPlace? {
         val tokens = tokensOf(query)
         for (at in tokens.indices) {
@@ -55,8 +55,49 @@ object TeluguReference {
                 if (words.length >= 2) return TypedPlace(words, place)
             }
         }
+        return if (parse(query) != null) null else placeBeside(query, tokens)
+    }
+
+    // The place whose name alone is beside the words: "ప్రేమ కీర్తనలు", "యోహాను 15 ప్రేమ".
+    private fun placeBeside(query: String, tokens: List<Token>): TypedPlace? {
+        for (atStart in listOf(true, false)) for (length in tokens.size downTo 1) {
+            val named = if (atStart) tokens.take(length) else tokens.takeLast(length)
+            val (book, numbers) = bookAndNumbers(named, loose = false) ?: continue
+            if (!isSurelyABook(named, book, numbers)) continue
+            val rest = if (atStart) tokens.drop(length) else tokens.dropLast(length)
+            // Only the book ("ప్రకటన గ్రంథము"), a verse of it ("యోహాను 3:16 ప్రేమ"), or numbers beside it: no place to look in.
+            if (numbers.size > 1 || rest.none { t -> !t.text[0].isDigit() && fold(t.text) !in ABOUT_A_BOOK + BESIDE_A_NUMBER }) return null
+            val place = when {
+                numbers.isEmpty() -> BiblePlace.Book(book)
+                numbers[0] in 1..(BOOK_CHAPTER_COUNTS[book] ?: 0) -> BiblePlace.Chapter(book, numbers[0])
+                else -> return null
+            }
+            val words = if (atStart) query.substring(rest.first().start) else query.substring(0, rest.last().end)
+            return words.trim().takeIf { it.length >= 2 }?.let { TypedPlace(it, place) }
+        }
         return null
     }
+
+    // Many books' names are people's, and are searched for as those: యోహాను ప్రేమ. Without "లో" one is the
+    // book when it's called a book ("యోహాను సువార్త"), has a chapter or its own number ("1 యోహాను"), or is
+    // no one's name; and that one whole: "క్రొత్త కీర్తన" is a new song, "దేవుని కార్యములు" his works.
+    private fun isSurelyABook(named: List<Token>, book: String, numbers: List<Int>): Boolean {
+        val words = named.map { fold(it.text) }
+        if (words.first() in ABOUT_A_BOOK) return false
+        if (words.any { it in A_BOOK }) return true
+        if (numbers.isNotEmpty()) return named.last().text[0].isDigit() || words.any { it in A_CHAPTER } || book in ONLY_BOOKS
+        val volume = BOOKS.first { it.name == book }.volume
+        if (volume == null && book !in ONLY_BOOKS) return false
+        val name = named.drop(if (volume == null) 0 else 1).joinToString("") { it.text }
+        val whole = TeluguBooks.nameOf(book)!!.dropWhile { it.isDigit() }.replace(" ", "")
+        return fold(name) in setOf(whole, whole.replace(Regex("లకు$"), "లు")).map(::fold)
+    }
+
+    // The books whose names are no person's, nor a word used as often: not న్యాయాధిపతులు nor ప్రకటన.
+    private val ONLY_BOOKS = setOf(
+        "Genesis", "Exodus", "Leviticus", "Numbers", "Deuteronomy", "Psalms", "Proverbs", "Ecclesiastes", "Song of Solomon",
+        "Lamentations", "Acts", "Romans", "Galatians", "Ephesians", "Philippians", "Colossians", "Hebrews"
+    )
 
     // "కీర్తనల" of "కీర్తనలలో" and "కీర్తనల్లో"; "" of the "లో" after a number.
     private fun withoutIn(word: String): String? =
@@ -111,6 +152,9 @@ object TeluguReference {
 
     private val LETTER = setOf("పత్రిక", "పత్రికలొ").map(::fold).toSet()
     private val ABOUT_A_BOOK = setOf("గ్రంథము", "పుస్తకము", "సువార్త", "పత్రిక", "వ్రాసిన", "రాసిన").map(::fold).toSet()
+
+    private val A_BOOK = setOf("గ్రంథము", "పుస్తకము", "సువార్త", "పత్రిక").map(::fold).toSet()
+    private val A_CHAPTER = setOf("అధ్యాయము", "వ").map(::fold).toSet()
 
     // Names the books also go by, besides the Telugu Bible's own.
     private val ALSO = mapOf(
