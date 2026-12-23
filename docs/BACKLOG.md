@@ -1990,7 +1990,7 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     keeps the place. Not taken for a place with no chapter after them: hebrew, number, act, song, judge, king
     ("written in Hebrew"). The counts by source aren't shown anywhere now, so they stay by book.
 
-73. **1 and 2 chosen 23 Dec ("good"), waiting for "build".** **Reader: how the read aloud pill behaves.** "I wanna change the way read
+73. **Done 23 Dec** (to try on the phone). **Reader: how the read aloud pill behaves.** "I wanna change the way read
     aloud pill behaves.. give me suggestions"
     *Now (34, 40, 41):* playing, the full pill (previous, play, next, verse, language, sleep, settings, stop) draws
     in to a round button 4 seconds after it's touched; a tap on that opens it, so a pause takes two taps.
@@ -2014,3 +2014,9 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     past its edge, so it's no harder to hit.
     *Undo in the middle* ("can undo be just sitting at center?"): yes, at the bottom in the middle, level with the
     mini pill rather than stacked on it; just over the controls when they're open. Next chapter the same.
+    *Built, all of it* ("yes build it"). The bar's buttons are 34 wide, so "Song of Solomon 8:14" fits at 360. Undo sits
+    over a mini pill naming another chapter's verse, which can reach the middle. Paused, the pill stays as it is,
+    in full or mini. The "Paused" bar in a verse's sheet is the new one too.
+    *Tried here* on the real pill, drawn and tapped with Robolectric (added for that alone, not kept): the taps
+    on it, just past its edge, on ⌃'s row and on Undo; long names; a sleep timer; its drawing in. Not the Reader
+    around it: the 3, 4 and 8 seconds, Back, and Undo and Next chapter coming up.

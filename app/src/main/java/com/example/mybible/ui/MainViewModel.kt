@@ -726,7 +726,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * The Reader's chapter, read aloud from [fromVerse] to the chapter's end, or on past it as Read until
-     * says: a reading started (from the menu, a verse's sheet, the bar's Read here or Next chapter). In
+     * says: a reading started (from the menu, a verse's sheet, or Next chapter). In
      * Telugu or both, the Reader's Telugu lines come on with it (see teluguForReading).
      */
     fun readChapterAloud(book: String, chapter: Int, fromVerse: Int) {

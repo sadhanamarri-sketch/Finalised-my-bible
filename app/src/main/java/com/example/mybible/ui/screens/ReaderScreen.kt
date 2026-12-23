@@ -1,6 +1,7 @@
 package com.example.mybible.ui.screens
 
 import androidx.compose.animation.*
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -111,12 +112,15 @@ private const val TAP_HINT_MS = 8_000L
 // Reading aloud, how long after the page is let go (looked around by hand) it goes back to the verse being read.
 private const val LOOK_AROUND_MS = 5_000L
 
-// How long the reading bar shows in full as a reading starts, before it draws in to its round button.
+// How long the reading bar shows in full as a reading starts, before it draws in to its mini pill.
 private const val BAR_INTRO_MS = 3_000L
 
-// While it reads, how long the full bar stays after a tap on its round button brought it back (or after it
+// While it reads, how long the full bar stays after a tap on its mini pill brought it back (or after it
 // was last touched), before it draws in again, as a video player's controls do.
 private const val BAR_OPEN_MS = 4_000L
+
+// And with its other controls open (language, sleep timer, settings).
+private const val BAR_MORE_MS = 8_000L
 
 // Reading aloud, how long the pill stays after the reading starts or plays on (or after the page is let go,
 // the pill brought back by a scroll up), before it drops away and the bar goes down into its place.
@@ -571,7 +575,7 @@ fun ReaderScreen(
         listState.animateScrollBy(item.offset + item.size / 2f - (layout.viewportStartOffset + layout.viewportEndOffset) / 2f)
     }
 
-    // Where a reading started from the menu (or the bar's Read here) begins: the verse jumped to; in Blur
+    // Where a reading started from the menu begins: the verse jumped to; in Blur
     // Mode, the sharp one; otherwise the first verse wholly on screen.
     fun startingVerse(): Int {
         focusedVerseNumber?.let { return it }
@@ -735,7 +739,7 @@ fun ReaderScreen(
     LaunchedEffect(followingAlong, lookingAround) {
         viewModel.readerFollowsReading = followingAlong && !lookingAround
     }
-    // Follow (and the bar's verse): back to the verse being read, which is then kept in view again; from the
+    // The bar's verse, tapped: back to the verse being read, which is then kept in view again; from the
     // chapter it went on from while the page was looked around, on to it. Not [always] (the page let go a
     // while): only as far as it takes, to the middle in Blur Mode, and otherwise only if it's out of view.
     fun followReading(always: Boolean = true) {
@@ -784,27 +788,27 @@ fun ReaderScreen(
         xrefFocusActive = false
     }
 
-    // The reading bar: in full for a moment as a reading starts, then, while it plays, drawn in to its round
-    // button; in full again while it's paused. The button's ring: how far through its chapter the reading is.
-    // A tap on the button brings the full bar back for a moment (BAR_OPEN_MS), kept while it's being used
-    // (each touch on it starting the moment again), its settings are open or its sleep timer's menu.
-    var barIntroDone by remember { mutableStateOf(false) }
-    var barOpen by remember { mutableStateOf(false) }
+    // The reading bar: in full for a moment as a reading starts, then, while it plays, drawn in to its mini
+    // pill (pause, and the verse), whose gold edge is how far through its chapter the reading is. A tap on
+    // the verse there brings the full bar back for a moment (BAR_OPEN_MS, longer with its other controls
+    // open), kept while it's being used (each touch on it starting the moment again), its settings are open or
+    // its sleep timer's menu. Paused, it stays as it is, in full or drawn in.
+    var barOpen by remember { mutableStateOf(true) }
+    var barMore by remember { mutableStateOf(false) }
     var barTouches by remember { mutableIntStateOf(0) }
     var barMenuOpen by remember { mutableStateOf(false) }
     LaunchedEffect(readingInReader) {
-        barIntroDone = false
-        barOpen = false
-        if (!readingInReader) return@LaunchedEffect
-        delay(BAR_INTRO_MS)
-        barIntroDone = true
+        barOpen = true
+        barMore = false
+        barTouches = 0
     }
-    LaunchedEffect(barOpen, barTouches, readAloudSheetOpen, barMenuOpen) {
-        if (!barOpen || readAloudSheetOpen || barMenuOpen) return@LaunchedEffect
-        delay(BAR_OPEN_MS)
+    LaunchedEffect(listening, barOpen, barMore, barTouches, readAloudSheetOpen, barMenuOpen) {
+        if (!listening || !barOpen || readAloudSheetOpen || barMenuOpen) return@LaunchedEffect
+        delay(if (barMore) BAR_MORE_MS else if (barTouches == 0) BAR_INTRO_MS else BAR_OPEN_MS)
         barOpen = false
+        barMore = false
     }
-    val compactBar = listening && barIntroDone && !barOpen
+    val compactBar = readingInReader && !barOpen
     var barWasCompact by remember { mutableStateOf(false) }
     SideEffect { if (readingInReader) barWasCompact = compactBar }
 
@@ -840,7 +844,7 @@ fun ReaderScreen(
 
     // Tap-to-reveal: with the pill hidden, a tap on the page brings it back (and does nothing else).
     // On the page only (see the AnimatedContent below), not the whole screen, so the reading bar and
-    // what it offers over the page (Follow, its play button, Undo) take a tap at once instead of the
+    // what it offers over the page (its play button, Undo) take a tap at once instead of the
     // first only bringing the pill back. In the page's own modifier chain rather than a separate
     // full-screen sibling Box drawn over the LazyColumn: a sibling overlay depends on Compose's sibling
     // hit-test order to "win" against LazyColumn's own gesture detectors — that order isn't part of
@@ -1710,7 +1714,16 @@ fun ReaderScreen(
                 onCancelSleep = viewModel::cancelSleep,
                 modifier = barModifier,
                 compact = compact,
+                more = barMore,
+                onMore = { barMore = it },
+                elsewhere = readingElsewhere,
                 onOpen = { barOpen = true; barTouches++ },
+                onBack = {
+                    readAloudState.verse?.let { reading ->
+                        lookingAround = false
+                        viewModel.jumpToVerse(reading.book, reading.chapter, reading.verse, focusVerse = false)
+                    }
+                },
                 onUsed = { barOpen = true; barTouches++ },
                 onMenu = { barMenuOpen = it },
                 progress = readingProgress
@@ -1817,16 +1830,18 @@ fun ReaderScreen(
             )
         } else {
             // Reading aloud: its bar just over the pill — staying on screen while the pill hides, down where
-            // the pill was, and drawn in to a round button at the right while it plays — and over it, what
-            // the bar offers for now: the one-time hint, Next chapter once a chapter's been read through, Back
-            // and Read here while another chapter is on screen, Follow when the verse being read is scrolled
-            // out of view, and Undo after a tap moved the reading.
+            // the pill was, and drawn in to a mini pill at the right while it plays — and what it offers for
+            // now, in the middle: Undo after a tap moved the reading, Next chapter once one's been read
+            // through. Level with the mini pill, and over the bar in full (or the mini pill naming another
+            // chapter's verse, which needs the room). Over them, the one-time hint.
             val nextChapterOffer = chapterReadThrough?.takeIf { !readingInReader }
             val pillHeight = with(density) { bottomOverlayHeightPx.toDp() }
-            // While the bar's drawn in to its button, what it offers lines up with the button's right edge.
-            val offerPlace = if (compactBar) Modifier.padding(end = 16.dp) else Modifier
+            val offerUp by animateDpAsState(
+                targetValue = if (!readingInReader || (compactBar && !readingElsewhere)) 0.dp else with(density) { readAloudBarHeightPx.toDp() },
+                label = "offerUp"
+            )
             Column(
-                horizontalAlignment = if (compactBar) Alignment.End else Alignment.CenterHorizontally,
+                horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -1836,48 +1851,27 @@ fun ReaderScreen(
                     .graphicsLayer { translationY = barsHiddenProgress * (pillHeight + 10.dp).toPx() }
             ) {
                 if (tapHintDue) {
-                    ReadAloudHint(
-                        "Tap a verse to hear it \u00b7 Pause for highlights and notes",
-                        Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 32.dp)
-                    )
+                    ReadAloudHint("Tap a verse to hear it \u00b7 Pause for highlights and notes", Modifier.padding(horizontal = 32.dp))
                 }
-                val reading = readAloudState.verse
-                when {
-                    nextChapterOffer != null -> ReadAloudOffer(
-                        text = "End of ${nextChapterOffer.first} ${nextChapterOffer.second}",
-                        actions = listOf("Next chapter" to { viewModel.readNextChapter() }),
-                        modifier = offerPlace
-                    )
-                    readingElsewhere && reading != null -> ReadAloudOffer(
-                        text = "Reading ${reading.label}",
-                        actions = listOf(
-                            "Back" to { viewModel.jumpToVerse(reading.book, reading.chapter, reading.verse, focusVerse = false) },
-                            "Read here" to { readAloudFrom(startingVerse()) }
-                        ),
-                        modifier = offerPlace
-                    )
-                    beingReadOutOfView -> ReadAloudOffer(text = null, actions = listOf("Follow" to { followReading() }), modifier = offerPlace)
-                }
-                readingMovedFrom?.let { from ->
-                    val here = reading != null && from.book == reading.book && from.chapter == reading.chapter
-                    ReadAloudOffer(
-                        text = "From " + if (here) "${from.chapter}:${from.verse}" else from.label,
-                        actions = listOf("Undo" to { viewModel.undoReadingMove() }),
-                        modifier = offerPlace
-                    )
-                }
-                // Coming as a reading starts, and, as it stops, fading and dropping away as it was.
-                AnimatedVisibility(
-                    visible = readingInReader,
-                    enter = fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 2 },
-                    exit = fadeOut(tween(200)) + slideOutVertically(tween(200)) { it / 2 }
-                ) {
-                    readingBar(
-                        Modifier
-                            .onGloballyPositioned { readAloudBarHeightPx = it.size.height }
-                            .testTag("read_aloud_bar"),
-                        if (readingInReader) compactBar else barWasCompact
-                    )
+                Box(contentAlignment = Alignment.BottomCenter, modifier = Modifier.fillMaxWidth()) {
+                    // Coming as a reading starts, and, as it stops, fading and dropping away as it was.
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = readingInReader,
+                        enter = fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 2 },
+                        exit = fadeOut(tween(200)) + slideOutVertically(tween(200)) { it / 2 }
+                    ) {
+                        readingBar(
+                            Modifier
+                                .onGloballyPositioned { readAloudBarHeightPx = it.size.height }
+                                .testTag("read_aloud_bar"),
+                            if (readingInReader) compactBar else barWasCompact
+                        )
+                    }
+                    val offerPlace = Modifier.padding(bottom = offerUp)
+                    when {
+                        nextChapterOffer != null -> ReadAloudOffer("Next chapter", { viewModel.readNextChapter() }, offerPlace)
+                        readingMovedFrom != null -> ReadAloudOffer("Undo", { viewModel.undoReadingMove() }, offerPlace)
+                    }
                 }
             }
 

@@ -7,6 +7,22 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.speech.tts.TextToSpeech
 import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -16,10 +32,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -66,7 +80,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
@@ -134,15 +147,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * The Reader's reading-aloud bar, over its bottom pill while a chapter is read aloud: previous (held, back
- * to the chapter's first verse), play or pause, next, the verse being read (tap it to go to it), the
- * language it's read in (a tap changes it), the sleep timer (the time left while one's set), the
- * settings, and stop.
+ * to the chapter's first verse), play or pause, next, the verse being read (tap it to go to it), what else
+ * there is ([more], over it: the language it's read in, a tap changing it, the sleep timer, the time left
+ * while one's set, and the settings), and stop.
  *
- * Given [compact] (over the pill; not with a verse's sheet), it's drawn in to a small round button at its
- * right while that's true, the reading playing: a sign of reading, in a ring that fills, gold, as the
- * chapter's read ([progress], 0 to 1), the bar laid across the whole width ([modifier]'s) for it. A tap on
- * the button asks for the full bar ([onOpen]), as a video player's controls; [onUsed] is told of each touch
- * on the full bar, and [onMenu] whether the sleep timer's menu is open, so it's kept while it's in use.
+ * Given [compact] (over the pill; not with a verse's sheet), it's drawn in to a mini pill at its right while
+ * that's true: play or pause and the verse ("3:16"), a gold edge going round it as the chapter's read
+ * ([progress], 0 to 1), the bar laid across the whole width ([modifier]'s) for it. A tap on the verse asks for
+ * the full bar ([onOpen]), as a video player's controls; [elsewhere], another chapter being on screen, it
+ * says which it is ("John 3:16") and goes back to it ([onBack]). [onUsed] is told of each touch on the full
+ * bar, and [onMenu] whether the sleep timer's menu is open, so it's kept while it's in use.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -161,137 +175,189 @@ fun ReadAloudBar(
     onSleepIn: (Int) -> Unit,
     onSleepAtChapterEnd: () -> Unit,
     onCancelSleep: () -> Unit,
+    more: Boolean,
+    onMore: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean? = null,
     progress: Float = 0f,
+    elsewhere: Boolean = false,
     onOpen: () -> Unit = {},
+    onBack: () -> Unit = {},
     onUsed: () -> Unit = {},
     onMenu: (Boolean) -> Unit = {}
 ) {
     val playing = state.status == ReadAloudState.Status.PLAYING
     val haptics = LocalHapticFeedback.current
+    val ink = MaterialTheme.colorScheme.onSurface
     val color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f)
     val controls: @Composable () -> Unit = {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
-        ) {
-            // Previous: the verse again, or early in it the one before; held, the chapter from its first verse.
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .combinedClickable(
-                        role = Role.Button,
-                        onClickLabel = "Previous verse",
-                        onLongClickLabel = "Read from the start of the chapter",
-                        onLongClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onChapterStart()
-                        },
-                        onClick = onPrevious
+        Column(modifier = Modifier.width(IntrinsicSize.Max).padding(horizontal = 6.dp)) {
+            AnimatedVisibility(
+                visible = more,
+                enter = expandVertically(tween(MORE_MS), expandFrom = Alignment.Top) + fadeIn(tween(MORE_MS)),
+                exit = shrinkVertically(tween(MORE_MS), shrinkTowards = Alignment.Top) + fadeOut(tween(MORE_MS))
+            ) {
+                Column {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        ReadLanguageButton(language, ink, onLanguage)
+                        SleepTimerButton(state, sleepLeft, onSleepIn, onSleepAtChapterEnd, onCancelSleep, onMenu = onMenu)
+                        IconButton(onClick = onSettings, modifier = Modifier.size(38.dp)) {
+                            Icon(Icons.Default.Tune, contentDescription = "Reading aloud settings", tint = ink, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), modifier = Modifier.padding(horizontal = 6.dp))
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth().height(BAR_HEIGHT)
+            ) {
+                // Previous: the verse again, or early in it the one before; held, the chapter from its first verse.
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(34.dp, BAR_HEIGHT)
+                        .clip(CircleShape)
+                        .combinedClickable(
+                            role = Role.Button,
+                            onClickLabel = "Previous verse",
+                            onLongClickLabel = "Read from the start of the chapter",
+                            onLongClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onChapterStart()
+                            },
+                            onClick = onPrevious
+                        )
+                ) {
+                    Icon(Icons.Default.SkipPrevious, contentDescription = "Previous verse", tint = ink, modifier = Modifier.size(22.dp))
+                }
+                IconButton(onClick = onPlayPause, modifier = Modifier.size(34.dp, BAR_HEIGHT).testTag("read_aloud_play")) {
+                    Icon(
+                        imageVector = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = playPauseLabel(playing),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
                     )
-            ) {
-                Icon(Icons.Default.SkipPrevious, contentDescription = "Previous verse", tint = MaterialTheme.colorScheme.onSurface)
-            }
-            IconButton(onClick = onPlayPause, modifier = Modifier.size(38.dp).testTag("read_aloud_play")) {
-                Icon(
-                    imageVector = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (playing) "Pause reading aloud" else "Go on reading aloud",
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
-            IconButton(onClick = onNext, modifier = Modifier.size(38.dp)) {
-                Icon(Icons.Default.SkipNext, contentDescription = "Next verse", tint = MaterialTheme.colorScheme.onSurface)
-            }
-            // The verse being read gives way first on a narrow screen.
-            Column(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .widthIn(max = 132.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onOpenVerse)
-                    .padding(horizontal = 8.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = state.verse?.label ?: state.title,
-                    fontFamily = WorkSansFontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                // What's heard now: in both languages, the one this part of the verse is in.
-                Text(
-                    text = when {
-                        !playing -> "Paused"
-                        state.recording -> if (state.telugu) "Telugu recording" else "English recording"
-                        state.telugu -> "Telugu"
-                        // Both languages, but no Telugu voice on the phone.
-                        state.noTeluguVoice -> "No Telugu voice"
-                        else -> "English"
-                    },
-                    fontFamily = WorkSansFontFamily,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            ReadLanguageButton(language, MaterialTheme.colorScheme.onSurface, onLanguage)
-            SleepTimerButton(state, sleepLeft, onSleepIn, onSleepAtChapterEnd, onCancelSleep, onMenu = onMenu)
-            IconButton(onClick = onSettings, modifier = Modifier.size(38.dp)) {
-                Icon(Icons.Default.Tune, contentDescription = "Reading aloud settings", tint = MaterialTheme.colorScheme.onSurface)
-            }
-            IconButton(onClick = onStop, modifier = Modifier.size(38.dp)) {
-                Icon(Icons.Default.Close, contentDescription = "Stop reading aloud", tint = MaterialTheme.colorScheme.onSurface)
+                }
+                IconButton(onClick = onNext, modifier = Modifier.size(34.dp, BAR_HEIGHT)) {
+                    Icon(Icons.Default.SkipNext, contentDescription = "Next verse", tint = ink, modifier = Modifier.size(22.dp))
+                }
+                // The verse being read gives way first on a narrow screen.
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .widthIn(max = 176.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onOpenVerse)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = state.verse?.label ?: state.title,
+                        fontFamily = WorkSansFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 13.5.sp,
+                        lineHeight = 17.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = ink
+                    )
+                    // What's heard now: in both languages, the one this part of the verse is in.
+                    Text(
+                        text = when {
+                            !playing -> "Paused"
+                            state.recording -> if (state.telugu) "Telugu recording" else "English recording"
+                            state.telugu -> "Telugu"
+                            // Both languages, but no Telugu voice on the phone.
+                            state.noTeluguVoice -> "No Telugu voice"
+                            else -> "English"
+                        },
+                        fontFamily = WorkSansFontFamily,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = { onMore(!more) }, modifier = Modifier.size(34.dp, BAR_HEIGHT).testTag("read_aloud_more")) {
+                    Icon(
+                        imageVector = if (more) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+                        contentDescription = if (more) "Fewer controls" else "Language, sleep timer and settings",
+                        tint = ink,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                IconButton(onClick = onStop, modifier = Modifier.size(34.dp, BAR_HEIGHT)) {
+                    Icon(Icons.Default.Close, contentDescription = "Stop reading aloud", tint = ink, modifier = Modifier.size(20.dp))
+                }
             }
         }
     }
     if (compact == null) {
-        Surface(shape = CircleShape, color = color, shadowElevation = 8.dp, modifier = modifier) { controls() }
+        Surface(shape = RoundedCornerShape(BAR_CORNER), color = color, shadowElevation = 8.dp, modifier = modifier) { controls() }
     } else {
-        BarOrButton(compact, progress, onOpen, onUsed, color, controls, modifier)
+        val ring by animateFloatAsState(progress.coerceIn(0f, 1f), tween(600), label = "readingRing")
+        BarOrMini(
+            compact, onUsed, color, controls,
+            mini = { MiniReadingPill(state, playing, elsewhere, { ring }, onPlayPause, if (elsewhere) onBack else onOpen) },
+            modifier
+        )
     }
 }
 
-/** How long the bar takes to draw in to its round button, or out again: as long as the pill's slide. */
+private fun playPauseLabel(playing: Boolean) = if (playing) "Pause reading aloud" else "Go on reading aloud"
+
+/** How long the bar takes to draw in to its mini pill, or out again: as long as the pill's slide. */
 private const val BAR_MORPH_MS = 280
 
-/** The round button the bar draws in to, and its room from the right edge. */
-private val READ_BUTTON_SIZE = 56.dp
-private val READ_BUTTON_MARGIN = 16.dp
+/** How long the row of the other controls takes to open over the bar. */
+private const val MORE_MS = 180
+
+/** The bar's height (its one row) and corners, with more rows the same corners. */
+private val BAR_HEIGHT = 42.dp
+private val BAR_CORNER = 21.dp
+
+/** The mini pill's height, and its room from the right edge. */
+private val MINI_HEIGHT = 34.dp
+private val MINI_MARGIN = 16.dp
+
+/** The height that takes a tap, for the mini pill and what's offered beside it: past their edges, above and below. */
+private val TOUCH_HEIGHT = 44.dp
+
+/** As far past the mini pill's left edge a tap on its play or pause is taken. */
+private val MINI_REACH = 8.dp
 
 /**
- * The bar across the width given, centred, or drawn in to a round button near the right ([compact]): its body
- * narrowing in from the left and growing to the button's height, the controls in it fading first (cut to
- * it as it narrows), the button's sign and ring fading in as it lands. Only what shows takes a tap: the
- * button's opens the bar ([onOpen]); each touch on the bar is [onUsed].
+ * The bar across the width given, centred, or drawn in to the [mini] pill near the right ([compact]): its
+ * body narrowing in from the left to the pill's size, the controls in it fading first (cut to it as it
+ * narrows), the mini pill's own fading in as it lands. Only what shows takes a tap; each touch on the bar
+ * is [onUsed].
  */
 @Composable
-private fun BarOrButton(
+private fun BarOrMini(
     compact: Boolean,
-    progress: Float,
-    onOpen: () -> Unit,
     onUsed: () -> Unit,
     color: Color,
     controls: @Composable () -> Unit,
+    mini: @Composable () -> Unit,
     modifier: Modifier
 ) {
-    // Time through the change, evenly: 0 the bar, 1 the button. The body moves along it eased.
+    // Time through the change, evenly: 0 the bar, 1 the mini pill. The body moves along it eased.
     val time by animateFloatAsState(
         targetValue = if (compact) 1f else 0f,
         animationSpec = tween(BAR_MORPH_MS, easing = LinearEasing),
-        label = "barToButton"
+        label = "barToMini"
     )
     val used by rememberUpdatedState(onUsed)
-    val ring by animateFloatAsState(progress.coerceIn(0f, 1f), tween(600), label = "readingRing")
     val shape = remember { BarShape() }
     Layout(
         content = {
-            Surface(shape = CircleShape, color = color, shadowElevation = 8.dp) {}
+            Surface(shape = RoundedCornerShape(BAR_CORNER), color = color, shadowElevation = 6.dp) {}
             Box(
                 Modifier
                     // Each touch on the bar, whatever it lands on, without taking it from what it's for.
@@ -304,96 +370,151 @@ private fun BarOrButton(
                     }
                     .graphicsLayer { alpha = (1f - time / 0.3f).coerceIn(0f, 1f) }
                     .drawWithContent {
-                        val body = shape.body(FastOutSlowInEasing.transform(time)).translate(-shape.barLeft, -shape.barTop)
-                        val path = Path().apply { addRoundRect(RoundRect(body, CornerRadius(body.height / 2f))) }
+                        val body = shape.body(FastOutSlowInEasing.transform(time)).translate(-shape.bar.left, -shape.bar.top)
+                        val corner = minOf(body.height / 2f, BAR_CORNER.toPx())
+                        val path = Path().apply { addRoundRect(RoundRect(body, CornerRadius(corner))) }
                         clipPath(path) { this@drawWithContent.drawContent() }
                     }
             ) { controls() }
-            ReadAloudButton(
-                progress = { ring },
-                onClick = onOpen,
-                modifier = Modifier.graphicsLayer { alpha = ((time - 0.6f) / 0.4f).coerceIn(0f, 1f) }
-            )
+            Box(Modifier.graphicsLayer { alpha = ((time - 0.6f) / 0.4f).coerceIn(0f, 1f) }) { mini() }
         },
         modifier = modifier.fillMaxWidth()
     ) { measurables, constraints ->
-        val bar = measurables[1].measure(constraints.copy(minWidth = 0, minHeight = 0))
-        val size = READ_BUTTON_SIZE.roundToPx()
-        val button = measurables[2].measure(Constraints.fixed(size, size))
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val bar = measurables[1].measure(loose)
+        val pill = measurables[2].measure(loose)
         val width = constraints.maxWidth
-        val height = maxOf(bar.height, size)
-        shape.width = width
-        shape.height = height
-        shape.barWidth = bar.width
-        shape.barHeight = bar.height
-        shape.button = size
-        shape.margin = READ_BUTTON_MARGIN.roundToPx()
+        val touch = TOUCH_HEIGHT.roundToPx()
+        val height = maxOf(bar.height, touch)
+        // The bar and the mini pill on one line, whichever's taller; more rows go up from it.
+        val barLeft = (width - bar.width) / 2f
+        val barBottom = height - (touch - BAR_HEIGHT.toPx()) / 2f
+        shape.bar = Rect(barLeft, barBottom - bar.height, barLeft + bar.width, barBottom)
+        val pillLeft = width - MINI_MARGIN.roundToPx() - pill.width
+        val pillEdge = (touch - MINI_HEIGHT.toPx()) / 2f
+        shape.mini = Rect(pillLeft + MINI_REACH.toPx(), height - touch + pillEdge, (pillLeft + pill.width).toFloat(), height - pillEdge)
         val body = shape.body(FastOutSlowInEasing.transform(time))
         val outline = measurables[0].measure(
             Constraints.fixed(body.width.roundToInt().coerceAtLeast(0), body.height.roundToInt().coerceAtLeast(0))
         )
         layout(width, height) {
             outline.place(body.left.roundToInt(), body.top.roundToInt())
-            if (time < 0.3f) bar.place(shape.barLeft.roundToInt(), shape.barTop.roundToInt())
-            if (time > 0.6f) button.place(width - shape.margin - size, height - size)
+            if (time < 0.3f) bar.place(shape.bar.left.roundToInt(), shape.bar.top.roundToInt())
+            if (time > 0.6f) pill.place(pillLeft, height - touch)
         }
     }
 }
 
-/** Where the bar and its button go, as last laid out, and the body between them (see [body]). */
+/** Where the bar and its mini pill go, as last laid out, and the body between them (see [body]). */
 private class BarShape {
-    var width = 0
-    var height = 0
-    var barWidth = 0
-    var barHeight = 0
-    var button = 0
-    var margin = 0
+    var bar = Rect.Zero
+    var mini = Rect.Zero
 
-    val barLeft: Float get() = (width - barWidth) / 2f
-    val barTop: Float get() = (height - barHeight).toFloat()
-
-    /** The body [s] of the way from the bar (0, centred) to the button (1, at the right), on the same bottom. */
+    /** The body [s] of the way from the bar (0, centred) to the mini pill (1, at the right). */
     fun body(s: Float) = Rect(
-        left = lerp(barLeft, (width - margin - button).toFloat(), s),
-        top = lerp(barTop, (height - button).toFloat(), s),
-        right = lerp(barLeft + barWidth, (width - margin).toFloat(), s),
-        bottom = height.toFloat()
+        left = lerp(bar.left, mini.left, s),
+        top = lerp(bar.top, mini.top, s),
+        right = lerp(bar.right, mini.right, s),
+        bottom = lerp(bar.bottom, mini.bottom, s)
     )
 }
 
 /**
- * The bar drawn in to a button: a sign of reading, in a ring the gold of which goes round as far as the
- * chapter's been read ([progress], read as it's drawn). A tap brings the bar back ([onClick]).
+ * What's in the bar drawn in: play or pause, and the verse being read, a small moon after it while a sleep
+ * timer's set, in an edge the gold of which goes round as far as the chapter's been read ([progress], read
+ * as it's drawn). Another chapter on screen ([elsewhere]), a turned arrow and the verse in full. A tap on
+ * the verse is [onVerse]. Laid out [MINI_REACH] past the pill's left edge and a little over and under it,
+ * for a finger; the pill itself is drawn behind it (see [BarOrMini]).
  */
 @Composable
-private fun ReadAloudButton(progress: () -> Float, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun MiniReadingPill(
+    state: ReadAloudState,
+    playing: Boolean,
+    elsewhere: Boolean,
+    progress: () -> Float,
+    onPlayPause: () -> Unit,
+    onVerse: () -> Unit
+) {
     val track = MaterialTheme.colorScheme.outline.copy(alpha = 0.27f)
     val gold = MaterialTheme.colorScheme.tertiary
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .size(READ_BUTTON_SIZE)
-            .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .drawBehind {
-                val stroke = 3.dp.toPx()
-                val inset = 5.dp.toPx() + stroke / 2f
-                val ring = Size(size.width - 2 * inset, size.height - 2 * inset)
-                drawArc(track, 0f, 360f, useCenter = false, topLeft = Offset(inset, inset), size = ring, style = Stroke(stroke))
-                drawArc(
-                    gold, -90f, 360f * progress(), useCenter = false, topLeft = Offset(inset, inset), size = ring,
-                    style = Stroke(stroke, cap = StrokeCap.Round)
-                )
-            }
-            .testTag("read_aloud_button")
-    ) {
-        Icon(
-            imageVector = Icons.Default.GraphicEq,
-            contentDescription = "Reading aloud controls",
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(28.dp)
-        )
+    val ink = MaterialTheme.colorScheme.onSurface
+    val verse = state.verse
+    val label = when {
+        verse == null -> state.title
+        elsewhere -> verse.label
+        else -> "${verse.chapter}:${verse.verse}"
     }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .height(TOUCH_HEIGHT)
+            .drawBehind {
+                val stroke = 1.5.dp.toPx()
+                val inset = (size.height - MINI_HEIGHT.toPx()) / 2f + stroke / 2f
+                val edge = Rect(MINI_REACH.toPx() + stroke / 2f, inset, size.width - stroke / 2f, size.height - inset)
+                val round = edgeOf(edge)
+                drawPath(round, track, style = Stroke(stroke))
+                val measure = PathMeasure().apply { setPath(round, false) }
+                val read = Path()
+                if (measure.getSegment(0f, measure.length * progress(), read)) drawPath(read, gold, style = Stroke(stroke, cap = StrokeCap.Round))
+            }
+            .testTag("read_aloud_mini")
+    ) {
+        Box(
+            contentAlignment = Alignment.CenterStart,
+            modifier = Modifier
+                .fillMaxHeight()
+                .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = onPlayPause)
+                .padding(start = MINI_REACH + 9.dp, end = 4.dp)
+        ) {
+            Icon(
+                imageVector = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                contentDescription = playPauseLabel(playing),
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier
+                .fillMaxHeight()
+                .clickable(
+                    remember { MutableInteractionSource() }, indication = null, role = Role.Button,
+                    onClickLabel = if (elsewhere) "Back to the verse being read" else "Reading aloud controls",
+                    onClick = onVerse
+                )
+                .padding(start = 3.dp, end = 13.dp)
+        ) {
+            if (elsewhere) {
+                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Back to", tint = ink, modifier = Modifier.size(15.dp))
+            }
+            Text(
+                text = label,
+                fontFamily = WorkSansFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = ink,
+                modifier = Modifier.widthIn(max = 190.dp)
+            )
+            if (state.sleep != null) {
+                Icon(Icons.Outlined.Bedtime, contentDescription = "Sleep timer on", tint = gold, modifier = Modifier.size(13.dp))
+            }
+        }
+    }
+}
+
+/** The mini pill's edge, from the middle of its top round to the right. */
+private fun edgeOf(pill: Rect) = Path().apply {
+    val across = pill.height
+    moveTo(pill.center.x, pill.top)
+    lineTo(pill.right - across / 2f, pill.top)
+    arcTo(Rect(pill.right - across, pill.top, pill.right, pill.bottom), -90f, 180f, false)
+    lineTo(pill.left + across / 2f, pill.bottom)
+    arcTo(Rect(pill.left, pill.top, pill.left + across, pill.bottom), 90f, 180f, false)
+    close()
 }
 
 /**
@@ -578,40 +699,35 @@ private fun sleepChoiceLabel(minutes: Int): String = when (minutes) {
 }
 
 /**
- * What the reading bar offers for now, over it: a few words ([text], if any) and a button or two
- * ("Undo", "Follow", "Back" and "Read here", "Next chapter").
+ * What the reading bar offers for now, in the middle: a small button ("Undo", "Next chapter"). As tall to a
+ * finger as the mini pill beside it, a little past its edge.
  */
 @Composable
-fun ReadAloudOffer(
-    text: String?,
-    actions: List<Pair<String, () -> Unit>>,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
-        shadowElevation = 6.dp,
+fun ReadAloudOffer(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val touches = remember { MutableInteractionSource() }
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
+            .height(TOUCH_HEIGHT)
+            .clickable(touches, indication = null, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 6.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(start = if (text != null) 16.dp else 4.dp, end = 4.dp)
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
+            shadowElevation = 6.dp
         ) {
-            if (text != null) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.heightIn(min = 30.dp).indication(touches, LocalIndication.current).padding(horizontal = 13.dp)
+            ) {
                 Text(
-                    text = text,
+                    label,
                     fontFamily = WorkSansFontFamily,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.widthIn(max = 180.dp)
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.5.sp,
+                    color = MaterialTheme.colorScheme.primary
                 )
-            }
-            for ((label, onClick) in actions) {
-                TextButton(onClick = onClick) {
-                    Text(label, fontFamily = WorkSansFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                }
             }
         }
     }
