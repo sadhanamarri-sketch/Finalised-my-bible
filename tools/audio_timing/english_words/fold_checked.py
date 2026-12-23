@@ -1,5 +1,6 @@
-"""The dramatized KJV's timings (export.py's) with the verses checked by ear folded in
-(checked_by_ear.json: each verse the aligner was unsure of, played, then passed or given its start).
+"""A recording's timings (export.py's) with the verses checked by ear folded in (checked_by_ear.json:
+each verse the aligner was unsure of, played, then passed or given its start): the dramatized KJV's,
+the KJV audiobook's.
 
 A checked verse starts
 - where it was moved to, a quarter second at a time from the aligner's start;
@@ -12,7 +13,11 @@ chance: a run of three or more is taken as tapped along unless most of it is in 
 A checked verse ends just after its last word where it and the next verse kept the aligner's starts,
 else where the next one starts, as it was played on the page. A chapter in chapter_starts starts
 there, and the one before ends there. Checked verses are no longer unsure.
-usage: fold_checked.py <timings.json> <checked_by_ear.json> <out.json>
+Checks are of the timings as they were played. Where those weren't <timings.json>'s (the audiobook's
+sample page, before its chapters were timed again), [played.json] gives them, and the checked chapters
+are taken from it first.
+
+usage: fold_checked.py <timings.json> <checked_by_ear.json> <out.json> [played.json]
 """
 import sys, json
 
@@ -66,9 +71,12 @@ def fold(ch, taps):
     return verses
 
 
-def main(timings, checked, out):
+def main(timings, checked, out, played=None):
     d = json.load(open(timings, encoding='utf-8'))
     c = json.load(open(checked, encoding='utf-8'))
+    if played:
+        for name, ch in json.load(open(played, encoding='utf-8'))['chapters'].items():
+            if name in c['chapters']: d['chapters'][name] = ch
     names = list(d['chapters'])
     for name, at in c['chapter_starts'].items():
         ch = d['chapters'][name]
@@ -91,7 +99,8 @@ def main(timings, checked, out):
             if s < last - 1e-6 or e <= s: raise ValueError(f'{name}:{v} [{s}, {e}] overlaps or ends before it starts')
             last = e
         if last > ch['end'] + 1e-6: raise ValueError(f'{name} ends after its chapter')
-    if HOW not in d['how']: d['how'] += HOW
+    how = c.get('how', HOW)   # what checked_by_ear.json says of its checks, if not this
+    if how not in d['how']: d['how'] += how
     with open(out, 'w', encoding='utf-8') as f:
         json.dump(d, f, ensure_ascii=False, separators=(',', ':'))
     unsure = sum(len(ch.get('unsure', [])) for ch in d['chapters'].values())
@@ -99,4 +108,4 @@ def main(timings, checked, out):
 
 
 if __name__ == '__main__':
-    main(*sys.argv[1:4])
+    main(*sys.argv[1:5])

@@ -572,6 +572,23 @@ debug key). (Before it, 30 Oct: 61c9b8b, Done up to 53, the Share button.)
     Hearing's), says which it found, and plays only the videos' sound. *To use it:* the 66 MP4s
     unzipped into one folder, named as they came (their sound alone, as .m4a or .mp3, works too),
     chosen under Reading aloud › English › Recording.
+    *The KJV audiobook with read-along text, 15 Nov–13 Dec:* "I have another version of english to
+    be done ... m4a is fine?" 36 M4As, one a book (Hosea to Malachi, Romans to Hebrews and James
+    to Jude each in one; 85 hours, 4.7 GB), one reader whose pauses are digital silence, each
+    chapter opened with its heading ("Isaiah, chapter forty-nine"). Timed by sound, as Faith Comes
+    By Hearing's was, but about ten minutes of chapters at a time; each heading then put on the
+    reader's pauses around it, speech recognition settling it where they disagree (it then hears
+    1,025 of the 1,026 it can make out just where they start, and a transcript of each of the
+    other 77 begins with its heading), a later book in a file started at its title, back from
+    where it hears "Chapter one" (13 of 30 had started with the last words of the book before,
+    mostly "Amen", or after their own title), a psalm's verse 1 put after the title the reader gives it, and a start
+    beside a short word alone between two pauses ("So | Naomi returned") moved to the longer one.
+    John is read another way, with no headings and music faded in under the last verse of each
+    chapter and out under the first of the next: there a chapter starts with its first verse. Ruth
+    was the sample, checked by ear first ("I have corrected Ruth": 4 of its 85 verses given new
+    starts, now in); against it the new timing put 84 starts within 0.3 s. All 1,189 chapters.
+    The verses most likely to be off are to go on a page for checking by ear. *To use it:* the 36 M4As unzipped into one folder, named as they came, chosen under
+    Reading aloud › English › Recording.
     *Fixed 20 Oct, Both stopping after a verse's English:* "a bug that stops the playing abruptly
     ... like john 9 ... if I play both english and telugu ... english plays and it doesn't move to
     telugu ... if we play english or telugu individually ... there's no problem." Only below 1x

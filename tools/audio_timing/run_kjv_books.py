@@ -1,6 +1,7 @@
 """Verse timings for a King James recording made one file a book, or a few books together: the 36 M4As
 of the KJV audiobook with read-along text (New_english.zip, 15 Nov 2026). Each file opens with the
-book's title, each chapter with "Chapter one" (each psalm with "Psalm one"), and its pauses are
+book's title, each chapter with its book's name and number ("Isaiah, chapter forty-nine"; "Psalm
+twenty-five", and for most psalms then a short title of the reader's own), and its pauses are
 digital silence.
 
 The file's first chapter is found where its heading is heard (pocketsphinx's keyword spotting).
@@ -8,19 +9,27 @@ John is read another way: with no "Chapter two", and music between chapters, fad
 last verse of one and out under the first of the next (UNREAD). There espeak reads no headings, a few
 seconds of quiet stand for the music, a chapter starts where its first verse does, and the first
 chapter is found where its first words are heard.
-From there its chapters are matched to it a block at a time, about twenty minutes of them by their
+From there its chapters are matched to it a block at a time, about ten minutes of them by their
 text's length and the one after that, as timing.py's time_group does: espeak reads the headings and
 verses at the narrator's pace and a little slower and faster, matched to the recording by sound, the
 starts on pauses, the readings voting; then refine.py chooses among nearby pauses. A block's chapters
 but the last are kept, and the next block starts at that last one's heading, as the match found it.
-After refine, a start beside a short word alone between two pauses moves to the longer pause
-(refine.short_words: "So | Naomi returned").
+Each heading is then put on the narrator's pattern nearest it (a pause, "Chapter two", a pause), or
+where the narrator's long pause before a heading ends (about 3 s), never before the last verse of the
+chapter before has started; where those two disagree, the one that speech recognition hears "Chapter
+two" just after. A later book's first chapter in a file starts with the book's title: where the
+pause before that ends, back from where speech recognition hears "Chapter one" (in a book of one
+chapter, its verse 1's first words). A psalm's verse 1 starts after its title, where the pause after
+that ends (titled_first). After refine, a start beside a short word alone between two pauses moves to the
+longer pause (refine.short_words: "So | Naomi returned").
 A chapter's last verse ends at the pause before the next heading, or before the next book's title,
 or, for the last in a file, before its closing music.
 
 usage: run_kjv_books.py <eng-kjv.osis.xml> <recordings folder> <results dir> <workers> [file name ...]
   Needs NumPy and pocketsphinx in the Python that runs it, ffmpeg and espeak-ng (as the rest of
   tools/audio_timing). Results are kept a file at a time, so a run that stops can be started again.
+  Each file's matching is kept too, in <results dir>/match/: delete a file's result alone to run what
+  comes after the matching again, and its matching as well after changing how matching is done.
 """
 import sys, os, re, json, html
 from multiprocessing import Pool
@@ -45,10 +54,18 @@ OSIS = ["Gen", "Exod", "Lev", "Num", "Deut", "Josh", "Judg", "Ruth", "1Sam", "2S
 TOGETHER = [("MINOR PROPHETS", "Hosea", "Malachi"), ("EPISTLES OF PAUL", "Romans", "Hebrews"), ("JAMES - JUDE", "James", "Jude")]
 MUSIC = 8.0                # seconds without the narrator's digital silence: closing music
 UNREAD = {"John"}          # books read with no "Chapter two", music between chapters
+TITLED = {"Psalms"}        # each chapter's heading followed by a title of the reading's own, then verse 1
 INTERLUDE = 4.0            # seconds of quiet that stand for that music in espeak's reading
 BLOCK = 10 * 60            # seconds of chapters matched together, by their text's length
 HEADING_PAUSES = (2.5, 1.7)  # the narrator's pauses before "Chapter two" and after it, about
 SILENCE = 1e-3             # quieter than this (RMS, -60 dB) is a pause: the narrator's are digital silence
+LONG_PAUSE = 2.4           # seconds: the narrator's pause before a heading is about 3 (inside verses, hardly ever)
+LONG_REACH = 12.0          # seconds from where the match put a heading to look for that pause
+HEADING_PAUSE = 1.7        # seconds: as long as the narrator's shortest pauses before a heading (inside verses, rarely)
+NAME_PAUSE = 1.1           # seconds: a pause between a book's name and "chapter two" is about 0.9 (after "chapter two", 1.2 and more)
+NUMBER_LONG = 1.2          # seconds: "chapter two" said alone takes 0.6 to 0.8
+TITLE_PAUSE = 1.5          # seconds: the narrator's pause before a book's title, after the book before (2 to 3.3)
+TITLE_REACH = 6.5          # seconds before "Chapter one" to look for it (a title and the pause after it: 4.7 at most)
 
 
 def kjv_text(osis_path):
@@ -131,10 +148,24 @@ def spot(x, a, b, phrases):
     return best[0] if best else None
 
 
+def first_words(text, most=4):
+    """A verse's first words, up to [most], as far as pocketsphinx's dictionary has them."""
+    from pocketsphinx import Decoder
+    known = Decoder(samprate=16000, logfn=os.devnull)
+    out = []
+    for w in re.sub(r"[^A-Za-z' ]", " ", text).lower().split():
+        w = w.strip("'")
+        if not w: continue
+        if known.lookup_word(w) is None: break
+        out.append(w)
+        if len(out) == most: break
+    return " ".join(out)
+
+
 def pause_before(quiet, t, within=0.6):
-    """The quiet stretch that ends where speech starts at t (or nearest before it)."""
-    near = [(a, b) for a, b in quiet if b <= t + within and b >= t - within]
-    return near[-1] if near else None
+    """The quiet stretch that ends where speech starts at t (the one ending nearest it, within [within])."""
+    near = [(a, b) for a, b in quiet if abs(b - t) <= within]
+    return min(near, key=lambda p: abs(p[1] - t)) if near else None
 
 
 def job(args):
@@ -162,6 +193,12 @@ def timed(path, chapters, out):
         first = spot(x, 0, min(duration, 420), heading(chapters[0][0], chapters[0][1]))
         t0, free = (max(0.0, first - 1.0), 2.0) if first is not None else (0.0, min(duration, 420.0))
     found, blocks, i, matched_end = {}, [], 0, None
+    # the matching, kept so that what follows it can be run again without it
+    match = os.path.join(os.path.dirname(out), "match", os.path.basename(out))
+    if os.path.exists(match):
+        kept = json.load(open(match))
+        found = {int(k): tuple(v) for k, v in kept["found"].items()}
+        blocks, matched_end, i = kept["blocks"], kept["matched_end"], n
     while i < n:
         j = i
         while j + 1 < n and rate * sum(letters[i:j + 2]) < BLOCK: j += 1
@@ -188,24 +225,80 @@ def timed(path, chapters, out):
         rate = 0.5 * rate + 0.5 * (anchor - m0["heading"]) / max(1, sum(letters[i:j + 1]))
         t0, free = max(t0 + 1.0, anchor - 8.0), 16.0
         i = j + 1
+    if not os.path.exists(match):
+        os.makedirs(os.path.dirname(match), exist_ok=True)
+        with open(match + ".tmp", "w") as f:
+            json.dump({"found": found, "blocks": blocks, "matched_end": matched_end}, f,
+                      default=lambda o: o.tolist() if hasattr(o, "tolist") else float(o))
+        os.replace(match + ".tmp", match)
     # The narrator's heading near where the matching put it: chapter starts there and, after a plain
     # "Chapter two", verse 1 where the pause after it ends.
     verse_one = {}
     for k in range(n):
         if chapters[k][3] is None: continue
-        island = heading_island(quiet, found[k][2]["heading"])
-        if island is None: continue
+        matched, raw = found[k][2]["heading"], found[k][1]
+        # Not before the last verse of the chapter before has started, and a second of it (a block's
+        # first chapter is matched apart from the one before it, and can be put inside it).
+        lo = found[k - 1][1][-1] + 1.0 if k > 0 else 0.0
+        t = max(matched, lo)
+        within = k > 0 and chapters[k][0] == chapters[k - 1][0]   # no book's title before it
+        island = heading_island([(a, b) for a, b in quiet if b - 0.08 > lo], t)
+        if island is None:   # no pattern (a psalm's title after its heading), but a pause where the match put it
+            near = [b - 0.08 for a, b in quiet if b - a >= 1.2 and b - 0.08 > lo and t - 0.3 <= b <= t + 0.4]
+            if near: island = (round(min(near, key=lambda e: abs(e - t)), 2), None)
+        if within:
+            # Where the narrator's long pause before a heading ends, about 3 s, longer than most inside
+            # verses; the nearest within LONG_REACH, before verse 2 as matched (verse 1 can be matched
+            # early with its heading).
+            ends = [b - 0.08 for a, b in quiet if b - a >= LONG_PAUSE and b - 0.08 > lo and abs(b - 0.08 - t) <= LONG_REACH
+                    and b - 0.08 < (raw[1] if len(raw) > 1 else raw[0] + LONG_REACH)]
+            if ends:
+                h = min(ends, key=lambda e: abs(e - t))
+                after_long = heading_island(quiet, h, reach=0.1) or (round(h, 2), None)
+                if island is None:
+                    island = after_long
+                elif abs(island[0] - h) > 0.3:
+                    island = settle(x, quiet, chapters[k], island, after_long)
+        elif k > 0:
+            # A later book's first chapter starts with the book's title ("The Second Epistle of Paul the
+            # Apostle to the Corinthians", with short pauses inside), then a pause and "Chapter one" (in
+            # a book of one chapter, verse 1): where speech recognition hears that, back to where the
+            # last pause of TITLE_PAUSE or more before it ends, within TITLE_REACH.
+            if any(c[0] == chapters[k][0] and c[1] == 2 for c in chapters):
+                phrases = heading(chapters[k][0], chapters[k][1])
+            else:
+                words = first_words(chapters[k][2][0])
+                phrases = [words] if len(words.split()) >= 3 else []
+            c1 = spot(x, t - 8.0, t + 14.0, phrases) if phrases else None
+            p1 = pause_before(quiet, c1, within=0.4) if c1 is not None else None
+            if p1 is not None:
+                before = [b for a, b in quiet if b - a >= TITLE_PAUSE and b - 0.08 > lo and c1 - TITLE_REACH <= b <= p1[0]]
+                if before: island = (round(before[-1] - 0.08, 2), None)
+        else:
+            # The file's first chapter: where speech recognition hears "Chapter one" ("Psalm one"), after
+            # the book's title and the reading's opening words; verse 1 after the next pause.
+            c1 = spot(x, t - 8.0, t + 14.0, heading(chapters[k][0], chapters[k][1]))
+            p1 = pause_before(quiet, c1, within=0.4) if c1 is not None else None
+            if p1 is not None:
+                after = [b for a, b in quiet if a > c1 + 0.2 and b - a >= 0.9]
+                island = (round(p1[1] - 0.08, 2), round(after[0] - 0.08, 2) if after else None)
+        if island is None:
+            if t == matched: continue
+            island = (round(t, 2), None)
         a, raw_starts, m, block = found[k]
         found[k] = (island[0] - 0.15, raw_starts, dict(m, heading=island[0]), block)
         plain = chapters[k][3].count(".") == 1   # just "Chapter two.": no book's title, no psalm's
-        if plain and (len(raw_starts) < 2 or island[1] < raw_starts[1] - 0.3):
+        if plain and island[1] is not None and (len(raw_starts) < 2 or island[1] < raw_starts[1] - 0.3):
             verse_one[k] = island[1]
     # How long the narrator takes over a heading and the pause after it, against espeak, so that verse 1
     # isn't put on a pause inside one ("Chapter … three", a psalm's title): refine's guard.
     read = [k for k in range(n) if chapters[k][3] is not None]
     said_len = [0.0] * n
     if read:
-        syn, offsets, ssr = synth([chapters[k][3] for k in read], "en-us", 175)
+        # as said: a book of one chapter's title has no "Chapter one" after it
+        one = {b for b, c, _, _ in chapters if c == 1} - {b for b, c, _, _ in chapters if c == 2}
+        heads = [chapters[k][3].replace(" Chapter One.", "") if chapters[k][0] in one else chapters[k][3] for k in read]
+        syn, offsets, ssr = synth(heads, "en-us", 175)
         for k, l in zip(read, np.diff(np.append(offsets, len(syn) / ssr)) - KEEP_GAP): said_len[k] = float(l)
     gaps = [found[k][1][0] - found[k][2]["heading"] for k in range(n)]
     plain = [k for k in read if k == 0 or chapters[k][0] == chapters[k - 1][0]]   # no book's title
@@ -225,6 +318,14 @@ def timed(path, chapters, out):
         if k in verse_one:
             starts[0] = verse_one[k]
             unsure.discard(0)
+        if book in TITLED and chapters[k][3] is not None and len(starts) > 1:
+            # after the psalm's title, and past a lone short word ("Aleph") after that
+            first = titled_first(q, m["heading"], raw_starts[1])
+            if first is not None:
+                first = short_words([m["heading"], first, starts[1]], q)[0][1]
+                if first < starts[1] - 0.3:
+                    starts[0] = first
+                    unsure.discard(0)
         starts, alone = short_words(starts, q)
         ends = []
         for v, st in enumerate(starts):
@@ -241,7 +342,7 @@ def timed(path, chapters, out):
             else:
                 end = narration_end(silences, st, duration, matched_end)
                 unsure.add(v)
-            ends.append(max(end, st + 0.3))
+            ends.append(max(min(end, b), st + 0.3))   # by the time the next heading starts
         result["chapters"][f"{book} {c}"] = {
             "start": round(a, 2), "end": round(b, 2),
             "verses": [[round(float(st), 2), round(float(e), 2)] for st, e in zip(starts, ends)],
@@ -257,18 +358,49 @@ def timed(path, chapters, out):
                  f"under 0.8: {sum(1 for f in fits if f < 0.8)}, block cost {max(bl['cost'] for bl in blocks):.2f} at most")
 
 
-def heading_island(quiet, t, reach=6.0, before=1.2, after=0.9, longest=2.6):
+def heading_island(quiet, t, reach=6.0, before=1.2, after=0.9, longest=2.8):
     """The narrator's heading near [t]: speech of no more than [longest] seconds between a pause of at
     least [before] seconds and one of at least [after] (2.5 s, "Chapter two", 2 s, verse 1), the one
     starting nearest [t], within [reach]. Returns (where it starts, where the speech after it starts),
-    or None (some files have music between chapters instead)."""
+    or None (some files have music between chapters instead). Where the narrator pauses a moment after
+    the book's name ("Joshua | chapter two", under NAME_PAUSE), the speech after is verse 1's past the
+    chapter's number (no more than NUMBER_LONG seconds of it) and the pause after that."""
     longs = [(a, b) for a, b in quiet if b - a >= min(before, after)]
     best = None
-    for (a1, b1), (a2, b2) in zip(longs, longs[1:]):
+    for i, ((a1, b1), (a2, b2)) in enumerate(zip(longs, longs[1:])):
         if b1 - a1 >= before and b2 - a2 >= after and 0.4 <= a2 - b1 <= longest and abs(b1 - t) <= reach:
             if best is None or abs(b1 - t) < abs(best[0] - t):
                 best = (b1, b2)
+                if b2 - a2 < NAME_PAUSE and i + 2 < len(longs) and longs[i + 2][0] - b2 <= NUMBER_LONG:
+                    best = (b1, longs[i + 2][1])
     return (round(best[0] - 0.08, 2), round(best[1] - 0.08, 2)) if best else None
+
+
+def settle(x, quiet, chapter, island, after_long):
+    """Two places for a chapter's heading that disagree, the narrator's pattern nearest where the match
+    put it and the nearest long pause: the one that speech recognition hears "Chapter N" ("Psalm N")
+    just after (the book's name comes first: "Isaiah, chapter forty-nine"). Where it hears it after
+    neither, the pattern if the pause before it is as long as a heading's (HEADING_PAUSE), else the
+    long pause."""
+    a, b = sorted((island[0], after_long[0]))
+    heard = spot(x, a - 1.0, b + 4.0, heading(chapter[0], chapter[1]))
+    if heard is not None:
+        fits = [c for c in (island, after_long) if -0.2 <= heard - c[0] <= 2.5]
+        if fits: return min(fits, key=lambda c: heard - c[0])
+    before = max([q2 - q1 for q1, q2 in quiet if abs(q2 - 0.08 - island[0]) < 0.02] or [0.0])
+    return island if before >= HEADING_PAUSE else after_long
+
+
+def titled_first(quiet, h, raw2, pause=0.7, title_pause=0.95, title=4.0):
+    """Where verse 1 starts in a psalm read as "Psalm two", a pause, a title of the reading's own ("The
+    reign of the LORD's anointed"), a pause, verse 1, the heading at [h] and verse 2 matched at [raw2]:
+    where the second pause of [pause] s or more after the heading ends, if it's a pause of [title_pause]
+    s or more after no more than [title] s of speech, a title; else (the title said straight after
+    "Psalm two", or none) where the first one ends. None without one."""
+    ps = [(a, b) for a, b in quiet if b > h + 0.5 and b - a >= pause and b - 0.08 < raw2 - 0.3]
+    if len(ps) >= 2 and ps[1][1] - ps[1][0] >= title_pause and ps[1][0] - ps[0][1] <= title:
+        return round(ps[1][1] - 0.08, 2)
+    return round(ps[0][1] - 0.08, 2) if ps else None
 
 
 def narration_end(silences, after, duration, matched=None):

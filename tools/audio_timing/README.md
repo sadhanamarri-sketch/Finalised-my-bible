@@ -4,8 +4,9 @@ Makes the files in `data/audio_timing/`: for a recording of the Bible, where eac
 ends in its audio file, so the app can play the recording and follow along verse by verse (backlog
 item 21). The recordings themselves never go in this repository; only the timings do.
 
-Three recordings are timed: Faith Comes By Hearing's narrated KJV and YGFM's Telugu Audio Bible as
-below, and the KJV Dramatized Audio by its words alone (see the end of "How it works").
+Four recordings are timed: Faith Comes By Hearing's narrated KJV and YGFM's Telugu Audio Bible as
+below, the KJV audiobook with read-along text the same way but a block of chapters at a time, and the
+KJV Dramatized Audio by its words alone (see the end of "How it works").
 
 ## How it works
 
@@ -57,6 +58,37 @@ chapter. In places every pause was silenced in editing (a noise gate), so a quic
 three or more each within 20 s of the last, isn't taken for joins. The chapters are then fitted to the
 stretches between joins by their expected length. A stretch can hold several chapters, which are
 timed together and split at their spoken headings, or none (an interlude).
+
+The KJV audiobook with read-along text (36 M4As, one a book or a few books together, one reader) is
+timed by sound too, a file at a time (`run_kjv_books.py`): about ten minutes of chapters matched
+together with the one after them, and the next block starting at that one's heading as the match found
+it. espeak's reading keeps the narrator's pauses around each heading (about 2.5 s before "Chapter two",
+1.7 s after), and quiet, which is digital silence in this recording, matches as silence in both
+(`mfcc`'s `silence`), so that headings meet headings. A block is matched in two passes, first roughly
+on tenth-of-a-second frames with the reading's pace held between half and twice the narrator's, then
+finely around that path (`match_within`). Each heading (the book's name and the chapter's: "Isaiah,
+chapter forty-nine") is then put on the narrator's pauses: on the pattern nearest where the match put
+it (a pause, a phrase of no more than 2.8 s, a pause), and after a plain heading, verse 1 where the
+pause after it ends; or where the narrator's long pause before a heading ends, about 3 s, longer than
+nearly all inside verses (5 of Psalms' 17,000), the nearest within 12 s. Neither may come before the
+last verse of the chapter before has started: a block's first chapter is matched apart from the one
+before it, and could be put inside it (Psalm 102). Where the pattern and the long pause disagree (a
+psalm's title can throw the match, and a verse's last phrase after a pause of 1.5 s looks like a
+heading: "There is no peace, saith the LORD, | unto the wicked"), the heading is the one that speech
+recognition hears "Chapter N" just after; where it hears neither, the pattern if the pause before it is
+1.7 s or longer, as a heading's is. A later book in a file starts with its title, then a pause and
+"Chapter one" ("The First Epistle of Paul the Apostle to the Corinthians | Chapter one"): there the
+chapter starts where the last pause of 1.5 s or more before "Chapter one" ends, back from where speech
+recognition hears it (in a book of one chapter, Obadiah, Philemon, 2 and 3 John and Jude, from where it
+hears verse 1's first words). In Psalms the reader puts a short title of their own between "Psalm two"
+and verse 1 ("The reign of the LORD's anointed"), mostly not the KJV's, so there verse 1 starts where
+the second pause after the heading ends, if that pause is about a second long after no more than 4 s of
+speech, as a title's is, and otherwise where the first does (`titled_first`); Psalm 119's starts after
+"Aleph". After refining, a start beside a short word that stands alone between two pauses ("So | Naomi
+returned") moves to the longer pause (`refine.short_words`). John is read with no headings and with
+music between its chapters, so there espeak reads none and a chapter starts with its first verse. A
+file's last verse ends before its closing music, where the narrator's digital silence stops for good,
+or in John, where the match ended.
 
 The KJV Dramatized Audio (the Internet Archive: one MP4 per book, 76 hours, read by a cast) is timed
 by its words alone (`english_words/`): every word placed by the Montreal Forced Aligner's pretrained
@@ -159,6 +191,15 @@ python3 export.py drama results/drama kjv.tsv ../../data/audio_timing/kjv_dramat
 # The verses it was unsure of, checked by ear on a page that played each one (english_words/checked_by_ear.json)
 python3 english_words/fold_checked.py ../../data/audio_timing/kjv_dramatized.json english_words/checked_by_ear.json \
     ../../data/audio_timing/kjv_dramatized.json
+
+# The KJV audiobook with read-along text (New_english.zip's 36 M4As in recordings/, named as they came),
+# with pocketsphinx (pip) in the Python that runs it and the KJV as OSIS (eng-kjv.osis.xml, from the
+# seven1m/open-bibles repository on GitHub, for the psalms' titles and the books' own titles)
+python3 run_kjv_books.py eng-kjv.osis.xml recordings results/books 4
+python3 export.py books results/books - ../../data/audio_timing/kjv_audiobook.json
+# Ruth, checked by ear on the sample page, on the timings played there (english_books/)
+python3 english_words/fold_checked.py ../../data/audio_timing/kjv_audiobook.json english_books/checked_by_ear.json \
+    ../../data/audio_timing/kjv_audiobook.json english_books/ruth_sample.json
 ```
 
 `kjv.tsv` is the app's KJV text, one verse per line: book, chapter, verse, text. Results are kept
@@ -207,3 +248,21 @@ chapter by chapter (book by book for Telugu), so a run that stops can be started
   Exodus 24 above all). That turned up 1 Samuel 25, which had been taken as placed: its first 17
   verses were up to 32 s late, and it was timed again between its neighbours. No verse is unsure. The recording also says "This concludes disc number …" here and there,
   from its CDs.
+- KJV audiobook with read-along text (13 Dec 2026): all 1,189 chapters and 31,102 verses (85.3 hours,
+  36 files). The three readings agreed on 94.3% of verse starts, and refining moved 3.1% more than 0.3
+  s; 337 starts moved off a short word that stood alone. Ruth, the sample, was checked by ear first: of
+  its 85 starts the new timing put 84 within 0.3 s of the ear's (Ruth 4:22, 0.34 s before it, where the
+  speech begins). Speech recognition hears 1,026 of the 1,103 headings after another chapter of their
+  book, each just after where it was put but Deuteronomy 23's, where something unclear is said in the
+  pause before "Deuteronomy, chapter twenty-three" and verse 1 was put on the heading; a transcript of
+  each of the other 77 begins with its heading. Before the pattern and the long pause were settled by
+  it, 15 headings had been put on a pause in the chapter before's last verse ("There is no peace, saith
+  the LORD, | unto the wicked"), cutting it short and starting verse 1 on the heading (Esther 8, Isaiah
+  49, Psalm 102), or after the book's name (2 Thessalonians 3). Of the 30 books that start inside a
+  file, 13 had started in the wrong place: 10 with the last words of the book before (the "Amen" ending
+  most of Paul's letters and 1 John; Amos's "saith the LORD thy God"), 3 after their own title (2
+  Corinthians, Ephesians, Hebrews); each now starts at its title, as a transcript shows. In 19 psalms
+  verse 1 had started on the reader's title for the psalm, or after its own first words, and now starts
+  after the title; Psalm 18's still starts too early, as the reading goes on to the KJV's own title
+  ("To the chief Musician … And he said,") before verse 1. The verses most
+  likely to be off are to go on a page for checking by ear.

@@ -13,7 +13,7 @@ class BundledTimingsTest {
     @Test
     fun everyChapterIsThereItsVersesInOrderWithinTheirFile() {
         val kjv = load("kjv.json")
-        for (name in listOf("kjv.json", "kjv_dramatized.json", "telugu.json")) {
+        for (name in listOf("kjv.json", "kjv_dramatized.json", "kjv_audiobook.json", "telugu.json")) {
             val timings = load(name)
             assertEquals(name, 1189, timings.chapterNames.size)
             for (chapter in timings.chapterNames) {

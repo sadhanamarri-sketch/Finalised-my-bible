@@ -61,7 +61,8 @@ else:
                 e['verses'][-1][1] = min(e['verses'][-1][1], e['end'])
     recording = ('The King James Version audiobook with read-along text, one reader: one M4A per book (Hosea to '
                  'Malachi, Romans to Hebrews and James to Jude each in one), the book\'s title first and each '
-                 'chapter\'s number ("Chapter two", "Psalm two").') if kind == 'books' else \
+                 'chapter\'s heading ("Chapter one", then "Isaiah, chapter two"; "Psalm two"); John has no '
+                 'headings, music between its chapters instead.') if kind == 'books' else \
                 ('Telugu Audio Bible, YGFM (Apostle Ratnaker), reading the Telugu Old Version: one file per '
                  'book (Psalms in two), chapters read one after another.') if kind == 'te' else \
                 ('KJV Dramatized Audio (the Internet Archive): one MP4 per book, its chapters read one after '
@@ -77,9 +78,17 @@ data = {
             "them in it, matched to the narration by its sound (MFCC, dynamic time warping) a block of "
             "chapters at a time, about ten minutes of them, at the narrator's pace and a little slower and "
             "faster: roughly first, the reading's pace kept between half and twice the narrator's, then "
-            "finely. Each verse's start moved onto the narrator's pause, the three voting, then chosen "
-            "among nearby pauses by verse length and by how many of the three agree; verse 1 no sooner "
-            "after its heading than the narrator takes over one. Seconds from the start of the file.") if kind == 'books' else
+            "finely. Each heading put on the narrator's pauses: on the pattern of them nearest the match (a "
+            "pause, the heading, a pause) or after the long pause before a heading; where those disagree, the "
+            "one that speech recognition hears \"Chapter two\" just after. A later book in a file from its "
+            "title: where the pause before that ends, back from where speech recognition hears \"Chapter "
+            "one\" (in a book of one chapter, verse 1's first words). Each verse's start moved onto the "
+            "narrator's pause, the three voting, then chosen among nearby pauses by verse length and by how "
+            "many of the three agree; verse 1 no sooner after its heading than the narrator takes over one, "
+            "and where the pause after a plain \"Chapter two\" ends, in a psalm after the reading's own "
+            "title for it; a start beside a short word alone "
+            "between two pauses moved to the longer pause. In John, a chapter starts with its first verse. "
+            "Seconds from the start of the file.") if kind == 'books' else
            ("Every word of the app's text placed in the recording by a forced aligner (the Montreal "
             "Forced Aligner) trained on this narrator's own voice; a verse starts just before its first "
             "word and ends just after its last. Seconds from the start of the file.") if kind == 'te' else

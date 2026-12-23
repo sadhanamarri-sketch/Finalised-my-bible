@@ -1,14 +1,14 @@
 # Verse timings
 
-Where each verse starts and ends in three recordings of the Bible, for playing them in the app and
+Where each verse starts and ends in four recordings of the Bible, for playing them in the app and
 following along verse by verse (backlog item 21). The recordings stay on the phone, never here. Made
 with `tools/audio_timing`.
 
 The app carries the files as assets (`app/build.gradle.kts` adds this folder's parent, so they're
 `audio_timing/kjv.json` and so on there), read by `audio/RecordingTimings.kt`. `audio/Recordings.kt`
 matches the files in the folder chosen on the phone to `files` by name, and takes a file only when its
-length is the one given there. An English folder is taken for the KJV recording it holds more
-chapters of: `kjv_dramatized.json`'s or `kjv.json`'s.
+length is the one given there. An English folder is taken for the KJV recording it holds the most
+chapters of: `kjv_audiobook.json`'s, `kjv_dramatized.json`'s or `kjv.json`'s.
 
 Each file is JSON:
 
@@ -80,3 +80,21 @@ The 911 verses (2.9%) it was still unsure of, in chapters where it placed a word
 were each played and checked by ear (20 Oct 2026), and given their starts by hand where it was wrong
 (by up to 38 s); none is listed as unsure.
 
+## kjv_audiobook.json
+
+The King James Version audiobook with read-along text (New_english.zip): one reader, 36 M4As, one a
+book but Hosea to Malachi, Romans to Hebrews and James to Jude each in one: 1,189 chapters, 31,102
+verses, 85.3 hours. A file opens with its book's title, each chapter with a heading ("Chapter one",
+then "Isaiah, chapter forty-nine"; "Psalm twenty-five", some psalms with a short title of the
+reading's own after it), and the reader's pauses are digital silence. A chapter's `start` is where
+its heading begins, and its verse 1 after the heading (in a psalm, after that title too); in a
+file of several books, a later book's first chapter starts with its title.
+John is read another way: no headings, and music faded in under the last verse of each chapter and
+out under the first of the next, so there a chapter starts 0.15 s before its first verse. Most files
+end with about 20 s of closing music, which the last verse doesn't run into.
+
+Timed by sound, as `kjv.json` was, but about ten minutes of chapters at a time; each heading then put
+on the reader's pauses around it (where those disagreed, by where speech recognition hears "Chapter
+N"). Ruth was checked by ear first (4 of its 85 starts given by hand). `unsure` lists the 1,693
+verses (5.4%) whose three matching runs disagreed by more than 0.3 s, and each file's last
+verse, whose end (where the closing music starts) is less certain.
