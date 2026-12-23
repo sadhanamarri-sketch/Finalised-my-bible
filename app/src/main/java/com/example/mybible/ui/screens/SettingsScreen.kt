@@ -20,19 +20,28 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mybible.model.ThemeMode
+import com.example.mybible.reminders.ReminderFrequency
+import com.example.mybible.reminders.ReminderScheduler
+import com.example.mybible.reminders.ReminderTheme
 import com.example.mybible.ui.MainViewModel
 import com.example.mybible.ui.NavTab
 import com.example.mybible.ui.components.BackTopBar
 import com.example.mybible.ui.components.DsOutlineAccentButton
 import com.example.mybible.ui.components.DsSectionLabel
+import com.example.mybible.ui.components.DsSegmentedRow
 import com.example.mybible.ui.components.DsSizeAdjustRow
+import com.example.mybible.ui.components.DsSwitch
 import com.example.mybible.ui.components.DsToggleRow
+import com.example.mybible.ui.components.ReminderTimePickerDialog
+import com.example.mybible.ui.components.formatMinutesLabel
+import com.example.mybible.ui.components.ReadAloudSheet
 import com.example.mybible.ui.theme.EbGaramondFontFamily
 import com.example.mybible.ui.theme.GelasioFontFamily
 import com.example.mybible.ui.theme.LoraFontFamily
@@ -95,9 +104,17 @@ fun SettingsScreen(
     val englishFontFamilyName by viewModel.englishFontFamilyName.collectAsState()
     val isRedLetterEnabled by viewModel.redLetterEnabled.collectAsState()
     val showTeluguInline by viewModel.showTeluguInline.collectAsState()
+    val teluguTogether by viewModel.teluguTogether.collectAsState()
     val showInterlinear by viewModel.showInterlinear.collectAsState()
     val isBlurModeEnabled by viewModel.isBlurModeEnabled.collectAsState()
     val remindersEnabled by viewModel.remindersEnabled.collectAsState()
+    val reminderFrequency by viewModel.reminderFrequency.collectAsState()
+    val reminderStartMinutes by viewModel.reminderStartMinutes.collectAsState()
+    val reminderEndMinutes by viewModel.reminderEndMinutes.collectAsState()
+    val reminderEnabledThemes by viewModel.reminderEnabledThemes.collectAsState()
+    var showStartTimePicker by remember { mutableStateOf(false) }
+    var showEndTimePicker by remember { mutableStateOf(false) }
+    var readAloudOpen by remember { mutableStateOf(false) }
 
     val driveAccount by viewModel.driveAccount.collectAsState()
     val isDriveSyncing by viewModel.isDriveSyncing.collectAsState()
@@ -106,7 +123,16 @@ fun SettingsScreen(
     val autoBackupEnabled by viewModel.autoBackupEnabled.collectAsState()
     val backupStatusMessage by viewModel.backupStatusMessage.collectAsState()
 
-    val scrollState = rememberScrollState()
+    // SettingsScreen is fully disposed (not just hidden) on a tab switch,
+    // same as Notes/Studied/Search — save scroll position on the way out so
+    // leaving and coming back doesn't reset to the top of the page.
+    val savedScrollPosition by viewModel.settingsScrollPosition.collectAsState()
+    val scrollState = rememberScrollState(initial = savedScrollPosition)
+    DisposableEffect(Unit) {
+        onDispose {
+            viewModel.saveSettingsScrollPosition(scrollState.value)
+        }
+    }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(backupStatusMessage) {
@@ -205,9 +231,16 @@ fun SettingsScreen(
         DsSectionLabel("Telugu")
         DsToggleRow(
             label = "Telugu verses",
-            subLabel = "Shows a Telugu translation under each verse. Text: BSI Telugu O.V., via wordproject.org",
+            subLabel = "Shows a Telugu translation under each verse. Text: the Telugu O.V., from the Bible Society of India",
             checked = showTeluguInline,
             onCheckedChange = { viewModel.toggleTeluguInline() }
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        DsToggleRow(
+            label = "Verses printed together",
+            subLabel = "Where the Telugu Bible prints verses as one (Genesis 1:17\u201318), their English verses come first, then the Telugu once. Off: each English verse with its own part of it.",
+            checked = teluguTogether,
+            onCheckedChange = { viewModel.setTeluguTogether(it) }
         )
         Spacer(modifier = Modifier.height(10.dp))
         DsSizeAdjustRow(
@@ -348,21 +381,169 @@ fun SettingsScreen(
 
         HorizontalDivider(modifier = Modifier.padding(top = 18.dp), color = MaterialTheme.colorScheme.surfaceVariant)
 
+        // ---- Reading aloud ----
+        DsSectionLabel("Reading aloud")
+        Text(
+            text = "In the phone's voice, or played from recordings of the King James Version and the Telugu Bible kept on your phone.",
+            fontSize = 15.5.sp,
+            fontFamily = FontFamily.SansSerif,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 14.dp)
+        )
+        DsOutlineAccentButton(
+            text = "Reading aloud settings",
+            onClick = { readAloudOpen = true },
+            modifier = Modifier.testTag("settings_read_aloud_button")
+        )
+
+        HorizontalDivider(modifier = Modifier.padding(top = 22.dp), color = MaterialTheme.colorScheme.surfaceVariant)
+
         // ---- Reminders ----
         DsSectionLabel("Reminders")
+        val startMinutesForSummary = reminderStartMinutes
+        val endMinutesForSummary = reminderEndMinutes
         DsToggleRow(
             label = "Reading reminders",
-            subLabel = "6 gentle nudges a day, every 3 hours from 6am\u20139pm, pointing back to where you left off",
+            subLabel = if (startMinutesForSummary != null && endMinutesForSummary != null) {
+                val notificationsPerDay = (endMinutesForSummary - startMinutesForSummary) / (reminderFrequency.stepHours * 60) + 1
+                "$notificationsPerDay ${if (notificationsPerDay == 1) "nudge" else "nudges"} a day, " +
+                    "every ${reminderFrequency.stepHours}h from ${formatMinutesLabel(startMinutesForSummary)}\u2013" +
+                    "${formatMinutesLabel(endMinutesForSummary)}, pointing back to where you left off"
+            } else {
+                "Choose active hours below to turn these on"
+            },
             checked = remindersEnabled,
             onCheckedChange = onToggleReminders
         )
+
+        if (remindersEnabled) {
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(
+                text = "Frequency",
+                fontSize = 13.sp,
+                fontFamily = FontFamily.SansSerif,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 6.dp)
+            )
+            DsSegmentedRow(
+                options = ReminderFrequency.entries,
+                selected = reminderFrequency,
+                label = { it.label },
+                onSelect = { viewModel.setReminderFrequency(it) }
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(
+                text = "Active hours",
+                fontSize = 13.sp,
+                fontFamily = FontFamily.SansSerif,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 6.dp)
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = reminderStartMinutes?.let { formatMinutesLabel(it) } ?: "Select",
+                    fontSize = 14.5.sp,
+                    fontFamily = FontFamily.SansSerif,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                        .clickable { showStartTimePicker = true }
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                )
+                Text(
+                    text = "to",
+                    fontSize = 13.sp,
+                    fontFamily = FontFamily.SansSerif,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                // Disabled (no click, dimmed) until Start has a value —
+                // there's no valid End range to offer otherwise.
+                Text(
+                    text = reminderEndMinutes?.let { formatMinutesLabel(it) } ?: "Select",
+                    fontSize = 14.5.sp,
+                    fontFamily = FontFamily.SansSerif,
+                    color = if (reminderStartMinutes != null) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                        .then(
+                            if (reminderStartMinutes != null) Modifier.clickable { showEndTimePicker = true }
+                            else Modifier
+                        )
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(
+                text = "Message themes",
+                fontSize = 13.sp,
+                fontFamily = FontFamily.SansSerif,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 4.dp)
+            )
+            ReminderTheme.entries.forEach { theme ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = theme.label,
+                        fontSize = 14.5.sp,
+                        fontFamily = FontFamily.SansSerif,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f).padding(end = 14.dp)
+                    )
+                    DsSwitch(
+                        checked = theme in reminderEnabledThemes,
+                        onCheckedChange = { viewModel.setReminderThemeEnabled(theme, it) }
+                    )
+                }
+            }
+        }
+
+        if (showStartTimePicker) {
+            // Capped at WINDOW_END_MINUTES - MIN_GAP_MINUTES (5:00 PM) so a
+            // valid 4h+ End always exists within the 6am-9pm window,
+            // whatever Start ends up being.
+            val startOptions = generateSequence(ReminderScheduler.WINDOW_START_MINUTES) { it + ReminderScheduler.MINUTE_STEP }
+                .takeWhile { it <= ReminderScheduler.WINDOW_END_MINUTES - ReminderScheduler.MIN_GAP_MINUTES }
+                .toList()
+            ReminderTimePickerDialog(
+                title = "Start time",
+                options = startOptions,
+                selectedMinutes = reminderStartMinutes,
+                onDismiss = { showStartTimePicker = false },
+                onSelect = { viewModel.setReminderStartMinutes(it) }
+            )
+        }
+        val startMinutesForEndPicker = reminderStartMinutes
+        if (showEndTimePicker && startMinutesForEndPicker != null) {
+            val endOptions = generateSequence(startMinutesForEndPicker + ReminderScheduler.MIN_GAP_MINUTES) { it + ReminderScheduler.MINUTE_STEP }
+                .takeWhile { it <= ReminderScheduler.WINDOW_END_MINUTES }
+                .toList()
+            ReminderTimePickerDialog(
+                title = "End time",
+                options = endOptions,
+                selectedMinutes = reminderEndMinutes,
+                onDismiss = { showEndTimePicker = false },
+                onSelect = { viewModel.setReminderEndMinutes(it) }
+            )
+        }
 
         HorizontalDivider(modifier = Modifier.padding(top = 18.dp), color = MaterialTheme.colorScheme.surfaceVariant)
 
         // ---- Backup & sync ----
         DsSectionLabel("Backup & sync")
         Text(
-            text = "Notes, tags, highlights, and completed verses",
+            text = "Notes, tags, highlights, completed verses, and saved words",
             fontSize = 13.5.sp,
             fontFamily = FontFamily.SansSerif,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -497,5 +678,14 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(40.dp))
     }
+    }
+
+    if (readAloudOpen) {
+        ReadAloudSheet(
+            readAloud = viewModel.readAloud,
+            settings = viewModel.readAloudSettings,
+            inVerseScroll = false,
+            onDismiss = { readAloudOpen = false }
+        )
     }
 }

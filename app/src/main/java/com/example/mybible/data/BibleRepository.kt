@@ -3,14 +3,36 @@ package com.example.mybible.data
 import android.content.Context
 import com.example.mybible.data.local.AppDatabase
 import com.example.mybible.data.local.BibleDao
+import com.example.mybible.data.local.CrossReferenceEntity
+import com.example.mybible.data.local.NoteEntity
+import com.example.mybible.data.local.StudiedVerseEntity
+import com.example.mybible.data.local.UserDatabase
 import com.example.mybible.data.local.VerseEntity
+import com.example.mybible.model.PrintedTogether
+import com.example.mybible.model.PrintedTogetherData
 import com.example.mybible.model.*
 import com.example.mybible.ui.components.BIBLE_BOOKS
 import com.example.mybible.ui.components.BOOK_CHAPTER_COUNTS
+import com.example.mybible.search.BibleIndex
+import com.example.mybible.search.IndexedVerse
+import com.example.mybible.search.SearchLexicon
+import com.example.mybible.search.PersonSearch
+import com.example.mybible.search.SmartSearch
+import com.example.mybible.search.TopicBook
+import com.example.mybible.search.TeluguSearch
+import com.example.mybible.search.TopicSearch
+import com.example.mybible.search.hasLatinLetter
+import com.example.mybible.search.hasOriginalLetter
+import com.example.mybible.search.hasTeluguLetter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -78,8 +100,19 @@ class BibleRepository(private val context: Context) {
 
     private val bibleDao: BibleDao = AppDatabase.getInstance(context).bibleDao()
 
-    /** Runs the one-time KJV download + Telugu asset import; see [BibleDataInitializer]. */
-    val dataInitializer = BibleDataInitializer(context, bibleDao)
+    // The verses marked studied, a row each, in the reader's own database (see UserDatabase).
+    private val studiedDao = UserDatabase.getInstance(context).studiedVerseDao()
+
+    // The notes, a row each, in the same database (see NoteEntity), kept in compact JSON.
+    private val noteDao = UserDatabase.getInstance(context).noteDao()
+    private val noteJson = Json { ignoreUnknownKeys = true }
+
+    /** Runs the one-time KJV download + Telugu asset import; see [BibleDataInitializer].
+     *  A process-wide singleton (BibleDataInitializer.getInstance), not a fresh
+     *  instance per BibleRepository — MainViewModel and BibleDataImportWorker
+     *  each construct their own BibleRepository but must share the same
+     *  underlying progress/errorMessage state. */
+    val dataInitializer = BibleDataInitializer.getInstance(context, bibleDao)
 
     // Memory cache for fetched English chapter verses
     private val kjvCache = mutableMapOf<String, List<Verse>>()
@@ -130,6 +163,28 @@ class BibleRepository(private val context: Context) {
     fun getSavedTeluguFontSize(): Int = prefs.getInt("telugu_font_size", DEFAULT_TELUGU_FONT_SIZE).coerceIn(12, 24)
     fun saveTeluguFontSize(size: Int) = prefs.edit().putInt("telugu_font_size", size.coerceIn(12, 24)).apply()
 
+    /** "Verses printed together" (backlog 56): a group's English verses, then its Telugu once. On by default. */
+    fun getTeluguTogether(): Boolean = prefs.getBoolean("telugu_together", true)
+    fun saveTeluguTogether(on: Boolean) = prefs.edit().putBoolean("telugu_together", on).apply()
+
+    // The verses the Telugu Bible prints together, by book and chapter (assets/telugu_together.json).
+    private val printedTogetherData: Map<String, Map<Int, List<PrintedTogether>>> by lazy {
+        try {
+            PrintedTogetherData.parse(context.assets.open("telugu_together.json").bufferedReader().use { it.readText() })
+        } catch (e: Exception) {
+            e.printStackTrace()
+            emptyMap()
+        }
+    }
+
+    /** Reads them ahead of the first time the Telugu's shown, which would wait for it. */
+    suspend fun readPrintedTogether() {
+        withContext(Dispatchers.IO) { printedTogetherData.size }
+    }
+
+    /** The verses of [book] [chapter] the Telugu Bible prints together, in order. */
+    fun printedTogether(book: String, chapter: Int): List<PrintedTogether> = printedTogetherData[book]?.get(chapter).orEmpty()
+
     fun getSavedGreekFontSize(): Int = prefs.getInt("greek_font_size", DEFAULT_GREEK_FONT_SIZE).coerceIn(11, 22)
     fun saveGreekFontSize(size: Int) = prefs.edit().putInt("greek_font_size", size.coerceIn(11, 22)).apply()
 
@@ -167,6 +222,11 @@ class BibleRepository(private val context: Context) {
         prefs.edit().putBoolean("red_letter_enabled", enabled).apply()
     }
 
+    // Highlighted Verses' order: newest first (the default) or Bible order.
+    fun getHighlightsNewestFirst(): Boolean = prefs.getBoolean("highlights_newest_first", true)
+    fun setHighlightsNewestFirst(newestFirst: Boolean) =
+        prefs.edit().putBoolean("highlights_newest_first", newestFirst).apply()
+
     fun getLastPosition(): Pair<String, Int> {
         val book = prefs.getString("last_book", "Genesis") ?: "Genesis"
         val chapter = prefs.getInt("last_chapter", 1)
@@ -176,11 +236,49 @@ class BibleRepository(private val context: Context) {
     fun saveLastPosition(book: String, chapter: Int) {
         prefs.edit().putString("last_book", book).putInt("last_chapter", chapter).apply()
         // Widget refresh: MainViewModel.loadChapter() (the only caller of
-        // this function) explicitly calls VerseOfDayWidget().updateAll()
+        // this function) explicitly calls ContinueReadingWidget().updateAll()
         // right after this, so the "Continue reading" widget row updates
         // immediately rather than waiting on its own periodic cycle. Not
         // done here because updateAll() is a suspend call and this
         // function isn't — the caller owns the coroutine scope.
+    }
+
+    // Exact verse-level resume position — separate from saveLastPosition
+    // above (called on every chapter navigation) because it's written far
+    // more often, on a debounce, as the user scrolls (see
+    // MainViewModel.reportLiveTopVerse), plus once more, durably, when the
+    // app backgrounds (see MainActivity.onStop -> persistCurrentReadingPosition).
+    // Always writes book/chapter/verse together in one call so the three
+    // stay consistent — reading last_verse back against a *different*
+    // last_book/last_chapter (e.g. saved mid-navigation) would resume at
+    // the wrong verse in the right chapter.
+    fun getLastReadVerse(): Int? {
+        val v = prefs.getInt("last_verse", -1)
+        return if (v > 0) v else null
+    }
+
+    // durable=true (commit(), blocking) is for the one save that has to
+    // survive an imminent process kill — Activity.onStop, the last
+    // guaranteed moment before Android may kill the process (e.g. swiping
+    // the app away in the recent-apps switcher, which can kill it fast
+    // enough to beat apply()'s queued background write). onStop is already
+    // synchronous, so a brief blocking write there is a non-issue against
+    // silently losing it.
+    //
+    // durable=false (apply(), the default) is for the frequent debounced
+    // saves fired while actively scrolling — blocking the main thread on
+    // every one of those would be real, avoidable jank, and there's no
+    // durability need in the moment: a write lost to a same-session crash
+    // just gets superseded by the next debounced save moments later. This
+    // path exists so the on-disk position is never more than one debounce
+    // window stale, regardless of whether any particular lifecycle
+    // callback gets a chance to run before the process is killed — a
+    // second, independent safety net alongside the onStop save, not a
+    // replacement for it.
+    fun saveLastReadPosition(book: String, chapter: Int, verse: Int?, durable: Boolean = false) {
+        val editor = prefs.edit().putString("last_book", book).putInt("last_chapter", chapter)
+        if (verse != null) editor.putInt("last_verse", verse) else editor.remove("last_verse")
+        if (durable) editor.commit() else editor.apply()
     }
 
     fun isFirstLaunch(): Boolean {
@@ -191,17 +289,16 @@ class BibleRepository(private val context: Context) {
         prefs.edit().putBoolean("is_first_launch", false).apply()
     }
 
-    fun getTotalStudyTimeMs(): Long {
-        return prefs.getLong("total_study_time_ms", 0L)
+    init {
+        // Left by a study timer the app no longer has.
+        if (prefs.contains("total_study_time_ms")) prefs.edit().remove("total_study_time_ms").apply()
     }
 
-    fun addStudyTimeMs(deltaMs: Long) {
-        val current = getTotalStudyTimeMs()
-        prefs.edit().putLong("total_study_time_ms", current + deltaMs).apply()
+    /** Every note, newest first, again each time one is saved or deleted, here or by a sync. */
+    val allNotes: Flow<List<NoteItem>> = flow {
+        moveLegacyNotes()
+        emitAll(noteDao.observeAll().map { rows -> rows.mapNotNull { it.toNoteItem() } })
     }
-
-    private val _notesFlow = MutableStateFlow<List<NoteItem>>(loadNotesFromPrefs())
-    val allNotes: Flow<List<NoteItem>> = _notesFlow.asStateFlow()
 
     private val _tagDefinitionsFlow = MutableStateFlow<List<TagDefinition>>(loadTagDefinitionsFromPrefs())
     val allTagDefinitions: Flow<List<TagDefinition>> = _tagDefinitionsFlow.asStateFlow()
@@ -249,17 +346,19 @@ class BibleRepository(private val context: Context) {
             current.map { if (it.name.equals(oldName, true)) it.copy(name = cleaned, description = description.trim()) else it }
         )
         if (!cleaned.equals(oldName, ignoreCase = true)) {
-            val updatedNotes = _notesFlow.value.map { note ->
-                note.copy(tags = note.tags.map { if (it.equals(oldName, true)) cleaned else it }.distinct())
+            updateNotes { note ->
+                if (note.tags.none { it.equals(oldName, true) }) null
+                else note.copy(tags = note.tags.map { if (it.equals(oldName, true)) cleaned else it }.distinct())
             }
-            saveNotesToPrefs(updatedNotes)
         }
     }
 
     suspend fun deleteTag(name: String) {
         saveTagDefinitionsToPrefs(_tagDefinitionsFlow.value.filterNot { it.name.equals(name, true) })
-        val updatedNotes = _notesFlow.value.map { note -> note.copy(tags = note.tags.filterNot { it.equals(name, true) }) }
-        saveNotesToPrefs(updatedNotes)
+        updateNotes { note ->
+            if (note.tags.none { it.equals(name, true) }) null
+            else note.copy(tags = note.tags.filterNot { it.equals(name, true) })
+        }
         recordTombstone(tagTombstoneKey(name))
     }
 
@@ -294,34 +393,72 @@ class BibleRepository(private val context: Context) {
         prefs.edit().putString("tombstones_json", json.encodeToString(pruned)).apply()
     }
 
-    private fun recordTombstone(key: String) {
-        val updated = _tombstonesFlow.value.toMutableMap()
-        updated[key] = System.currentTimeMillis()
+    private fun recordTombstone(key: String) = recordTombstones(listOf(key))
+
+    private fun recordTombstones(keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        val now = System.currentTimeMillis()
+        // From the preferences each time, not this repository's copy: another (a sync worker's) may
+        // have recorded a deletion since, which a stale copy would write over.
+        val updated = loadTombstonesFromPrefs().toMutableMap()
+        for (key in keys) updated[key] = now
         saveTombstonesToPrefs(updated)
     }
 
-    private fun noteTombstoneKey(id: Long) = "note:$id"
-    private fun highlightTombstoneKey(book: String, chapter: Int, verse: Int) = "highlight:$book:$chapter:$verse"
-    private fun completedTombstoneKey(book: String, chapter: Int, verse: Int) = "completed:$book:$chapter:$verse"
-    private fun colorTombstoneKey(colorHex: String) = "color:${colorHex.lowercase(Locale.US)}"
-    private fun tagTombstoneKey(name: String) = "tag:${name.lowercase(Locale.US)}"
+    // Something deleted is back (a verse marked studied again, an undo): no longer deleted, so a
+    // restore or another device's backup doesn't skip it.
+    private fun clearTombstones(keys: Collection<String>) {
+        val current = loadTombstonesFromPrefs()
+        if (keys.none { it in current }) return
+        saveTombstonesToPrefs(current - keys.toSet())
+    }
 
-    private val _completedVersesFlow = MutableStateFlow<List<CompletedVerseItem>>(loadCompletedFromPrefs())
-    val allCompletedVerses: Flow<List<CompletedVerseItem>> = _completedVersesFlow.asStateFlow()
+    private fun noteTombstoneKey(id: Long) = "note:$id"
+    private fun completedTombstoneKey(book: String, chapter: Int, verse: Int) = "completed:$book:$chapter:$verse"
+    private fun tagTombstoneKey(name: String) = "tag:${name.lowercase(Locale.US)}"
+    private fun savedWordTombstoneKey(dedupeKey: String) = "savedword:$dedupeKey"
+
+    /** Every verse marked studied, again each time one is marked or unmarked, here or by a sync. */
+    val allCompletedVerses: Flow<List<CompletedVerseItem>> = flow {
+        moveLegacyCompletedVerses()
+        emitAll(studiedDao.observeAll().map { rows -> rows.map { it.toItem() } })
+    }
 
     private val _highlightsFlow = MutableStateFlow<List<HighlightItem>>(loadHighlightsFromPrefs())
     val allHighlights: Flow<List<HighlightItem>> = _highlightsFlow.asStateFlow()
 
-    private val _highlightColorDefsFlow = MutableStateFlow<List<HighlightColorDef>>(loadHighlightColorDefsFromPrefs())
-    val allHighlightColorDefs: Flow<List<HighlightColorDef>> = _highlightColorDefsFlow.asStateFlow()
+    private val _savedWordsFlow = MutableStateFlow<List<SavedWordItem>>(loadSavedWordsFromPrefs())
+    val allSavedWords: Flow<List<SavedWordItem>> = _savedWordsFlow.asStateFlow()
 
-    private fun loadNotesFromPrefs(): List<NoteItem> {
-        val str = prefs.getString("saved_notes_json", null) ?: return emptyList()
-        return try {
-            json.decodeFromString<List<NoteItem>>(str).map { it.normalized() }
-        } catch (e: Exception) {
-            emptyList()
-        }
+    // Your links between Greek and Hebrew words (see WordLink), and the same by number for Search,
+    // which reads them on each search (see SearchLexicon.ownLinks).
+    private val _wordLinksFlow = MutableStateFlow<List<WordLink>>(loadWordLinksFromPrefs())
+    val allWordLinks: Flow<List<WordLink>> = _wordLinksFlow.asStateFlow()
+    @Volatile
+    private var wordLinksByNumber: Map<String, List<String>> = _wordLinksFlow.value.byNumber()
+
+    // Fixed set of colors now (see model/HighlightColors.kt) — no add/
+    // delete/enable-disable — but a label can still be renamed, so this
+    // stays a real flow: the base palette with any saved label overrides
+    // applied on top.
+    private val _highlightColorLabelOverridesFlow =
+        MutableStateFlow<Map<String, String>>(loadHighlightColorLabelOverridesFromPrefs())
+    val allHighlightColorDefs: Flow<List<HighlightColorDef>> =
+        _highlightColorLabelOverridesFlow.map { overrides -> resolvedHighlightColorDefs(overrides) }
+
+    private fun resolvedHighlightColorDefs(overrides: Map<String, String>): List<HighlightColorDef> =
+        HIGHLIGHT_COLOR_DEFS.map { def -> overrides[def.colorHex]?.let { def.copy(label = it) } ?: def }
+
+    // The note with these verses, the first kept in the old one-verse fields too.
+    private fun NoteItem.withRefs(refs: List<NoteReference>): NoteItem {
+        val primary = refs.firstOrNull()
+        return copy(
+            refs = refs,
+            book = primary?.book ?: "",
+            chapter = primary?.chapter ?: 0,
+            verse = primary?.verse ?: 0,
+            verseText = primary?.verseText ?: ""
+        )
     }
 
     private fun NoteItem.normalized(): NoteItem {
@@ -345,22 +482,68 @@ class BibleRepository(private val context: Context) {
         )
     }
 
-    private fun saveNotesToPrefs(list: List<NoteItem>) {
-        _notesFlow.value = list
-        prefs.edit().putString("saved_notes_json", json.encodeToString(list)).apply()
+    private fun NoteItem.toNoteEntity() = NoteEntity(id, createdAt, updatedAt, noteJson.encodeToString(this))
+
+    private fun NoteEntity.toNoteItem(): NoteItem? =
+        try { noteJson.decodeFromString<NoteItem>(data).normalized() } catch (_: Exception) { null }
+
+    // Notes were once one JSON list in these preferences, rewritten whole on every save. They're
+    // moved into the database the first time they're needed, and the list removed; a list that
+    // can't be read is left where it is rather than lost.
+    private suspend fun moveLegacyNotes() {
+        if (!prefs.contains(LEGACY_NOTES_KEY)) return
+        notesMutex.withLock {
+            val str = prefs.getString(LEGACY_NOTES_KEY, null) ?: return
+            val notes = try {
+                json.decodeFromString<List<NoteItem>>(str).map { it.normalized() }
+            } catch (_: Exception) {
+                return
+            }
+            // Tags were once worked out from the notes when no tag list was kept (see
+            // loadTagDefinitionsFromPrefs): kept now, before the notes leave.
+            if (!prefs.contains("tag_definitions_json")) saveTagDefinitionsToPrefs(_tagDefinitionsFlow.value)
+            withContext(Dispatchers.IO) { noteDao.insertNew(notes.map { it.toNoteEntity() }) }
+            prefs.edit().remove(LEGACY_NOTES_KEY).apply()
+        }
     }
 
-    private fun loadCompletedFromPrefs(): List<CompletedVerseItem> {
-        val str = prefs.getString("saved_completed_json", null) ?: return emptyList()
-        return try { json.decodeFromString(str) } catch (e: Exception) { emptyList() }
+    // Saves the notes [change] gives a new copy of (null: the note as it is), each its own row.
+    private suspend fun updateNotes(change: (NoteItem) -> NoteItem?) {
+        moveLegacyNotes()
+        notesMutex.withLock {
+            withContext(Dispatchers.IO) {
+                val changed = noteDao.getAll().mapNotNull { row -> row.toNoteItem()?.let(change) }
+                if (changed.isNotEmpty()) noteDao.upsert(changed.map { it.toNoteEntity() })
+            }
+        }
     }
 
-    private fun saveCompletedToPrefs(list: List<CompletedVerseItem>) {
-        _completedVersesFlow.value = list
-        prefs.edit().putString("saved_completed_json", json.encodeToString(list)).apply()
+    // Studied verses were once one JSON list in these preferences, rewritten whole on every mark.
+    // They're moved into the database the first time they're needed, and the list removed.
+    private suspend fun moveLegacyCompletedVerses() {
+        if (!prefs.contains(LEGACY_COMPLETED_KEY)) return
+        studiedMutex.withLock {
+            val str = prefs.getString(LEGACY_COMPLETED_KEY, null) ?: return
+            val items = try { json.decodeFromString<List<CompletedVerseItem>>(str) } catch (_: Exception) { emptyList() }
+            withContext(Dispatchers.IO) { studiedDao.insertNew(items.map { it.toEntity() }) }
+            prefs.edit().remove(LEGACY_COMPLETED_KEY).apply()
+        }
     }
 
+    // One-time wipe when upgrading into the fixed 12-color palette: old
+    // highlights may reference colors (custom or the old default set) that
+    // no longer exist, and there's no "Manage" flow anymore to reconcile
+    // them — so rather than carrying orphaned/unlabeled highlights forward,
+    // this discards everything highlighted under the old system once, the
+    // first time this version runs.
     private fun loadHighlightsFromPrefs(): List<HighlightItem> {
+        if (!prefs.getBoolean("highlight_palette_v2_migrated", false)) {
+            prefs.edit()
+                .remove("saved_highlights_json")
+                .putBoolean("highlight_palette_v2_migrated", true)
+                .apply()
+            return emptyList()
+        }
         val str = prefs.getString("saved_highlights_json", null) ?: return emptyList()
         return try { json.decodeFromString(str) } catch (e: Exception) { emptyList() }
     }
@@ -370,19 +553,44 @@ class BibleRepository(private val context: Context) {
         prefs.edit().putString("saved_highlights_json", json.encodeToString(list)).apply()
     }
 
-    // No stored key yet means first launch (or upgrading from the old
-    // fixed-swatch picker, which never persisted any defs at all) — seed
-    // with the defaults rather than starting empty, same as Capacitor's own
-    // `highlightColors || defaultHighlightColors()` fallback.
-    private fun loadHighlightColorDefsFromPrefs(): List<HighlightColorDef> {
-        val str = prefs.getString("saved_highlight_color_defs_json", null)
-            ?: return DEFAULT_HIGHLIGHT_COLOR_DEFS
-        return try { json.decodeFromString(str) } catch (e: Exception) { DEFAULT_HIGHLIGHT_COLOR_DEFS }
+    private fun loadSavedWordsFromPrefs(): List<SavedWordItem> {
+        val str = prefs.getString("saved_words_json", null) ?: return emptyList()
+        return try { json.decodeFromString(str) } catch (e: Exception) { emptyList() }
     }
 
-    private fun saveHighlightColorDefsToPrefs(list: List<HighlightColorDef>) {
-        _highlightColorDefsFlow.value = list
-        prefs.edit().putString("saved_highlight_color_defs_json", json.encodeToString(list)).apply()
+    private fun saveSavedWordsToPrefs(list: List<SavedWordItem>) {
+        _savedWordsFlow.value = list
+        prefs.edit().putString("saved_words_json", json.encodeToString(list)).apply()
+    }
+
+    private fun loadWordLinksFromPrefs(): List<WordLink> {
+        val str = prefs.getString("word_links_json", null) ?: return emptyList()
+        return try { json.decodeFromString(str) } catch (e: Exception) { emptyList() }
+    }
+
+    private fun saveWordLinksToPrefs(list: List<WordLink>) {
+        _wordLinksFlow.value = list
+        wordLinksByNumber = list.byNumber()
+        prefs.edit().putString("word_links_json", json.encodeToString(list)).apply()
+    }
+
+    // Keyed by colorHex (a color's fixed identity — see model/HighlightColors.kt),
+    // not by the whole HighlightColorDef, since the hex/swatch itself can't
+    // change anymore — only the label.
+    private fun loadHighlightColorLabelOverridesFromPrefs(): Map<String, String> {
+        val str = prefs.getString("highlight_color_label_overrides_json", null) ?: return emptyMap()
+        return try { json.decodeFromString(str) } catch (e: Exception) { emptyMap() }
+    }
+
+    private fun saveHighlightColorLabelOverridesToPrefs(map: Map<String, String>) {
+        _highlightColorLabelOverridesFlow.value = map
+        prefs.edit().putString("highlight_color_label_overrides_json", json.encodeToString(map)).apply()
+    }
+
+    suspend fun renameHighlightColor(colorHex: String, newLabel: String) {
+        val current = _highlightColorLabelOverridesFlow.value.toMutableMap()
+        current[colorHex] = newLabel
+        saveHighlightColorLabelOverridesToPrefs(current)
     }
 
     // Load Telugu translation from assets
@@ -558,6 +766,15 @@ class BibleRepository(private val context: Context) {
         bibleDao.countVersesForBooks(books)
     }
 
+    /** How many verses each chapter has, by book: Genesis to [31, 25, 24…]. Empty before the import. */
+    suspend fun getChapterVerseCounts(): Map<String, List<Int>> = withContext(Dispatchers.IO) {
+        bibleDao.chapterVerseCounts().groupBy { it.book }.mapValues { (_, rows) ->
+            val counts = IntArray(rows.maxOf { it.chapter })
+            for (row in rows) counts[row.chapter - 1] = row.verses
+            counts.toList()
+        }
+    }
+
     // Single-verse text lookup for list cards (Highlighted Verses, and
     // reused wherever a preview snippet is needed) — doesn't go through the
     // full getChapterVerses fallback chain since a card just needs
@@ -566,6 +783,42 @@ class BibleRepository(private val context: Context) {
     suspend fun getVerseText(bookName: String, chapter: Int, verse: Int): String? = withContext(Dispatchers.IO) {
         bibleDao.getVerseText(bookName, chapter, verse)
     }
+
+    // Verse Scroll's card content: the verses first..last of one chapter
+    // (Room only, like getVerseText — the feed just skips a verse that isn't
+    // there yet rather than going to the network for it).
+    suspend fun getVerseRange(bookName: String, chapter: Int, first: Int, last: Int): List<VerseEntity> =
+        withContext(Dispatchers.IO) {
+            bibleDao.getVerseRange(bookName, chapter, first, last)
+        }
+
+    // Every cross-reference row from a verse, strongest first — Verse Scroll's
+    // Links sheet and Rabbit hole pick from these.
+    // A verse's cross references, strongest first, and after them the quotations they miss (see
+    // unlinkedQuotations).
+    suspend fun getCrossReferenceRows(bookName: String, chapter: Int, verse: Int): List<CrossReferenceEntity> =
+        withContext(Dispatchers.IO) {
+            val rows = bibleDao.getCrossReferences(bookName, chapter, verse)
+            rows + unlinkedQuotations(bookName, chapter, verse, rows)
+        }
+
+    suspend fun countCrossReferencesFrom(bookName: String, chapter: Int, verse: Int): Int =
+        withContext(Dispatchers.IO) {
+            val missed = if (quotations.hasQuotation(bookName, chapter, verse)) {
+                unlinkedQuotations(bookName, chapter, verse, bibleDao.getCrossReferences(bookName, chapter, verse)).size
+            } else {
+                0
+            }
+            bibleDao.countCrossReferencesFrom(bookName, chapter, verse) + missed
+        }
+
+    // The quotations of [book] [chapter]:[verse] (either way round) that none of its cross references [rows]
+    // go to, as links of their own, so each quotation is listed from both its verses: with no votes, so they
+    // come after the rest (and aren't picked for a rabbit hole by themselves), listed first all the same as
+    // the quotations they are.
+    private fun unlinkedQuotations(book: String, chapter: Int, verse: Int, rows: List<CrossReferenceEntity>): List<CrossReferenceEntity> =
+        quotations.unlinked(book, chapter, verse, rows.map { Quotations.Passage(it.toBook, it.toChapter, it.toVerse, it.toVerseEnd) })
+            .map { CrossReferenceEntity(book, chapter, verse, it.book, it.chapter, it.first, it.last) }
 
     // Real interlinear Greek (STEPBible TAGNT), imported by GreekImporter.
     // Returns null for OT books (Hebrew, not Greek) and for any verse not
@@ -641,110 +894,153 @@ class BibleRepository(private val context: Context) {
     }
 
     // Persistence mutation actions
-    suspend fun toggleCompletedVerse(book: String, chapter: Int, verse: Int) {
-        val current = _completedVersesFlow.value.toMutableList()
-        val existing = current.find { it.book == book && it.chapter == chapter && it.verse == verse }
-        if (existing != null) {
-            current.remove(existing)
-            recordTombstone(completedTombstoneKey(book, chapter, verse))
-        } else {
-            current.add(CompletedVerseItem(book, chapter, verse, System.currentTimeMillis()))
+
+    /** Marks the verse studied, or unmarks it if it was: then it's returned, with when it was marked. */
+    suspend fun toggleCompletedVerse(book: String, chapter: Int, verse: Int): CompletedVerseItem? {
+        moveLegacyCompletedVerses()
+        return studiedMutex.withLock {
+            val existing = withContext(Dispatchers.IO) { studiedDao.find(book, chapter, verse) }
+            if (existing != null) {
+                withContext(Dispatchers.IO) { studiedDao.delete(book, chapter, verse) }
+                recordTombstone(completedTombstoneKey(book, chapter, verse))
+                existing.toItem()
+            } else {
+                withContext(Dispatchers.IO) { studiedDao.upsert(listOf(StudiedVerseEntity(book, chapter, verse, System.currentTimeMillis()))) }
+                clearTombstones(listOf(completedTombstoneKey(book, chapter, verse)))
+                null
+            }
         }
-        saveCompletedToPrefs(current)
     }
 
-    suspend fun removeCompletedVerse(book: String, chapter: Int, verse: Int) {
-        val current = _completedVersesFlow.value.toMutableList()
-        current.removeAll { it.book == book && it.chapter == chapter && it.verse == verse }
-        saveCompletedToPrefs(current)
-        recordTombstone(completedTombstoneKey(book, chapter, verse))
+    /** Marks the chapter's [verses] studied: those that weren't, which are returned. */
+    suspend fun markCompletedVerses(book: String, chapter: Int, verses: List<Int>): List<CompletedVerseItem> {
+        moveLegacyCompletedVerses()
+        return studiedMutex.withLock {
+            val now = System.currentTimeMillis()
+            val rows = verses.map { StudiedVerseEntity(book, chapter, it, now) }
+            val ids = withContext(Dispatchers.IO) { studiedDao.insertNew(rows) }
+            val added = rows.filterIndexed { i, _ -> ids.getOrElse(i) { -1L } != -1L }.map { it.toItem() }
+            clearTombstones(added.map { completedTombstoneKey(it.book, it.chapter, it.verse) })
+            added
+        }
     }
 
-    suspend fun setHighlight(book: String, chapter: Int, verse: Int, colorHex: String) {
-        val current = _highlightsFlow.value.toMutableList()
-        current.removeAll { it.book == book && it.chapter == chapter && it.verse == verse }
-        current.add(HighlightItem(book, chapter, verse, colorHex))
-        saveHighlightsToPrefs(current)
+    /** Unmarks [items]: those that were studied, returned with when they were marked. */
+    suspend fun unmarkCompletedVerses(items: List<CompletedVerseItem>): List<CompletedVerseItem> {
+        moveLegacyCompletedVerses()
+        return studiedMutex.withLock {
+            val removed = withContext(Dispatchers.IO) {
+                val found = items.mapNotNull { studiedDao.find(it.book, it.chapter, it.verse) }
+                studiedDao.deleteEach(found)
+                found
+            }
+            recordTombstones(removed.map { completedTombstoneKey(it.book, it.chapter, it.verse) })
+            removed.map { it.toItem() }
+        }
     }
 
+    /** Unmarks every studied verse of the chapter: they're returned, with when they were marked. */
+    suspend fun unmarkCompletedChapter(book: String, chapter: Int): List<CompletedVerseItem> {
+        moveLegacyCompletedVerses()
+        val studied = withContext(Dispatchers.IO) { studiedDao.inChapter(book, chapter) }
+        return unmarkCompletedVerses(studied.map { it.toItem() })
+    }
+
+    /** Unmarks every studied verse, to start over: they're returned, with when they were marked. */
+    suspend fun clearAllCompletedVerses(): List<CompletedVerseItem> {
+        moveLegacyCompletedVerses()
+        return studiedMutex.withLock {
+            val all = withContext(Dispatchers.IO) {
+                studiedDao.getAll().also { studiedDao.deleteAll() }
+            }
+            // So a backup in the cloud doesn't bring them back on the next sync.
+            recordTombstones(all.map { completedTombstoneKey(it.book, it.chapter, it.verse) })
+            all.map { it.toItem() }
+        }
+    }
+
+    /** Marks [items] studied again as they were, with their own times: an undo. */
+    suspend fun restoreCompletedVerses(items: List<CompletedVerseItem>) {
+        if (items.isEmpty()) return
+        moveLegacyCompletedVerses()
+        studiedMutex.withLock {
+            withContext(Dispatchers.IO) { studiedDao.upsert(items.map { it.toEntity() }) }
+            clearTombstones(items.map { completedTombstoneKey(it.book, it.chapter, it.verse) })
+        }
+    }
+
+    // A verse can be highlighted in up to MAX_VERSE_COLORS colors, each its own HighlightItem (see
+    // data/Highlights.kt for the rules).
+
+    /**
+     * Adds a color to the verse's highlight (after its others; not when it already has the most it can
+     * take), or, given [noteId], links that color's quick note.
+     */
+    suspend fun addHighlightColor(book: String, chapter: Int, verse: Int, colorHex: String, noteId: Long? = null) {
+        saveHighlightsToPrefs(_highlightsFlow.value.withColor(book, chapter, verse, colorHex, noteId))
+    }
+
+    /** A color on the verse's highlight taken off, or put on (when there's room for it). */
+    suspend fun toggleHighlightColor(book: String, chapter: Int, verse: Int, colorHex: String) {
+        val on = _highlightsFlow.value.onVerse(book, chapter, verse).any { it.colorHex.equals(colorHex, ignoreCase = true) }
+        if (on) removeHighlightColor(book, chapter, verse, colorHex) else addHighlightColor(book, chapter, verse, colorHex)
+    }
+
+    /** Takes one color off the verse's highlight. */
+    suspend fun removeHighlightColor(book: String, chapter: Int, verse: Int, colorHex: String) {
+        saveHighlightsToPrefs(_highlightsFlow.value.withoutColor(book, chapter, verse, colorHex))
+        recordTombstone(highlightColorTombstoneKey(book, chapter, verse, colorHex))
+    }
+
+    /** Takes every color off the verse. */
     suspend fun removeHighlight(book: String, chapter: Int, verse: Int) {
-        val current = _highlightsFlow.value.toMutableList()
-        current.removeAll { it.book == book && it.chapter == chapter && it.verse == verse }
-        saveHighlightsToPrefs(current)
+        saveHighlightsToPrefs(_highlightsFlow.value.withoutVerse(book, chapter, verse))
         recordTombstone(highlightTombstoneKey(book, chapter, verse))
     }
 
-    suspend fun addHighlightColor(label: String, colorHex: String) {
-        val current = _highlightColorDefsFlow.value.toMutableList()
-        current.add(HighlightColorDef(label, colorHex))
-        saveHighlightColorDefsToPrefs(current)
-    }
-
-    suspend fun renameHighlightColor(colorHex: String, newLabel: String) {
-        val current = _highlightColorDefsFlow.value.map {
-            if (it.colorHex == colorHex) it.copy(label = newLabel) else it
-        }
-        saveHighlightColorDefsToPrefs(current)
-    }
-
-    // Disabling hides a color from the picker without touching any verse
-    // already highlighted with it. Guards against disabling the last
-    // remaining enabled color, since that would leave no way to highlight
-    // anything new — mirrors the same "keep at least one" guard Capacitor
-    // applies before letting a color be turned off.
-    suspend fun setHighlightColorEnabled(colorHex: String, enabled: Boolean) {
-        val current = _highlightColorDefsFlow.value
-        if (!enabled && current.count { it.enabled } <= 1 &&
-            current.firstOrNull { it.colorHex == colorHex }?.enabled == true) {
-            return
-        }
-        val updated = current.map {
-            if (it.colorHex == colorHex) it.copy(enabled = enabled) else it
-        }
-        saveHighlightColorDefsToPrefs(updated)
-    }
-
-    // Since a color's identity IS its hex (see HighlightColors.kt), picking
-    // a new hex for an existing def has to carry every verse already
-    // highlighted with the old hex along with it — otherwise they'd
-    // silently fall out of that group. Capacitor doesn't need this step
-    // (it keys highlights by a separate colorId that never changes), but
-    // this achieves the same end result.
-    suspend fun recolorHighlightColor(oldHex: String, newHex: String) {
-        val updatedDefs = _highlightColorDefsFlow.value.map {
-            if (it.colorHex == oldHex) it.copy(colorHex = newHex) else it
-        }
-        saveHighlightColorDefsToPrefs(updatedDefs)
-
-        // Bumps updatedAt too, not just colorHex — this is a real local
-        // mutation of every affected highlight, and leaving updatedAt
-        // stale would let an older incoming backup's copy (still on the
-        // old hex) win a future merge purely on timestamp, undoing the
-        // recolor.
+    /** Highlights taken off put back (an undo), quick notes included — dated now, so a sync keeps them. */
+    suspend fun restoreHighlights(items: List<HighlightItem>) {
         val now = System.currentTimeMillis()
-        val updatedHighlights = _highlightsFlow.value.map {
-            if (it.colorHex == oldHex) it.copy(colorHex = newHex, updatedAt = now) else it
-        }
-        saveHighlightsToPrefs(updatedHighlights)
+        saveHighlightsToPrefs(items.fold(_highlightsFlow.value) { list, item -> list.withItem(item.copy(updatedAt = now)) })
     }
 
-    // Matches Capacitor's confirm-then-delete: deleting a color un-highlights
-    // every verse that was using it, not just removes the def from the list.
-    suspend fun deleteHighlightColor(colorHex: String) {
-        val updatedDefs = _highlightColorDefsFlow.value.filter { it.colorHex != colorHex }
-        saveHighlightColorDefsToPrefs(updatedDefs)
+    // Bookmark toggle for the Save button on a Greek/Hebrew/English word
+    // lookup — same "tap again to undo" shape as setHighlight/removeHighlight
+    // above. Adding when already saved is a no-op rather than a duplicate
+    // entry, keyed by SavedWordItem.dedupeKey (see its doc).
+    suspend fun toggleSavedWord(item: SavedWordItem) {
+        val current = _savedWordsFlow.value.toMutableList()
+        val key = item.dedupeKey()
+        if (current.any { it.dedupeKey() == key }) {
+            current.removeAll { it.dedupeKey() == key }
+            recordTombstone(savedWordTombstoneKey(key))
+        } else {
+            current.add(0, item.copy(id = System.currentTimeMillis()))
+        }
+        saveSavedWordsToPrefs(current)
+    }
 
-        // Every verse using this color gets un-highlighted too (see the
-        // comment above), so each of those needs its own tombstone as well
-        // as the color def itself — otherwise a restore could re-add the
-        // individual highlight entries even though the color they pointed
-        // to is (correctly) gone, leaving orphaned, unlabeled highlights.
-        val removedHighlights = _highlightsFlow.value.filter { it.colorHex == colorHex }
-        val updatedHighlights = _highlightsFlow.value.filter { it.colorHex != colorHex }
-        saveHighlightsToPrefs(updatedHighlights)
+    suspend fun deleteSavedWord(id: Long) {
+        val current = _savedWordsFlow.value.toMutableList()
+        current.find { it.id == id }?.let { recordTombstone(savedWordTombstoneKey(it.dedupeKey())) }
+        current.removeAll { it.id == id }
+        saveSavedWordsToPrefs(current)
+    }
 
-        recordTombstone(colorTombstoneKey(colorHex))
-        removedHighlights.forEach { recordTombstone(highlightTombstoneKey(it.book, it.chapter, it.verse)) }
+    /** Links the Greek word numbered [greek] (G26, G0026) to the Hebrew one numbered [hebrew]. */
+    suspend fun addWordLink(greek: String, hebrew: String) {
+        val g = linkNumber(greek)?.takeIf { it.startsWith("G") } ?: return
+        val h = linkNumber(hebrew)?.takeIf { it.startsWith("H") } ?: return
+        saveWordLinksToPrefs(_wordLinksFlow.value.withLink(g, h))
+        // Linked again after being removed: a restore or another phone's backup doesn't remove it.
+        clearTombstones(listOf(wordLinkTombstoneKey(g, h)))
+    }
+
+    suspend fun removeWordLink(greek: String, hebrew: String) {
+        val g = linkNumber(greek) ?: return
+        val h = linkNumber(hebrew) ?: return
+        saveWordLinksToPrefs(_wordLinksFlow.value.withoutLink(g, h))
+        recordTombstone(wordLinkTombstoneKey(g, h))
     }
 
     suspend fun saveNote(
@@ -753,62 +1049,89 @@ class BibleRepository(private val context: Context) {
         text: String,
         noteDate: String,
         refs: List<NoteReference>,
-        tags: List<String>
-    ) {
-        val current = _notesFlow.value.toMutableList()
+        tags: List<String>,
+        richText: String = ""
+    ): Long {
+        moveLegacyNotes()
         val now = System.currentTimeMillis()
-        val noteId = if (id > 0) id else System.currentTimeMillis()
-        val normalizedRefs = refs.distinctBy { Triple(it.book, it.chapter, it.verse) }
+        val noteId = if (id > 0) id else now
+        val normalizedRefs = notesVerses(refs, title, text)
         val primary = normalizedRefs.firstOrNull()
-        val existingIndex = current.indexOfFirst { it.id == noteId }
+        notesMutex.withLock {
+            val existing = withContext(Dispatchers.IO) { noteDao.find(noteId) }?.toNoteItem()
 
-        val newNote = NoteItem(
-            id = noteId,
-            title = title.trim(),
-            text = text,
-            noteDate = noteDate.ifBlank { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(now)) },
-            refs = normalizedRefs,
-            // Keep the old fields synchronized for old callers/backups and
-            // for compatibility with data written by previous builds.
-            book = primary?.book ?: "",
-            chapter = primary?.chapter ?: 0,
-            verse = primary?.verse ?: 0,
-            verseText = primary?.verseText ?: "",
-            tags = tags.map { it.trim() }.filter { it.isNotBlank() }.distinct(),
-            createdAt = if (existingIndex >= 0) current[existingIndex].createdAt else now,
-            updatedAt = now
-        )
-        if (existingIndex >= 0) {
-            current[existingIndex] = newNote
-        } else {
-            current.add(0, newNote)
+            val newNote = NoteItem(
+                id = noteId,
+                title = title.trim(),
+                text = text,
+                noteDate = noteDate.ifBlank { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(now)) },
+                refs = normalizedRefs,
+                // Keep the old fields synchronized for old callers/backups and
+                // for compatibility with data written by previous builds.
+                book = primary?.book ?: "",
+                chapter = primary?.chapter ?: 0,
+                verse = primary?.verse ?: 0,
+                verseText = primary?.verseText ?: "",
+                tags = tags.map { it.trim() }.filter { it.isNotBlank() }.distinct(),
+                createdAt = existing?.createdAt ?: now,
+                updatedAt = now,
+                richText = richText,
+                pinned = existing?.pinned ?: false,
+                special = existing?.special ?: false
+            )
+            withContext(Dispatchers.IO) { noteDao.upsert(listOf(newNote.toNoteEntity())) }
         }
-        saveNotesToPrefs(current)
+        // Saved again after a delete (its undo): no longer deleted.
+        clearTombstones(listOf(noteTombstoneKey(noteId)))
         val known = _tagDefinitionsFlow.value.toMutableList()
         tags.map { it.trim() }.filter { it.isNotBlank() }.forEach { tag ->
             if (known.none { it.name.equals(tag, true) }) known.add(TagDefinition(tag))
         }
         saveTagDefinitionsToPrefs(known)
+        return noteId
     }
 
     // Compatibility overload for existing UI/callers while the richer note
     // editor is rolled out.
-    suspend fun saveNote(id: Long, book: String, chapter: Int, verse: Int, verseText: String, text: String, tags: List<String>) {
-        saveNote(
-            id = id,
-            title = "",
-            text = text,
-            noteDate = "",
-            refs = listOf(NoteReference(book, chapter, verse, verseText)),
-            tags = tags
-        )
+    /** Pins the note to the top of the notes list, or unpins it; not an edit, so it keeps its edited time. */
+    suspend fun setNotePinned(id: Long, pinned: Boolean) {
+        moveLegacyNotes()
+        notesMutex.withLock {
+            withContext(Dispatchers.IO) {
+                val note = noteDao.find(id)?.toNoteItem() ?: return@withContext
+                if (note.pinned != pinned) noteDao.upsert(listOf(note.copy(pinned = pinned).toNoteEntity()))
+            }
+        }
     }
 
-    suspend fun deleteNote(id: Long) {
-        val current = _notesFlow.value.toMutableList()
-        current.removeAll { it.id == id }
-        saveNotesToPrefs(current)
+    /** Marks the note special (purple in the notes list), or not; not an edit, so it keeps its edited time. */
+    suspend fun setNoteSpecial(id: Long, special: Boolean) {
+        moveLegacyNotes()
+        notesMutex.withLock {
+            withContext(Dispatchers.IO) {
+                val note = noteDao.find(id)?.toNoteItem() ?: return@withContext
+                if (note.special != special) noteDao.upsert(listOf(note.copy(special = special).toNoteEntity()))
+            }
+        }
+    }
+
+    fun getNotesSort(): String = prefs.getString("notes_sort", "") ?: ""
+    fun saveNotesSort(sort: String) = prefs.edit().putString("notes_sort", sort).apply()
+
+    /** Deletes the note, and gives it back as it was, for an undo ([restoreNote]). */
+    suspend fun deleteNote(id: Long): NoteItem? {
+        moveLegacyNotes()
+        val removed = notesMutex.withLock {
+            withContext(Dispatchers.IO) { noteDao.find(id)?.also { noteDao.delete(id) } }
+        }
         recordTombstone(noteTombstoneKey(id))
+        return removed?.toNoteItem()
+    }
+
+    /** A deleted note back as it was (an undo): no longer deleted, so a restore or a sync keeps it. */
+    suspend fun restoreNote(note: NoteItem) {
+        notesMutex.withLock { withContext(Dispatchers.IO) { noteDao.upsert(listOf(note.toNoteEntity())) } }
+        clearTombstones(listOf(noteTombstoneKey(note.id)))
     }
 
     suspend fun resolveNoteReference(ref: NoteReference): NoteReference {
@@ -816,56 +1139,247 @@ class BibleRepository(private val context: Context) {
         return ref.copy(verseText = if (ref.verseText.isBlank()) text else ref.verseText)
     }
 
+    // How many verses each chapter has, read once the Bible is in: for the verses named in notes.
+    @Volatile private var verseCountsRead: Map<String, List<Int>> = emptyMap()
 
-    // Real full-Bible search across whatever's currently in Room (all 66
-    // books once the import has run, growing incrementally before that).
-    // Falls back to the old handful-of-books live search only if Room is
-    // still completely empty (e.g. first launch, offline, import not yet run).
+    private suspend fun verseCounts(): Map<String, List<Int>> =
+        verseCountsRead.ifEmpty { getChapterVerseCounts().also { verseCountsRead = it } }
+
+    // A note's verses (backlog 49): those added with + Verse in [refs], then those named in its
+    // title or text, each with its words (kept from [refs] when it was there already).
+    private suspend fun notesVerses(refs: List<NoteReference>, title: String, text: String): List<NoteReference> {
+        val added = refs.filterNot { it.named }.distinctBy { Triple(it.book, it.chapter, it.verse) }
+        val known = refs.associate { Triple(it.book, it.chapter, it.verse) to it.verseText }
+        val named = namedRefs(title, text, chapterSizes(verseCounts())).map { r ->
+            known[Triple(r.book, r.chapter, r.verse)]?.takeIf { it.isNotBlank() }?.let { r.copy(verseText = it) } ?: r
+        }
+        return withNamed(added, withVerseText(named))
+    }
+
+    // Words for the verses without them, read a chapter at a time.
+    private suspend fun withVerseText(refs: List<NoteReference>): List<NoteReference> {
+        val wanted = refs.filter { it.verseText.isBlank() && it.verse > 0 }
+        if (wanted.isEmpty()) return refs
+        val words = HashMap<Triple<String, Int, Int>, String>()
+        withContext(Dispatchers.IO) {
+            wanted.groupBy { it.book to it.chapter }.forEach { (at, verses) ->
+                bibleDao.getVerseRange(at.first, at.second, verses.minOf { it.verse }, verses.maxOf { it.verse })
+                    .forEach { words[Triple(it.book, it.chapter, it.number)] = it.text }
+            }
+        }
+        return refs.map { r -> if (r.verseText.isBlank()) words[Triple(r.book, r.chapter, r.verse)]?.let { r.copy(verseText = it) } ?: r else r }
+    }
+
+    /**
+     * The verses named in each note's title or text (backlog 49), for notes saved before they
+     * counted or brought in by a restore: added to the note, which keeps its edited time. Waits
+     * for the Bible to be in, to know which verses there are.
+     */
+    suspend fun addNamedVerses() {
+        if (verseCounts().isEmpty()) return
+        moveLegacyNotes()
+        notesMutex.withLock {
+            withContext(Dispatchers.IO) {
+                val changed = noteDao.getAll().mapNotNull { it.toNoteItem() }.mapNotNull { note ->
+                    val refs = notesVerses(note.refs, note.title, note.text)
+                    if (refs == note.refs) null else note.withRefs(refs)
+                }
+                if (changed.isNotEmpty()) noteDao.upsert(changed.map { it.toNoteEntity() })
+            }
+        }
+    }
+
+
+    // ---- Search ----
     //
-    // Also recognizes a typed reference ("john 3", "john 3:16", "1 john 3:16")
-    // and short-circuits straight to that chapter/verse instead of doing a
-    // text search — this is what powers the reference examples shown in the
-    // search box's placeholder text.
-    suspend fun searchBible(query: String, caseSensitive: Boolean = false): List<Verse> = withContext(Dispatchers.IO) {
+    // English searches run on SmartSearch (com.example.mybible.search): an in-memory index of
+    // every verse with Search's bundled word data, built once per app run, when Search first
+    // opens. So do searches for a Greek or Hebrew word (ἀγάπη, G26). A typed reference ("john 3",
+    // "1 john 3:16") opens that chapter or verse instead, and a search typed in Telugu looks
+    // through the Telugu text (TeluguSearch).
+
+    // Verse search, Nave's topics and a person's own words, sharing the index and word data.
+    private class SearchEngine(val verses: SmartSearch, val topics: TopicSearch, val people: PersonSearch)
+
+    private val searchEngineMutex = Mutex()
+    @Volatile
+    private var searchEngineCache: SearchEngine? = null
+
+    /** Builds Search's index ahead of the first search: called as Search opens. */
+    suspend fun prepareSearch() {
+        withContext(Dispatchers.Default) { searchEngine() }
+    }
+
+    // Null until the first import has the whole KJV: an index built from part of it would stay
+    // that way for the rest of the run, so until then searches use textSearch.
+    private suspend fun searchEngine(): SearchEngine? = searchEngineMutex.withLock {
+        searchEngineCache?.let { return@withLock it }
+        if (bibleDao.countAllVerses() < FULL_BIBLE_VERSE_THRESHOLD) return@withLock null
+        val open = { name: String -> context.assets.open("search/$name") }
+        coroutineScope {
+            // The word data and the topics are read while Room hands over the verses and they're indexed.
+            val lexicon = async(Dispatchers.Default) {
+                SearchLexicon.load(open).apply { ownLinks = { number -> wordLinksByNumber[number].orEmpty() } }
+            }
+            val topics = async(Dispatchers.Default) { TopicBook.load(open) }
+            val bookIndex = BIBLE_BOOKS.withIndex().associate { (i, book) -> book to i }
+            val verses = bibleDao.getAllVerseTexts().mapNotNull { row ->
+                bookIndex[row.book]?.let { IndexedVerse(row.book, it, row.chapter, row.number, row.text, row.isRedLetter) }
+            }
+            val index = BibleIndex(verses)
+            val smart = SmartSearch(index, lexicon.await())
+            SearchEngine(smart, TopicSearch(topics.await(), lexicon.await(), index), PersonSearch(index, lexicon.await(), smart))
+        }.also { searchEngineCache = it }
+    }
+
+    // disabledSources: the ids of the chips switched off on the Search page (see SearchSource).
+    suspend fun searchBible(
+        query: String,
+        caseSensitive: Boolean = false,
+        disabledSources: Set<String> = emptySet()
+    ): SearchOutcome = withContext(Dispatchers.Default) {
         val q = query.trim()
-        if (q.length < 2) return@withContext emptyList()
+        if (q.length < 2) return@withContext SearchOutcome()
 
         parseReference(q)?.let { ref ->
             val chapterVerses = getChapterVerses(ref.book, ref.chapter, includeTelugu = true)
-            return@withContext if (ref.verse != null) {
-                chapterVerses.filter { it.number == ref.verse }
-            } else {
-                chapterVerses
-            }
+            val verses = if (ref.verse != null) chapterVerses.filter { it.number == ref.verse } else chapterVerses
+            return@withContext SearchOutcome(hits = verses.map { SearchHit(it, it.text) }, exactCount = verses.size)
         }
 
-        // Room's LIKE is only reliably case-insensitive for ASCII, so it's
-        // used purely as a coarse (case-insensitive) candidate filter here;
-        // the actual case-sensitive check, when requested, happens in
-        // Kotlin below where Char.equals(ignoreCase) is unambiguous for
-        // both English and Telugu text.
-        val roomCandidates = bibleDao.search(q)
-        val bibleImported = roomCandidates.isNotEmpty() || bibleDao.countAllVerses() > 0
-        if (bibleImported) {
-            val matched = if (caseSensitive) {
-                roomCandidates.filter { row ->
-                    row.text.contains(q) || (row.teluguText?.contains(q) == true)
-                }
-            } else {
-                roomCandidates
-            }
-            return@withContext matched.map { row ->
-                Verse(
-                    book = row.book,
-                    chapter = row.chapter,
-                    number = row.number,
-                    text = row.text,
-                    isRedLetter = row.isRedLetter,
-                    teluguText = row.teluguText
-                )
+        if (hasTeluguLetter(q)) return@withContext teluguSearch(q, disabledSources)
+        if (!hasLatinLetter(q) && !hasOriginalLetter(q)) return@withContext textSearch(q, caseSensitive)
+        val engine = searchEngine() ?: return@withContext textSearch(q, caseSensitive)
+        val outcome = engine.verses.search(q, caseSensitive, disabledSources)
+        // Topics and a person's own words go by meaning, not spelling: none for a case-sensitive
+        // search, nor for a Greek or Hebrew word.
+        if (caseSensitive || outcome.originalWords.isNotEmpty()) outcome
+        else engine.people.search(q, outcome, disabledSources).copy(topics = engine.topics.find(q))
+    }
+
+    /**
+     * What the Greek and Hebrew word pages' "Find every verse with this word" finds for the word's
+     * Strong's number: its verses, and the other Testament's with it (see OriginalSearch.preview).
+     * Null until Search's index can be built, or when the word has no verses.
+     */
+    suspend fun wordSearchPreview(strongs: String?): WordSearchPreview? = withContext(Dispatchers.Default) {
+        if (strongs.isNullOrBlank()) null else searchEngine()?.verses?.preview(strongs)
+    }
+
+    /**
+     * How the Greek or Hebrew word with Strong's number [strongs] is used, for its page: its
+     * meaning in [verse] among its others, the King James words for it and the books it's in
+     * most (see OriginalSearch.study). Null until Search's index can be built.
+     */
+    suspend fun wordStudy(strongs: String?, verse: Verse?): WordStudy? = withContext(Dispatchers.Default) {
+        if (strongs.isNullOrBlank()) return@withContext null
+        val ref = verse?.let { v -> BIBLE_BOOKS.indexOf(v.book).takeIf { it >= 0 }?.let { BibleIndex.packRef(it, v.chapter, v.number) } }
+        searchEngine()?.verses?.study(strongs, ref)
+    }
+
+    /**
+     * The Greek words, or Hebrew and Aramaic ones when [hebrew], that [query] names, for linking one
+     * to the open word page's word (see OriginalSearch.wordsNamed). Empty until Search's index can
+     * be built.
+     */
+    suspend fun wordsToLink(query: String, hebrew: Boolean): List<OriginalWordCard> = withContext(Dispatchers.Default) {
+        searchEngine()?.verses?.wordsNamed(query, hebrew).orEmpty()
+    }
+
+    /** A Nave's topic's page, for Search: its headings and verses, or only [lines] of it (see TopicSearch.page). */
+    suspend fun topicPage(id: Int, lines: List<Int> = emptyList(), label: String? = null): TopicPage? = withContext(Dispatchers.Default) {
+        searchEngine()?.topics?.page(id, lines, label)
+    }
+
+    // A search typed in Telugu (see TeluguSearch): the verses with its longest word anywhere,
+    // then those with every word where TeluguSearch looks for it. One naming a person and a
+    // subject (పౌలు ప్రార్థన) also has the subject in the person's own words (see PersonSearch).
+    private suspend fun teluguSearch(q: String, disabledSources: Set<String>): SearchOutcome {
+        val words = TeluguSearch.wordsOf(q)
+        if (words.isEmpty()) return SearchOutcome()
+        val together = getTeluguTogether()
+        suspend fun List<VerseEntity>.inOrder(): List<Verse> {
+            val verses = map { Verse(it.book, it.chapter, it.number, it.text, it.isRedLetter, it.teluguText) }
+            return (if (together) printedTogetherVerses(verses) else verses)
+                .sortedWith(compareBy({ BIBLE_BOOKS.indexOf(it.book) }, { it.chapter }, { it.number }))
+        }
+        val outcome = teluguSearchFound(q, words, disabledSources) { it.inOrder() }
+        return if (together) withPrintedTogether(outcome) else outcome
+    }
+
+    // Verses the Telugu Bible prints together (backlog 56), searched as one: each group one verse,
+    // numbered by its first, its English and its Telugu whole.
+    private suspend fun printedTogetherVerses(verses: List<Verse>): List<Verse> {
+        val seen = HashSet<Triple<String, Int, Int>>()
+        return verses.mapNotNull { v ->
+            val group = printedTogether(v.book, v.chapter).firstOrNull { v.number in it } ?: return@mapNotNull v
+            if (!seen.add(Triple(v.book, v.chapter, group.first))) return@mapNotNull null
+            val english = getVerseRange(v.book, v.chapter, group.first, group.last).joinToString(" ") { it.text }
+            v.copy(number = group.first, text = english.ifEmpty { v.text }, teluguText = group.telugu)
+        }
+    }
+
+    // A search's verses that are groups printed together: found as one, "Genesis 1:17–18".
+    private fun withPrintedTogether(outcome: SearchOutcome): SearchOutcome = outcome.copy(
+        hits = outcome.hits.map { hit ->
+            val group = printedTogether(hit.verse.book, hit.verse.chapter).firstOrNull { it.first == hit.verse.number }
+            if (group != null && hit.verse.teluguText == group.telugu) hit.copy(throughVerse = group.last) else hit
+        }
+    )
+
+    private suspend fun teluguSearchFound(
+        q: String,
+        words: List<String>,
+        disabledSources: Set<String>,
+        inOrder: suspend (List<VerseEntity>) -> List<Verse>
+    ): SearchOutcome {
+        val outcome = TeluguSearch.search(q, inOrder(bibleDao.searchTelugu(TeluguSearch.longest(words))), disabledSources)
+        val (person, subject) = PersonSearch.teluguPerson(words) ?: return outcome
+        val readings = subject.map(PersonSearch::teluguReading)
+        // Candidates: the verses with any reading of the subject's longest word.
+        val first = readings.maxBy { r -> r.maxOf { it.length } }
+        val candidates = inOrder(first.flatMap { bibleDao.searchTelugu(it) }.distinctBy { Triple(it.book, it.chapter, it.number) })
+        val hits = PersonSearch.teluguHits(person, readings, candidates)
+        return PersonSearch.merge(outcome, person, hits, PersonSearch.teluguNote(person, readings))
+    }
+
+    // Every word of the query somewhere in the English or the Telugu, letter for letter, while
+    // the first import is still bringing in the English.
+    private suspend fun textSearch(q: String, caseSensitive: Boolean): SearchOutcome {
+        val words = q.split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (words.isEmpty()) return SearchOutcome()
+        val rows = if (bibleDao.countAllVerses() == 0) {
+            legacyFallbackSearch(q, caseSensitive)
+        } else {
+            bibleDao.search(words.maxBy { it.length }).map {
+                Verse(it.book, it.chapter, it.number, it.text, it.isRedLetter, it.teluguText)
             }
         }
+        val hits = rows.mapNotNull { verse ->
+            textMatches(verse.text, words, caseSensitive)?.let { return@mapNotNull SearchHit(verse, verse.text, it) }
+            val telugu = verse.teluguText ?: return@mapNotNull null
+            textMatches(telugu, words, caseSensitive)?.let { SearchHit(verse, telugu, it) }
+        }.sortedWith(compareBy({ BIBLE_BOOKS.indexOf(it.verse.book) }, { it.verse.chapter }, { it.verse.number }))
+        return SearchOutcome(hits = hits, exactCount = hits.size)
+    }
 
+    // Where each of words is in text, or null when one of them isn't.
+    private fun textMatches(text: String, words: List<String>, caseSensitive: Boolean): List<IntRange>? {
+        val ranges = ArrayList<IntRange>()
+        for (word in words) {
+            var at = text.indexOf(word, ignoreCase = !caseSensitive)
+            if (at < 0) return null
+            while (at >= 0) {
+                ranges += at until at + word.length
+                at = text.indexOf(word, at + word.length, ignoreCase = !caseSensitive)
+            }
+        }
+        return ranges.sortedBy { it.first }
+    }
+
+    // Degraded first-run fallback (KJV not imported into Room yet) — plain
+    // substring search over a small hardcoded set.
+    private suspend fun legacyFallbackSearch(q: String, caseSensitive: Boolean): List<Verse> {
         val qLower = q.lowercase()
         val results = mutableListOf<Verse>()
         val searchBooks = listOf("Genesis", "Psalms", "Proverbs", "Matthew", "John", "Romans")
@@ -882,7 +1396,7 @@ class BibleRepository(private val context: Context) {
                 }
             }
         }
-        results
+        return results
     }
 
     private data class ParsedReference(val book: String, val chapter: Int, val verse: Int?)
@@ -1140,20 +1654,38 @@ class BibleRepository(private val context: Context) {
     // if Room has no cross-reference data at all yet (import still running
     // or failed for lack of connectivity).
     suspend fun getCrossReferences(book: String, chapter: Int, verse: Int): List<CrossReferenceItem> = withContext(Dispatchers.IO) {
-        val rows = bibleDao.getCrossReferences(book, chapter, verse)
+        val rows = getCrossReferenceRows(book, chapter, verse)
         if (rows.isNotEmpty()) {
-            return@withContext rows.take(20).map { row ->
-                val preview = bibleDao.getVerseText(row.toBook, row.toChapter, row.toVerse) ?: ""
+            // The quotations first, however few votes they have, each from the verse holding it (of a longer
+            // passage); then the strongest 20 of the rest.
+            val parts = rows.associateWith { quotations.quotedPart(book, chapter, verse, it.toBook, it.toChapter, it.toVerse, it.toVerseEnd) }
+            val side = quotations.sideOf(book, chapter, verse)
+            val (quotes, rest) = rows.partition { parts[it] != null }
+            return@withContext (quotes.map { it to parts[it]!!.first } + rest.take(20).map { it to null }).map { (row, quoted) ->
+                val target = quoted ?: row.toVerse
                 CrossReferenceItem(
                     targetBook = row.toBook,
                     targetChapter = row.toChapter,
-                    targetVerse = row.toVerse,
-                    previewText = preview
+                    targetVerse = target,
+                    previewText = bibleDao.getVerseText(row.toBook, row.toChapter, target) ?: "",
+                    quote = side.takeIf { quoted != null }
                 )
-            }
+            }.distinctBy { Triple(it.targetBook, it.targetChapter, it.targetVerse) }
         }
         fallbackCrossReferences(book, chapter, verse)
     }
+
+    /** The Old Testament's quotations in the New, checked by hand (assets/quotations.tsv). */
+    val quotations: Quotations by lazy {
+        try {
+            Quotations.parse(context.assets.open("quotations.tsv").bufferedReader().use { it.readText() })
+        } catch (e: java.io.IOException) {
+            Quotations.None
+        }
+    }
+
+    /** The verses of [book] [chapter] that quote the Old Testament or are quoted in the New, each with its side. */
+    fun quotedVerses(book: String, chapter: Int): Map<Int, QuoteSide> = quotations.sidesIn(book, chapter)
 
     // Chapter-scoped: which verse numbers have at least one cross-reference,
     // loaded once per chapter so VerseCard can mark them with a dagger
@@ -1161,7 +1693,8 @@ class BibleRepository(private val context: Context) {
     // fallback book) if the real dataset hasn't imported yet — the fallback
     // stays reserved for the tap-through sheet itself, not the marker.
     suspend fun getCrossReferenceVerseNumbers(book: String, chapter: Int): Set<Int> = withContext(Dispatchers.IO) {
-        bibleDao.getCrossReferenceVerseNumbers(book, chapter).toSet()
+        // A verse quoting or quoted has a link however its cross references miss it.
+        bibleDao.getCrossReferenceVerseNumbers(book, chapter).toSet() + quotations.versesIn(book, chapter)
     }
 
     private fun fallbackCrossReferences(book: String, chapter: Int, verse: Int): List<CrossReferenceItem> {
@@ -1226,22 +1759,30 @@ class BibleRepository(private val context: Context) {
         }
 
     /** Snapshots everything backup-worthy (notes, tags, completed verses,
-     * highlights) into the shared [BackupData] envelope. Used for both the
-     * local SAF export and the Google Drive appdata upload, so the two
-     * paths can never drift out of sync with each other. */
+     * highlights, saved words) into the shared [BackupData] envelope. Used
+     * for both the local SAF export and the Google Drive appdata upload,
+     * so the two paths can never drift out of sync with each other. */
     suspend fun exportBackupJson(): String = withContext(Dispatchers.IO) {
         val data = BackupData(
             exportedAt = backupTimestampFormat.format(Date()),
-            notes = _notesFlow.value,
+            notes = run {
+                moveLegacyNotes()
+                noteDao.getAll().mapNotNull { it.toNoteItem() }
+            },
             // `tags` (name-only) is kept for backups read by older builds;
             // `tagDefs` is what this build itself reads back, since it's
             // the only one that carries `description`.
             tags = _tagDefinitionsFlow.value.map { it.name },
             tagDefs = _tagDefinitionsFlow.value,
-            completed = _completedVersesFlow.value,
+            completed = run {
+                moveLegacyCompletedVerses()
+                studiedDao.getAll().map { it.toItem() }
+            },
             highlights = _highlightsFlow.value,
-            highlightColorDefs = _highlightColorDefsFlow.value,
-            tombstones = SyncTombstones(_tombstonesFlow.value)
+            highlightColorDefs = resolvedHighlightColorDefs(_highlightColorLabelOverridesFlow.value),
+            savedWords = _savedWordsFlow.value,
+            wordLinks = _wordLinksFlow.value,
+            tombstones = SyncTombstones(loadTombstonesFromPrefs())
         )
         json.encodeToString(data)
     }
@@ -1255,8 +1796,9 @@ class BibleRepository(private val context: Context) {
         val tagsAdded: Int,
         val completedAdded: Int,
         val highlightsAdded: Int,
-        val colorsAdded: Int,
-        val colorsRelabeled: Int
+        val colorsRelabeled: Int,
+        val savedWordsAdded: Int,
+        val wordLinksAdded: Int = 0
     )
 
     /** Restores from a backup produced by [exportBackupJson] (this device,
@@ -1300,13 +1842,20 @@ class BibleRepository(private val context: Context) {
      *    see model/HighlightColors.kt); a tombstoned hex is skipped. On a
      *    matching, non-tombstoned hex the backup's label wins, so a custom
      *    rename made elsewhere and restored here actually takes effect.
+     *  - saved words: unioned by dedupeKey (see SavedWordItem's doc); a
+     *    tombstoned key (unsaved or deleted since) is skipped. No
+     *    per-item timestamp to compare on a non-tombstoned collision —
+     *    unlike the others above, a saved word is never edited in place,
+     *    only saved/unsaved, so identity alone is enough.
+     *  - word links: unioned by their two words (see mergeWordLinks); one
+     *    removed since is skipped, unless it was linked again after that.
      */
     suspend fun importFromBackup(jsonText: String): ImportResult = withContext(Dispatchers.IO) {
         val data = json.decodeFromString<BackupData>(jsonText)
 
         // Tombstones are merged first so every entity merge below can
         // check against the up-to-date combined set in one pass.
-        val mergedTombstones = _tombstonesFlow.value.toMutableMap()
+        val mergedTombstones = loadTombstonesFromPrefs().toMutableMap()
         for ((key, deletedAt) in data.tombstones.entries) {
             val existingAt = mergedTombstones[key]
             if (existingAt == null || deletedAt > existingAt) {
@@ -1319,25 +1868,29 @@ class BibleRepository(private val context: Context) {
         // Notes: union by id, newest updatedAt wins on collision. A
         // tombstoned id is skipped unless the incoming edit postdates the
         // deletion (see doc comment above).
-        val existingNotes = _notesFlow.value
-        val existingNoteIds = existingNotes.associateBy { it.id }
+        // Read and written in one go under the notes' lock, so a note saved meanwhile isn't lost.
+        moveLegacyNotes()
         var notesAdded = 0
         var notesUpdated = 0
-        val mergedNotes = existingNotes.toMutableList()
-        for (incoming in data.notes) {
-            val deletedAt = tombstones[noteTombstoneKey(incoming.id)]
-            if (deletedAt != null && incoming.updatedAt <= deletedAt) continue
-            val existing = existingNoteIds[incoming.id]
-            if (existing == null) {
-                mergedNotes.add(incoming.normalized())
-                notesAdded++
-            } else if (incoming.updatedAt > existing.updatedAt) {
-                val idx = mergedNotes.indexOfFirst { it.id == incoming.id }
-                if (idx >= 0) mergedNotes[idx] = incoming.normalized()
-                notesUpdated++
+        notesMutex.withLock {
+            val existingNoteIds = noteDao.getAll().mapNotNull { it.toNoteItem() }.associateBy { it.id }
+            val toWrite = LinkedHashMap<Long, NoteItem>()
+            for (incoming in data.notes) {
+                val deletedAt = tombstones[noteTombstoneKey(incoming.id)]
+                if (deletedAt != null && incoming.updatedAt <= deletedAt) continue
+                val existing = toWrite[incoming.id] ?: existingNoteIds[incoming.id]
+                if (existing == null) {
+                    toWrite[incoming.id] = incoming.normalized()
+                    notesAdded++
+                } else if (incoming.updatedAt > existing.updatedAt) {
+                    toWrite[incoming.id] = incoming.normalized()
+                    notesUpdated++
+                }
             }
+            if (toWrite.isNotEmpty()) noteDao.upsert(toWrite.values.map { it.toNoteEntity() })
         }
-        saveNotesToPrefs(mergedNotes.sortedByDescending { it.createdAt })
+        // A note from a backup made before verses named in a note counted: those added now.
+        if (notesAdded + notesUpdated > 0) addNamedVerses()
 
         // Tags: union by name, case-insensitive; new names only. Prefers
         // tagDefs (carries description) over the legacy name-only `tags`
@@ -1371,70 +1924,75 @@ class BibleRepository(private val context: Context) {
         // delete" signal beyond completedAt itself, which restore would
         // just overwrite with an older value anyway, so there's nothing
         // reliable to compare against the tombstone.
-        val existingCompleted = _completedVersesFlow.value
+        moveLegacyCompletedVerses()
         var completedAdded = 0
-        val mergedCompleted = existingCompleted.toMutableList()
-        for (incoming in data.completed) {
-            if (tombstones.containsKey(completedTombstoneKey(incoming.book, incoming.chapter, incoming.verse))) continue
-            val idx = mergedCompleted.indexOfFirst {
-                it.book == incoming.book && it.chapter == incoming.chapter && it.verse == incoming.verse
+        studiedMutex.withLock {
+            val mergedCompleted = studiedDao.getAll().associateByTo(HashMap()) { Triple(it.book, it.chapter, it.verse) }
+            val changed = LinkedHashMap<Triple<String, Int, Int>, StudiedVerseEntity>()
+            for (incoming in data.completed) {
+                if (tombstones.containsKey(completedTombstoneKey(incoming.book, incoming.chapter, incoming.verse))) continue
+                val key = Triple(incoming.book, incoming.chapter, incoming.verse)
+                val existing = mergedCompleted[key]
+                if (existing == null) completedAdded++
+                if (existing == null || incoming.completedAt < existing.completedAt) {
+                    val row = incoming.toEntity()
+                    mergedCompleted[key] = row
+                    changed[key] = row
+                }
             }
-            if (idx < 0) {
-                mergedCompleted.add(incoming)
-                completedAdded++
-            } else if (incoming.completedAt < mergedCompleted[idx].completedAt) {
-                mergedCompleted[idx] = incoming
-            }
+            studiedDao.upsert(changed.values.toList())
         }
-        saveCompletedToPrefs(mergedCompleted)
 
-        // Highlights: union by (book, chapter, verse). Now that
-        // HighlightItem carries updatedAt, a tombstoned key is skipped
-        // unless the incoming updatedAt postdates the deletion (same rule
-        // notes use), and a non-tombstoned collision is resolved by
-        // whichever copy is newer — not "the backup always wins" as
-        // before — so restoring an old backup can't clobber a recolor
-        // made locally since.
-        val existingHighlights = _highlightsFlow.value
-        var highlightsAdded = 0
-        val mergedHighlights = existingHighlights.toMutableList()
-        for (incoming in data.highlights) {
-            val deletedAt = tombstones[highlightTombstoneKey(incoming.book, incoming.chapter, incoming.verse)]
-            if (deletedAt != null && incoming.updatedAt <= deletedAt) continue
-            val idx = mergedHighlights.indexOfFirst {
-                it.book == incoming.book && it.chapter == incoming.chapter && it.verse == incoming.verse
-            }
-            if (idx < 0) {
-                mergedHighlights.add(incoming)
-                highlightsAdded++
-            } else if (incoming.updatedAt >= mergedHighlights[idx].updatedAt) {
-                mergedHighlights[idx] = incoming
-            }
-        }
+        // Highlights: union by verse and color (a verse can carry up to
+        // MAX_VERSE_COLORS). A highlight cleared or a color taken off is
+        // skipped unless the incoming updatedAt postdates the deletion (same
+        // rule notes use), and a collision is resolved by whichever copy is
+        // newer — not "the backup always wins" — so restoring an old backup
+        // can't clobber a change made locally since. See mergeHighlights.
+        val (mergedHighlights, highlightsAdded) = mergeHighlights(_highlightsFlow.value, data.highlights, tombstones)
         saveHighlightsToPrefs(mergedHighlights)
 
-        // Highlight color defs: unioned by colorHex (a color's identity,
-        // not a separate id — see model/HighlightColors.kt). A tombstoned
-        // hex is skipped. A matching, non-tombstoned hex with a different
-        // label means the same color was renamed on another device; the
-        // backup's label wins since restoring is a deliberate action, same
-        // tiebreak rule highlights themselves use.
-        val existingColorDefs = _highlightColorDefsFlow.value
-        var colorsAdded = 0
+        // Highlight colors are fixed now (see model/HighlightColors.kt) —
+        // only a label can still differ from the default, so this merges
+        // label overrides by colorHex rather than whole defs. A hex the
+        // fixed palette no longer has is dropped rather than resurrected;
+        // a matching hex with a non-default label applies as an override,
+        // same "restoring is deliberate, backup wins" rule labels used
+        // before this feature was briefly removed and re-added.
+        val knownHexes = HIGHLIGHT_COLOR_DEFS.associateBy { it.colorHex }
+        val mergedOverrides = _highlightColorLabelOverridesFlow.value.toMutableMap()
         var colorsRelabeled = 0
-        val mergedColorDefs = existingColorDefs.toMutableList()
         for (incoming in data.highlightColorDefs) {
-            if (tombstones.containsKey(colorTombstoneKey(incoming.colorHex))) continue
-            val idx = mergedColorDefs.indexOfFirst { it.colorHex.equals(incoming.colorHex, ignoreCase = true) }
-            if (idx < 0) {
-                mergedColorDefs.add(incoming)
-                colorsAdded++
-            } else if (!mergedColorDefs[idx].label.equals(incoming.label, ignoreCase = true)) {
-                mergedColorDefs[idx] = incoming
+            val default = knownHexes[incoming.colorHex] ?: continue
+            if (incoming.label != default.label && mergedOverrides[incoming.colorHex] != incoming.label) {
+                mergedOverrides[incoming.colorHex] = incoming.label
                 colorsRelabeled++
             }
         }
-        saveHighlightColorDefsToPrefs(mergedColorDefs)
+        saveHighlightColorLabelOverridesToPrefs(mergedOverrides)
+
+        // Saved words: unioned by dedupeKey (see SavedWordItem's doc) — no
+        // updatedAt to compare on a collision since a saved word is never
+        // edited in place, only saved/unsaved, so there's nothing to merge
+        // beyond identity. A tombstoned key (explicitly unsaved or deleted
+        // since) is skipped, same "deliberate delete isn't resurrected by
+        // an old backup" rule every other collection above follows.
+        val existingSavedWords = _savedWordsFlow.value
+        val existingSavedWordKeys = existingSavedWords.map { it.dedupeKey() }.toHashSet()
+        var savedWordsAdded = 0
+        val mergedSavedWords = existingSavedWords.toMutableList()
+        for (incoming in data.savedWords) {
+            val key = incoming.dedupeKey()
+            if (key in existingSavedWordKeys) continue
+            if (tombstones.containsKey(savedWordTombstoneKey(key))) continue
+            mergedSavedWords.add(incoming)
+            existingSavedWordKeys.add(key)
+            savedWordsAdded++
+        }
+        saveSavedWordsToPrefs(mergedSavedWords)
+
+        val (mergedWordLinks, wordLinksAdded) = mergeWordLinks(_wordLinksFlow.value, data.wordLinks, tombstones)
+        if (wordLinksAdded > 0) saveWordLinksToPrefs(mergedWordLinks)
 
         ImportResult(
             notesAdded = notesAdded,
@@ -1442,8 +2000,9 @@ class BibleRepository(private val context: Context) {
             tagsAdded = tagsAdded,
             completedAdded = completedAdded,
             highlightsAdded = highlightsAdded,
-            colorsAdded = colorsAdded,
-            colorsRelabeled = colorsRelabeled
+            colorsRelabeled = colorsRelabeled,
+            savedWordsAdded = savedWordsAdded,
+            wordLinksAdded = wordLinksAdded
         )
     }
 
@@ -1460,4 +2019,23 @@ class BibleRepository(private val context: Context) {
     // this uploads data on a schedule even when they're not in the app.
     fun getAutoBackupEnabled(): Boolean = prefs.getBoolean("auto_backup_enabled", false)
     fun setAutoBackupEnabled(enabled: Boolean) = prefs.edit().putBoolean("auto_backup_enabled", enabled).apply()
+
+    private companion object {
+        // Where studied verses were kept before the database (see moveLegacyCompletedVerses).
+        const val LEGACY_COMPLETED_KEY = "saved_completed_json"
+
+        // Where notes were kept before the database (see moveLegacyNotes).
+        const val LEGACY_NOTES_KEY = "saved_notes_json"
+
+        // One change to the notes at a time, across every BibleRepository in the process.
+        val notesMutex = Mutex()
+
+        // One change to the studied verses at a time, across every BibleRepository in the
+        // process (the app's, and a sync worker's): a mark, an undo, a restore's merge.
+        val studiedMutex = Mutex()
+
+        fun StudiedVerseEntity.toItem() = CompletedVerseItem(book, chapter, verse, completedAt)
+        fun CompletedVerseItem.toEntity() = StudiedVerseEntity(book, chapter, verse, completedAt)
+    }
+
 }

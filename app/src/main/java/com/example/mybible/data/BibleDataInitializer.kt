@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** A full, correctly-imported KJV has 31,102 verses; used as a "did this finish" check
  *  that self-heals even if a previous run was interrupted partway through. */
-private const val FULL_BIBLE_VERSE_THRESHOLD = 30_000
+internal const val FULL_BIBLE_VERSE_THRESHOLD = 30_000
 
 /** TAGNT covers ~138k Greek NT words once fully imported. */
 private const val GREEK_WORD_THRESHOLD = 100_000
@@ -41,14 +41,24 @@ private const val HEBREW_BOOK_COUNT = 39
 private const val CROSS_REFERENCE_THRESHOLD = 150_000
 
 /**
+ * Bump this whenever cross-reference rows need importing again on devices
+ * that already have a full set (same idea as [TELUGU_DATA_VERSION]). History:
+ *  1 - original import
+ *  2 - rows keep their vote counts, so the strongest links list first
+ */
+private const val CROSS_REFERENCE_DATA_VERSION = 2
+private const val CROSS_REFERENCE_DATA_VERSION_KEY = "cross_reference_data_version"
+
+/**
  * Bump this whenever the bundled `assets/telugu` JSON data changes (new
  * source text, corrections, etc.) so [BibleDataInitializer] re-imports it
  * even on devices that already have a full verse count from an older
  * bundle. History:
  *  1 - original wordproject.org scrape
  *  2 - swapped to Telugu BSI XML source
+ *  3 - the Bible Society of India's own text, as it gave it for the app (backlog 56)
  */
-private const val TELUGU_DATA_VERSION = 2
+private const val TELUGU_DATA_VERSION = 3
 private const val TELUGU_DATA_VERSION_KEY = "telugu_data_version"
 
 /** Webster's 1828 dictionary has ~61.8k headwords once fully imported;
@@ -87,7 +97,7 @@ data class ImportProgress(
  * experience (same philosophy as the Capacitor app), so they fail quietly
  * and are simply retried on the next launch.
  */
-class BibleDataInitializer(
+class BibleDataInitializer private constructor(
     private val context: Context,
     private val dao: BibleDao
 ) {
@@ -123,6 +133,28 @@ class BibleDataInitializer(
         xrefAttemptedThisSession = false
         _errorMessage.value = null
         ensureImported()
+    }
+
+    /**
+     * Settings' "Re-check Greek/Hebrew data" action — unlike [retry], which
+     * only helps when a step never finished at all, this handles a step
+     * that DID finish but against a since-updated upstream source. TAGNT/
+     * TAHOT are STEPBible's living datasets; they periodically add words
+     * (e.g. manuscript-variant readings) to verses that already imported
+     * successfully once. maybeImportGreek/maybeImportHebrew's threshold
+     * checks only ask "is a book present at all," so a book that's missing
+     * just a handful of newer words per verse looks "already complete" and
+     * is never revisited — wiping both tables first forces a genuine
+     * from-scratch resync against whatever the source contains right now.
+     */
+    suspend fun forceReimportGreekAndHebrew() {
+        dao.deleteAllGreekWords()
+        dao.deleteAllHebrewWords()
+        greekAttemptedThisSession = false
+        hebrewAttemptedThisSession = false
+        maybeImportGreek()
+        maybeImportHebrew()
+        _progress.value = null
     }
 
     private suspend fun maybeImportKjv() {
@@ -205,25 +237,49 @@ class BibleDataInitializer(
     }
 
     private suspend fun maybeImportCrossReferences() {
-        if (dao.countCrossReferences() >= CROSS_REFERENCE_THRESHOLD) return
+        val prefs = context.getSharedPreferences("my_bible_prefs", Context.MODE_PRIVATE)
+        val haveRows = dao.countCrossReferences() >= CROSS_REFERENCE_THRESHOLD
+        if (haveRows && prefs.getInt(CROSS_REFERENCE_DATA_VERSION_KEY, 0) >= CROSS_REFERENCE_DATA_VERSION) return
         if (xrefAttemptedThisSession) return
         xrefAttemptedThisSession = true
 
+        // With rows already there, this refreshes them in place: inserts
+        // REPLACE each row, so cross references keep working meanwhile and a
+        // failed download simply retries on the next launch.
+        val label = if (haveRows) "Updating cross references (one-time)" else "Loading cross references (one-time)"
         // total = -1: row count isn't known ahead of a full parse, so the
         // banner shows an indeterminate bar instead of a fraction.
-        _progress.value = ImportProgress("Loading cross references (one-time)", "Downloading\u2026", 0, -1)
+        _progress.value = ImportProgress(label, "Downloading\u2026", 0, -1)
         try {
-            CrossReferenceImporter.importInto(dao) { linesImported ->
+            val imported = CrossReferenceImporter.importInto(dao) { linesImported ->
                 _progress.value = ImportProgress(
-                    "Loading cross references (one-time)",
+                    label,
                     "$linesImported imported so far\u2026",
                     linesImported,
                     -1
                 )
             }
+            if (imported) {
+                prefs.edit().putInt(CROSS_REFERENCE_DATA_VERSION_KEY, CROSS_REFERENCE_DATA_VERSION).apply()
+            }
         } catch (e: Exception) {
             e.printStackTrace()
             // Quiet failure — falls back to the old hardcoded cross-references.
         }
+    }
+
+    companion object {
+        @Volatile private var instance: BibleDataInitializer? = null
+
+        // A single process-wide instance — its progress/errorMessage
+        // StateFlows and "attempted this session" bookkeeping need to be
+        // shared by every caller, not reset/duplicated each time a new
+        // BibleRepository is constructed (MainViewModel and
+        // BibleDataImportWorker each build their own BibleRepository, but
+        // must observe/drive the exact same import state).
+        fun getInstance(context: Context, dao: BibleDao): BibleDataInitializer =
+            instance ?: synchronized(this) {
+                instance ?: BibleDataInitializer(context.applicationContext, dao).also { instance = it }
+            }
     }
 }

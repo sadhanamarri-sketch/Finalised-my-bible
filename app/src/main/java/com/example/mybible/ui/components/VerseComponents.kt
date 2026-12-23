@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -18,21 +19,31 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 
 import androidx.compose.ui.unit.dp
@@ -41,10 +52,15 @@ import androidx.compose.foundation.text.ClickableText
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
+import com.example.mybible.data.HebrewMorphology
+import com.example.mybible.data.MAX_VERSE_COLORS
 import com.example.mybible.model.GreekWord
 import com.example.mybible.model.HebrewWord
 import com.example.mybible.model.HighlightColorDef
+import com.example.mybible.model.NoteItem
+import com.example.mybible.model.QuoteSide
 import com.example.mybible.model.Verse
+import androidx.compose.foundation.BorderStroke
 import com.example.mybible.ui.theme.*
 
 // Default line-height ratio, matching Capacitor's fixed 1.85 — now the
@@ -94,12 +110,15 @@ fun VerseCard(
     verse: Verse,
     isSelected: Boolean,
     isCompleted: Boolean,
-    highlightColorHex: String?,
+    // The verse's highlight colors, in the order they were added (up to three).
+    highlightColorHexes: List<String>,
     redLetterEnabled: Boolean,
     showInterlinear: Boolean,
     fontSizeSp: Int,
     hasNotes: Boolean,
     hasXref: Boolean = false,
+    // The verse quotes the Old Testament, or is quoted in the New: its dagger is purple.
+    quotation: QuoteSide? = null,
     onVerseClick: () -> Unit,
     onVerseLongClick: () -> Unit,
     onGreekWordClick: (GreekWord) -> Unit,
@@ -107,6 +126,10 @@ fun VerseCard(
     onCrossReferenceMarkerClick: (() -> Unit)? = null,
     isBlurModeEnabled: Boolean = false,
     isFocusedVerse: Boolean = false,
+    // Being read aloud right now: the line being said softly lit — its Telugu ([readingTelugu]) when
+    // that's shown, else its English.
+    isBeingRead: Boolean = false,
+    readingTelugu: Boolean = false,
     englishFontFamilyName: String = "Serif",
     teluguFontSizeSp: Int = 16,
     greekFontSizeSp: Int = 15,
@@ -115,23 +138,46 @@ fun VerseCard(
     teluguLineHeightMultiplier: Float = FIXED_LINE_HEIGHT_RATIO,
     verseSpacingDp: Int = 14,
     onEnglishWordClick: ((String) -> Unit)? = null,
+    // The Telugu under it: its own; in a group the Telugu Bible prints together (backlog 56), none under
+    // all but the group's last verse, which has the group's whole, after [teluguLabel] ("17–18").
+    teluguText: String? = verse.teluguText,
+    teluguLabel: String? = null,
+    // In such a group, joined to the verse above or below it: no gap between them, one block.
+    joinedAbove: Boolean = false,
+    joinedBelow: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     // Highlight colors are user-editable now (see model/HighlightColors.kt),
     // not a fixed 5, so this parses whatever hex is actually stored rather
     // than pattern-matching a hardcoded set — a pattern-match would silently
     // stop rendering any color added or recolored since the original 5.
-    // 0x80 alpha matches the old hardcoded HighlightYellow/Green/etc.
-    // constants' translucency (they were ARGB with 0x80 alpha baked in).
-    val highlightBg = highlightColorHex
-        ?.let { parseHexColorOrNull(it) }
-        ?.copy(alpha = 0.5f)
-        ?: Color.Transparent
+    //
+    // Rendered as a slim left-edge accent bar rather than a translucent
+    // full-row fill — a full-row wash across every highlighted verse in a
+    // chapter made the page read as "so much color" with no easy way to
+    // tell which color was which without staring at it. The bar keeps the
+    // reading text itself on the plain background (fully legible in every
+    // theme) while still being unmistakable at a glance, and it's a
+    // full-opacity color rather than translucent since it's a thin accent,
+    // not a wash over text. (Also tinting the verse number was tried and
+    // dropped as redundant once the bar was in place.)
+    val highlightColors = highlightColorHexes.mapNotNull { parseHexColorOrNull(it) }
 
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val redLetterColor = if (isDark) DarkRedLetter else PaperRedLetter
     val textColor = MaterialTheme.colorScheme.onBackground
     val isDimmedByBlur = isBlurModeEnabled && !isFocusedVerse && !isSelected
+    val teluguLit = isBeingRead && readingTelugu && !teluguText.isNullOrEmpty()
+    val englishTint by animateColorAsState(
+        targetValue = if (isBeingRead && !teluguLit) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent,
+        animationSpec = tween(durationMillis = 300),
+        label = "englishBeingRead"
+    )
+    val teluguTint by animateColorAsState(
+        targetValue = if (teluguLit) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent,
+        animationSpec = tween(durationMillis = 300),
+        label = "teluguBeingRead"
+    )
 
     // Eased rather than instant — the focused verse can jump by more than
     // one position in a single frame right near the top of a chapter (the
@@ -154,8 +200,15 @@ fun VerseCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = verseSpacingDp.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .padding(top = if (joinedAbove) 0.dp else verseSpacingDp.dp, bottom = if (joinedBelow) 0.dp else verseSpacingDp.dp)
+            .clip(
+                RoundedCornerShape(
+                    topStart = if (joinedAbove) 0.dp else 8.dp,
+                    topEnd = if (joinedAbove) 0.dp else 8.dp,
+                    bottomStart = if (joinedBelow) 0.dp else 8.dp,
+                    bottomEnd = if (joinedBelow) 0.dp else 8.dp
+                )
+            )
             .graphicsLayer {
                 alpha = animatedAlpha
             }
@@ -175,18 +228,33 @@ fun VerseCard(
                 }
             )
             .background(
-                if (highlightBg != Color.Transparent) highlightBg.copy(alpha = 0.5f)
-                else if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
                 else Color.Transparent
             )
             .combinedClickable(
                 onClick = onVerseClick,
                 onLongClick = onVerseLongClick
             )
-            .padding(horizontal = 8.dp, vertical = 8.dp)
             .testTag("verse_item_${verse.number}")
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        // A Box, not a Row+IntrinsicSize.Min (what this used to be) — that
+        // combination measures the content Column's required height via
+        // *intrinsic* estimation rather than its real layout pass, and for
+        // nested weight()ed wrapping content (the Greek/Hebrew interlinear
+        // FlowRows below) that estimate could come in short, silently
+        // clipping the last wrapped line — this was the actual cause of
+        // "the last Greek word or two is missing," a rendering bug, not a
+        // data/import problem. A Box's matchParentSize() children (see the
+        // highlight bar below) are measured only after the box's regular
+        // children resolve their real size, so this always gets the
+        // content Column's true rendered height instead.
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 2.dp)
+                    .padding(horizontal = 8.dp, vertical = 8.dp)
+            ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top
@@ -211,11 +279,12 @@ fun VerseCard(
                     // Greek word chips below — so it doesn't fall through to
                     // the row's combinedClickable (select/long-press) or
                     // require threading it through the annotated verse text.
+                    // A quotation's colour (see Quotations): purple quoting, teal quoted.
                     if (hasXref && onCrossReferenceMarkerClick != null) {
                         Text(
                             text = "\u2020",
                             fontSize = 11.5.sp,
-                            color = if (isDark) DarkGold else PaperGold,
+                            color = quotation?.let { quoteColor(it, isDark) } ?: if (isDark) DarkGold else PaperGold,
                             modifier = Modifier
                                 .padding(start = 2.dp)
                                 .clickable(onClick = onCrossReferenceMarkerClick)
@@ -278,6 +347,7 @@ fun VerseCard(
                     }
 
                     ClickableText(
+                        modifier = Modifier.litBehind(englishTint),
                         text = verseTextAnnotated,
                         style = TextStyle(
                             fontSize = fontSizeSp.sp,
@@ -306,13 +376,21 @@ fun VerseCard(
                     // font (matching what Capacitor's explicit 'Noto Sans Telugu'
                     // stack achieves in the browser) since the Latin reading font
                     // has no Telugu glyphs to begin with.
-                    if (!verse.teluguText.isNullOrEmpty()) {
+                    if (!teluguText.isNullOrEmpty()) {
                         Spacer(modifier = Modifier.height(8.dp))
+                        val labelColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
                         Text(
-                            text = verse.teluguText,
+                            text = buildAnnotatedString {
+                                if (teluguLabel != null) {
+                                    withStyle(SpanStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = labelColor)) { append(teluguLabel) }
+                                    append("  ")
+                                }
+                                append(teluguText)
+                            },
                             fontSize = teluguFontSizeSp.sp,
                             lineHeight = (teluguFontSizeSp * teluguLineHeightMultiplier).sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.litBehind(teluguTint)
                         )
                     }
 
@@ -390,24 +468,29 @@ fun VerseCard(
                                             .clickable { onHebrewWordClick(hWord) }
                                             .padding(horizontal = 6.dp, vertical = 4.dp)
                                     ) {
+                                        // As written, without TAHOT's "/" between its parts.
                                         Text(
-                                            text = hWord.hebrew,
+                                            text = HebrewMorphology.cleanWord(hWord.hebrew),
                                             fontSize = hebrewFontSizeSp.sp,
                                             fontWeight = FontWeight.Normal,
                                             color = MaterialTheme.colorScheme.onSurface,
                                             fontFamily = FontFamily.Serif
                                         )
+                                        // English letters read left to right in this right-to-left
+                                        // row: 'ar·ba·'IM, not ar·ba·'IM'; <obj.>, not <.obj>.
                                         Text(
-                                            text = hWord.transliteration,
+                                            text = HebrewMorphology.cleanTransliteration(hWord.transliteration),
                                             fontSize = (hebrewFontSizeSp - 1).sp,
                                             fontStyle = FontStyle.Italic,
-                                            color = MaterialTheme.colorScheme.onSurface
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr)
                                         )
                                         Text(
-                                            text = hWord.englishGloss,
+                                            text = HebrewMorphology.cleanGloss(hWord.englishGloss),
                                             fontSize = (hebrewFontSizeSp - 1).sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.tertiary
+                                            color = MaterialTheme.colorScheme.tertiary,
+                                            style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr)
                                         )
                                     }
                                 }
@@ -422,73 +505,283 @@ fun VerseCard(
                 // stamping every studied verse with a checkmark just added
                 // visual noise to a chapter you already know you've read.
             }
+            }
+            // Sibling of the content Column above (not nested inside it) —
+            // so this renders as a bar on the *right edge* of the whole
+            // card, not a sliver stacked underneath the verse text.
+            // matchParentSize() (see this Box's own doc above) gives it the
+            // content Column's true rendered height, wrapped interlinear
+            // lines included.
+            //
+            // Proportional and top-anchored rather than full-height: spans
+            // 5%-30% of the verse's own measured height (English text plus
+            // Telugu/Greek-Hebrew interlinear when those are on), so a
+            // one-line verse gets a short mark and a verse with every
+            // script enabled gets a taller one, but neither ever reads as a
+            // full-height stripe running the whole card. Anchored near the
+            // top (a small 5% gap, not flush) rather than centered on the
+            // midpoint since the English text — what's actually being
+            // read — always starts at the top; the midpoint drifts further
+            // down the longer the optional scripts underneath it get.
+            // The three weights (0.05/0.25/0.70) carve exact proportional
+            // segments out of whatever height matchParentSize() resolves
+            // to, same technique as any weighted Column, just used for
+            // spacing rather than visible content.
+            //
+            // Top offset stays proportional (10% of the verse's own height)
+            // so the bar still starts near the English text regardless of how
+            // tall the verse is — but the bar itself is a fixed 20dp rather
+            // than scaling with verse height. A verse in more than one color
+            // gets a bar per color, each under the one before, a quarter of a
+            // bar apart; on a verse too short for them all, the bars shorten
+            // to fit.
+            if (highlightColors.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .drawBehind {
+                            val width = 2.dp.toPx()
+                            val top = size.height * 0.10f
+                            val room = size.height - top - 4.dp.toPx()
+                            val n = highlightColors.size
+                            var bar = 20.dp.toPx()
+                            if (n * bar + (n - 1) * bar / 4f > room && room > 0f) bar = room / (n + (n - 1) / 4f)
+                            highlightColors.forEachIndexed { i, color ->
+                                drawRect(
+                                    color = color,
+                                    topLeft = Offset(size.width - width, top + i * bar * 1.25f),
+                                    size = Size(width, bar)
+                                )
+                            }
+                        }
+                )
+            }
         }
     }
 }
 
+// The line being read aloud: a soft band behind it, a little past its edges, that doesn't move the text.
+private fun Modifier.litBehind(color: Color): Modifier = drawBehind {
+    if (color.alpha == 0f) return@drawBehind
+    val outX = 5.dp.toPx()
+    val outY = 3.dp.toPx()
+    drawRoundRect(
+        color = color,
+        topLeft = Offset(-outX, -outY),
+        size = Size(size.width + 2 * outX, size.height + 2 * outY),
+        cornerRadius = CornerRadius(6.dp.toPx())
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VerseActionToolbar(
     verse: Verse,
-    isCompleted: Boolean,
+    // What it's on: the verse, or a group printed together, "Genesis 1:17–18".
+    label: String = "${verse.book} ${verse.chapter}:${verse.number}",
     highlightColorDefs: List<HighlightColorDef>,
-    currentHighlightColorHex: String?,
-    onToggleCompleted: () -> Unit,
-    onSetHighlight: (String) -> Unit,
-    onManageHighlightColors: () -> Unit,
+    // The verse's highlight colors, in the order they were added (up to
+    // MAX_VERSE_COLORS): a swatch puts its color on or takes it off, and
+    // Clear takes them all off.
+    currentHighlightColorHexes: List<String>,
+    onToggleHighlight: (String) -> Unit,
+    onClearHighlight: () -> Unit,
     onAddNote: () -> Unit,
-    onCrossRefClick: () -> Unit,
+    // Tapping the reference pill itself toggles the Greek/Hebrew
+    // interlinear view — Studied and Cross Ref dropped out of the toolbar
+    // entirely (both already reachable from the Reader directly: a
+    // long-press starts study-picking, and the verse's own cross-reference
+    // marker jumps straight there), which left Greek as the only action
+    // still needing a home once the bottom action row was removed.
     onToggleInterlinear: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    // Notes already attached to this exact verse — drives the same preview
-    // + "Add another note"/"View note(s)" behavior as Capacitor's
-    // verseSheetNotePreview/vsViewNote. Empty by default so existing call
-    // sites (if any aren't updated yet) keep compiling.
-    existingNotes: List<com.example.mybible.model.NoteItem> = emptyList(),
-    onViewNotes: (() -> Unit)? = null
+    // Notes already attached to this exact verse — one preview row per
+    // note (not a collapsed "N notes" summary), each opening straight into
+    // that specific note.
+    existingNotes: List<NoteItem> = emptyList(),
+    onOpenNote: ((NoteItem) -> Unit)? = null,
+    // Inline "why did I mark this" comment offered right after a highlight
+    // is applied — see MainViewModel.addHighlightQuickNote. Null when the
+    // caller doesn't wire this up, so the row simply doesn't show.
+    onAddQuickNote: ((String) -> Unit)? = null,
+    // Whether the *current highlight itself* (with several colors, the one
+    // put on last) already has a linked quick
+    // note (HighlightItem.noteId != null) — deliberately separate from
+    // existingNotes.isEmpty(): a verse can already carry an older, unrelated
+    // note (added before this verse was ever highlighted), and that must
+    // not hide the quick-note row for a highlight that has no note of its
+    // own yet.
+    highlightHasLinkedNote: Boolean = false,
+    // Long-press a swatch to rename it — see RenameHighlightColorDialog.
+    // Null hides nothing (there's no separate affordance to hide), it just
+    // makes long-press a no-op.
+    onRenameColor: ((HighlightColorDef) -> Unit)? = null,
+    // Reads the chapter aloud from this verse; null hides the button.
+    onReadAloud: (() -> Unit)? = null,
+    // A reading paused in the Reader: its bar, at the sheet's top, to play on from there.
+    readingBar: (@Composable () -> Unit)? = null
 ) {
-    Surface(
+    // A real modal bottom sheet (dimmed scrim, swipe-down-to-dismiss, drag
+    // handle) rather than a floating Surface pinned above the nav bar —
+    // matches the sheet pattern already used for Notes' filter sheet and
+    // the Tag editor, instead of being the one action panel in Reader that
+    // looked like a toolbar wedged into the layout.
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    // The quick-note field below can hold focus (and the keyboard open)
+    // when this sheet closes — swipe-to-dismiss, tapping the scrim, or
+    // system back all skip the field's own IME "done" handling entirely.
+    // Left as-is, the keyboard stayed up over whatever Reader showed
+    // underneath once the sheet was gone. Explicit here rather than
+    // relying on focus-follows-composition, since a composable being torn
+    // down doesn't reliably hide the IME on its own.
+    val dismiss = {
+        keyboardController?.hide()
+        focusManager.clearFocus(force = true)
+        onDismiss()
+    }
+    ModalBottomSheet(
+        onDismissRequest = dismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
         modifier = modifier
-            .fillMaxWidth()
-            .padding(12.dp),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 8.dp
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (readingBar != null) {
+                Box(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp), contentAlignment = Alignment.Center) { readingBar() }
+            }
+            val currentColorDefs = currentHighlightColorHexes.mapNotNull { hex ->
+                highlightColorDefs.find { it.colorHex.equals(hex, ignoreCase = true) }
+            }
+            // A fourth color was tapped: says why it didn't go on.
+            var colorsFull by remember(verse.book, verse.chapter, verse.number) { mutableStateOf(false) }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Gold outlined pill — matches the reference-chip style
-                // already established in the Notes list/editor/reader
-                // (see NoteReaderScreen's ref line) rather than plain bold
-                // text, so a Scripture reference reads the same way
-                // everywhere it appears in the app.
-                Text(
-                    text = "${verse.book} ${verse.chapter}:${verse.number}",
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.tertiary,
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .border(1.dp, MaterialTheme.colorScheme.tertiary, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                )
-                IconButton(onClick = onDismiss, modifier = Modifier.size(24.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState())
+                ) {
+                    // Gold outlined pill — matches the reference-chip style
+                    // already established in the Notes list/editor/reader
+                    // (see NoteReaderScreen's ref line). Also doubles as the
+                    // Greek/Hebrew interlinear toggle (see onToggleInterlinear
+                    // above) — no separate button needed for it.
+                    Text(
+                        text = label,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.tertiary, RoundedCornerShape(10.dp))
+                            .clickable(onClick = onToggleInterlinear)
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+
+                    // Filled label pills for the verse's highlight colors —
+                    // replaces the old separate "Highlighted — X" banner
+                    // row; the swatch row below still lets you change them.
+                    currentColorDefs.forEach { currentColorDef ->
+                        val swatchTint = parseHexColorOrNull(currentColorDef.colorHex) ?: Color.Gray
+                        Text(
+                            text = currentColorDef.label,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            color = Color.Black,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(swatchTint)
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(start = 8.dp)
+                ) {
+                    if (onReadAloud != null) {
+                        IconButton(onClick = onReadAloud, modifier = Modifier.size(24.dp)) {
+                            Icon(Icons.Default.Headphones, contentDescription = "Read aloud from here", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    IconButton(onClick = dismiss, modifier = Modifier.size(24.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Close", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
 
-            // Highlight Colors — labeled, user-editable swatches (see
-            // model/HighlightColors.kt), not a fixed palette. Horizontally
-            // scrollable since the list can grow past what fits on screen.
+            // Existing-note preview — one plain row per note (not a
+            // collapsed "N notes" summary), each showing that note's own
+            // first line and opening straight into it in the note reader.
+            // Rows are separated by a hairline divider rather than a tinted
+            // card background, so the list reads as one continuous strip
+            // instead of a stack of separate colored chips.
+            if (existingNotes.isNotEmpty()) {
+                Column {
+                    existingNotes.forEachIndexed { index, note ->
+                        if (index > 0) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (onOpenNote != null) Modifier.clickable { onOpenNote(note) } else Modifier)
+                                .padding(horizontal = 4.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.StickyNote2,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = notePreviewLine(note),
+                                fontSize = 15.sp,
+                                fontFamily = LiterataFontFamily,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = Icons.Default.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Highlight Colors — fixed palette (see model/HighlightColors.kt),
+            // no add/manage flow. Horizontally scrollable since 12 swatches
+            // plus Clear doesn't comfortably fit most screens at once.
             Column(modifier = Modifier.fillMaxWidth()) {
-                Text("Highlight:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = if (onRenameColor != null) "Highlight: (long-press a color to rename)" else "Highlight:",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier
@@ -497,8 +790,7 @@ fun VerseActionToolbar(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.Top
                 ) {
-                    // Clear swatch — always first, matches removing a
-                    // highlight via onSetHighlight("") elsewhere.
+                    // Clear swatch — always first: every color off.
                     HighlightSwatchItem(
                         label = "Clear",
                         content = {
@@ -509,124 +801,120 @@ fun VerseActionToolbar(
                             )
                         },
                         swatchColor = MaterialTheme.colorScheme.background,
-                        isActive = currentHighlightColorHex.isNullOrEmpty(),
-                        onClick = { onSetHighlight("") }
+                        isActive = currentHighlightColorHexes.isEmpty(),
+                        onClick = {
+                            colorsFull = false
+                            onClearHighlight()
+                        }
                     )
 
-                    highlightColorDefs.filter { it.enabled }.forEach { def ->
-                        val isActive = currentHighlightColorHex == def.colorHex
+                    highlightColorDefs.forEach { def ->
+                        val isActive = currentHighlightColorHexes.any { it.equals(def.colorHex, ignoreCase = true) }
                         HighlightSwatchItem(
                             label = def.label,
                             swatchColor = parseHexColorOrNull(def.colorHex) ?: Color.Gray,
                             isActive = isActive,
-                            onClick = { onSetHighlight(if (isActive) "" else def.colorHex) }
+                            onClick = {
+                                colorsFull = !isActive && currentHighlightColorHexes.size >= MAX_VERSE_COLORS
+                                if (!colorsFull) onToggleHighlight(def.colorHex)
+                            },
+                            onLongClick = onRenameColor?.let { rename -> { rename(def) } }
                         )
                     }
-
-                    // "Manage" — matches Capacitor's dashed "+"
-                    // manageRow at the end of the swatch list. (Compose has
-                    // no built-in dashed border, so this uses a plain muted
-                    // outline instead — same "this one's different" intent.)
-                    HighlightSwatchItem(
-                        label = "Manage",
-                        content = {
-                            Text("+", fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        },
-                        swatchColor = Color.Transparent,
-                        outlineOnly = true,
-                        isActive = false,
-                        onClick = onManageHighlightColors
+                }
+                if (colorsFull) {
+                    Text(
+                        text = "A verse can have up to $MAX_VERSE_COLORS colors. Tap one of its colors to take it off first.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp)
                     )
                 }
             }
 
-            // Existing-note preview — mirrors Capacitor's
-            // verseSheetNotePreview: shows a one-line preview (or a count,
-            // when there's more than one) plus a "View note(s)" action, so
-            // this verse's notes are visible without leaving the Reader.
-            if (existingNotes.isNotEmpty()) {
+            // Optional inline "quick note" — offered right after a
+            // highlight is applied, so a one-line "why did I mark this"
+            // (doubt / prayer / learning) can be jotted down without
+            // leaving the toolbar for the full Note Editor. Only shown
+            // once a color is active and the color last put on has no note
+            // yet (the note goes with that color).
+            if (onAddQuickNote != null && currentHighlightColorHexes.isNotEmpty() && !highlightHasLinkedNote) {
+                var quickNoteText by remember(verse.book, verse.chapter, verse.number, currentHighlightColorHexes.last()) {
+                    mutableStateOf("")
+                }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(if (onViewNotes != null) Modifier.clickable { onViewNotes() } else Modifier)
-                        .padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = if (existingNotes.size == 1) {
-                            val t = existingNotes.first().text
-                            if (t.length > 90) t.take(89) + "\u2026" else t.ifBlank { "(empty note)" }
-                        } else {
-                            "${existingNotes.size} notes on this verse"
-                        },
-                        fontSize = 12.sp,
-                        fontStyle = FontStyle.Italic,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
+                    OutlinedTextField(
+                        value = quickNoteText,
+                        onValueChange = { quickNoteText = it },
+                        modifier = Modifier.weight(1f),
+                        placeholder = { Text("Add a quick note… (e.g. doubt, prayer)", fontSize = 12.sp) },
+                        textStyle = TextStyle(fontSize = 13.sp),
+                        singleLine = true
                     )
-                    if (onViewNotes != null) {
+                    IconButton(
+                        onClick = {
+                            val trimmed = quickNoteText.trim()
+                            if (trimmed.isNotEmpty()) {
+                                onAddQuickNote(trimmed)
+                                quickNoteText = ""
+                            }
+                        },
+                        enabled = quickNoteText.isNotBlank()
+                    ) {
                         Icon(
-                            imageVector = Icons.Default.ChevronRight,
-                            contentDescription = "View notes",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
+                            Icons.Default.Send,
+                            contentDescription = "Save quick note",
+                            tint = if (quickNoteText.isNotBlank()) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                         )
                     }
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-
-            // All four actions share one accent tint (the theme's primary —
-            // the same coral/accent role Settings' outline buttons use)
-            // instead of "Studied" alone carrying an unrelated `secondary`
-            // tint and the rest defaulting to plain onSurface: a row of
-            // equally-weighted actions should read as one family, not one
-            // singled-out control among plain ones.
-            val actionTint = MaterialTheme.colorScheme.primary
-            Row(
+            // Always available — full editor, not the inline quick-note
+            // field above. Hollow/outlined rather than filled so it doesn't
+            // compete with the highlight swatches for attention. Kept as
+            // the sheet's last element deliberately: it's a single
+            // full-width button rather than a horizontal-scroll drag
+            // target, so landing at the bottom edge (inside the strip
+            // Android reserves for the gesture-nav home swipe) doesn't
+            // create the same drag-vs-system-gesture conflict the
+            // highlight-color row had when it used to end up last.
+            OutlinedButton(
+                onClick = onAddNote,
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceAround
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary)
             ) {
-                TextButton(onClick = onToggleCompleted, colors = ButtonDefaults.textButtonColors(contentColor = actionTint)) {
-                    Icon(
-                        imageVector = if (isCompleted) Icons.Default.CheckCircle else Icons.Default.CheckCircleOutline,
-                        contentDescription = "Studied",
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(if (isCompleted) "Studied" else "+ Studied", fontSize = 12.sp)
-                }
-
-                // Label switches to "Add another" once a note already
-                // exists on this verse, matching Capacitor's addBtn.textContent
-                // toggling between "Add note" / "Add another note".
-                TextButton(onClick = onAddNote, colors = ButtonDefaults.textButtonColors(contentColor = actionTint)) {
-                    Icon(Icons.Default.EditNote, contentDescription = "Add Note", modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(if (existingNotes.isEmpty()) "Note" else "Add another", fontSize = 12.sp)
-                }
-
-                TextButton(onClick = onCrossRefClick, colors = ButtonDefaults.textButtonColors(contentColor = actionTint)) {
-                    Icon(Icons.Default.FormatQuote, contentDescription = "Cross Ref", modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Cross Ref", fontSize = 12.sp)
-                }
-
-                TextButton(onClick = onToggleInterlinear, colors = ButtonDefaults.textButtonColors(contentColor = actionTint)) {
-                    Icon(Icons.Default.Translate, contentDescription = "Greek", modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Greek", fontSize = 12.sp)
-                }
+                Text(
+                    text = "+ Add New Note",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }
 }
 
+/** The note's title, or with none, the first non-blank line of its text, trimmed and truncated —
+ *  what each row in the note-preview section shows instead of the full text. */
+private fun notePreviewLine(note: NoteItem, maxChars: Int = 90): String {
+    val firstLine = note.title.trim().ifEmpty { note.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty() }
+    if (firstLine.isEmpty()) return "(empty note)"
+    return if (firstLine.length > maxChars) firstLine.take(maxChars - 1) + "…" else firstLine
+}
+
 /** One labeled swatch in the highlight-color row: circle + short label
  *  underneath, checkmark overlay when active — matches Capacitor's
  *  `.hl-swatch-item` (dot + `.hl-label`, `.active` shows a check). */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HighlightSwatchItem(
     label: String,
@@ -635,13 +923,18 @@ private fun HighlightSwatchItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     outlineOnly: Boolean = false,
-    content: (@Composable () -> Unit)? = null
+    content: (@Composable () -> Unit)? = null,
+    // Long-press to rename — see RenameHighlightColorDialog. Null on the
+    // Clear swatch, which isn't a real color and has nothing to rename.
+    onLongClick: (() -> Unit)? = null
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
-            .width(48.dp)
-            .clickable(onClick = onClick)
+            // A longer name widens its swatch a little ("Encouragement") and takes a
+            // second line ("Prayer request") rather than being cut off.
+            .widthIn(min = 48.dp, max = 72.dp)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Box(
             modifier = Modifier
@@ -671,9 +964,14 @@ private fun HighlightSwatchItem(
         Text(
             text = label,
             fontSize = 9.5.sp,
-            maxLines = 1,
+            lineHeight = 11.sp,
+            letterSpacing = 0.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
+            textAlign = TextAlign.Center,
+            // A word too long for the line breaks with a hyphen.
+            style = LocalTextStyle.current.copy(hyphens = Hyphens.Auto)
         )
     }
 }
@@ -681,7 +979,7 @@ private fun HighlightSwatchItem(
 /** Parses a "#RRGGBB" hex string (as stored in HighlightColorDef/HighlightItem)
  *  into a Compose Color, or null if it's malformed — callers fall back to a
  *  neutral gray rather than crashing on a corrupted/hand-edited pref value. */
-private fun parseHexColorOrNull(hex: String): Color? {
+internal fun parseHexColorOrNull(hex: String): Color? {
     return try {
         val cleaned = hex.removePrefix("#")
         if (cleaned.length != 6) return null
@@ -691,61 +989,3 @@ private fun parseHexColorOrNull(hex: String): Color? {
     }
 }
 
-/**
- * Renders note body text with Bible-reference mentions (e.g. "John 3:16")
- * turned into tappable links, matching Capacitor's linkifyXrefs() applied
- * in the notes list card and the note reader. [onMentionClick] receives the
- * resolved book/chapter/verse; the caller opens the verse-preview sheet
- * (see ui/components/DialogComponents.kt's VerseMentionPreviewSheet) rather
- * than navigating straight to the Reader — same two-step behavior as
- * Capacitor's openVerseTextSheet.
- */
-@Composable
-fun LinkifiedNoteText(
-    text: String,
-    onMentionClick: (book: String, chapter: Int, verse: Int) -> Unit,
-    modifier: Modifier = Modifier,
-    // TextStyle.Default has an unspecified color, and ClickableText (unlike
-    // Material3's Text) does not fall back to LocalContentColor for that —
-    // it renders literal black regardless of theme. Defaulting to
-    // onSurface here means a call site that forgets to set a color still
-    // gets a legible, theme-correct result instead of invisible text on a
-    // dark background.
-    style: TextStyle = TextStyle.Default,
-    maxLines: Int = Int.MAX_VALUE,
-    overflow: androidx.compose.ui.text.style.TextOverflow = androidx.compose.ui.text.style.TextOverflow.Clip
-) {
-    val annotated = remember(text) { com.example.mybible.data.buildLinkifiedNoteText(text) }
-    val linkColor = MaterialTheme.colorScheme.primary
-    val resolvedStyle = if (style.color.isSpecified) style
-        else style.copy(color = MaterialTheme.colorScheme.onSurface)
-    val styledAnnotated = remember(annotated, linkColor) {
-        androidx.compose.ui.text.buildAnnotatedString {
-            append(annotated)
-            annotated.getStringAnnotations(com.example.mybible.data.VERSE_MENTION_TAG, 0, annotated.length)
-                .forEach { addStyle(SpanStyle(color = linkColor), it.start, it.end) }
-        }
-    }
-    ClickableText(
-        text = styledAnnotated,
-        style = resolvedStyle,
-        modifier = modifier,
-        maxLines = maxLines,
-        overflow = overflow,
-        onClick = { offset ->
-            val hit = styledAnnotated.getStringAnnotations(
-                com.example.mybible.data.VERSE_MENTION_TAG, offset, offset
-            ).firstOrNull()
-            if (hit != null) {
-                val parts = hit.item.split("|")
-                if (parts.size == 3) {
-                    val chapter = parts[1].toIntOrNull()
-                    val verse = parts[2].toIntOrNull()
-                    if (chapter != null && verse != null) {
-                        onMentionClick(parts[0], chapter, verse)
-                    }
-                }
-            }
-        }
-    )
-}

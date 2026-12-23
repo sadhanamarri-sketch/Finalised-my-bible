@@ -3,18 +3,23 @@ package com.example.mybible.ui.screens
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.CompareArrows
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -23,7 +28,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -36,17 +43,34 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import com.example.mybible.audio.ChapterReading
+import com.example.mybible.audio.ReadAloudState
+import com.example.mybible.audio.ReadingPlace
+import com.example.mybible.data.onVerse
 import com.example.mybible.model.CompletedVerseItem
+import com.example.mybible.model.HighlightColorDef
 import com.example.mybible.model.HighlightItem
+import com.example.mybible.model.PrintedTogetherData
 import com.example.mybible.model.NoteItem
+import com.example.mybible.model.Verse
+import com.example.mybible.ui.components.RenameHighlightColorDialog
+import com.example.mybible.ui.Detour
 import com.example.mybible.ui.MainViewModel
 import com.example.mybible.ui.NavTab
 import com.example.mybible.ui.ReaderPickMode
+import com.example.mybible.ui.components.ReadAloudBar
+import com.example.mybible.ui.components.ReadAloudHint
+import com.example.mybible.ui.components.ReadAloudOffer
+import com.example.mybible.ui.components.ReadAloudSheet
+import com.example.mybible.ui.components.rememberReadAloudNotificationAsk
 import com.example.mybible.ui.components.VerseActionToolbar
 import com.example.mybible.ui.components.VerseCard
 import com.example.mybible.ui.components.PickModeBanner
@@ -56,13 +80,56 @@ import com.example.mybible.ui.components.BIBLE_BOOKS
 // the legacy single book/chapter/verse fields. A note picked with multiple
 // references (see MainViewModel's picking mode) attaches to *all* of them,
 // so the old refs-blind check was missing markers/previews for every verse
-// past the first one on a multi-ref note.
+// past the first one on a multi-ref note. A note on a whole chapter (verse 0) is at its first verse.
 private fun com.example.mybible.model.NoteItem.matchesVerse(book: String, chapter: Int, verse: Int): Boolean {
     if (refs.isNotEmpty()) {
-        return refs.any { it.book == book && it.chapter == chapter && it.verse == verse }
+        return refs.any { it.book == book && it.chapter == chapter && it.verse.coerceAtLeast(1) == verse }
     }
     return this.book == book && this.chapter == chapter && this.verse == verse
 }
+
+// Detour-banner identities — one flat color per destination, all seven built
+// the same way, so no banner reads as more "official" than another (this
+// replaces an earlier version that mixed theme-tuned M3 ColorScheme roles
+// for four of the six with flat colors for the other two). None of these
+// are per-theme tuned; instead each banner's background is a low-alpha wash
+// of its color composited over the current background (see
+// bannerContainerColor below), which self-adapts to whichever of the 5
+// themes is active, and the "Return" button uses the flat color directly
+// with a computed (not hardcoded) contrasting label.
+private val CrossReferencesBannerColor = Color(0xFFC97B63) // warm terracotta
+private val SearchBannerColor = Color(0xFF5B8A6E) // sage green
+private val LexiconBannerColor = Color(0xFFB08A3E) // gold/amber
+private val NoteBannerColor = Color(0xFF3F7D7A) // dusty teal
+private val HighlightedVersesBannerColor = Color(0xFF4C6FA5) // muted steel-blue
+private val StudiedBannerColor = Color(0xFF7D5BA6) // muted violet
+private val VerseScrollBannerColor = Color(0xFF9C5878) // muted plum
+
+// How long the Reader's one-time "Tap a verse to hear it" line stays over the reading bar.
+private const val TAP_HINT_MS = 8_000L
+
+// Reading aloud, how long after the page is let go (looked around by hand) it goes back to the verse being read.
+private const val LOOK_AROUND_MS = 5_000L
+
+// How long the reading bar shows in full as a reading starts, before it draws in to its round button.
+private const val BAR_INTRO_MS = 3_000L
+
+// While it reads, how long the full bar stays after a tap on its round button brought it back (or after it
+// was last touched), before it draws in again, as a video player's controls do.
+private const val BAR_OPEN_MS = 4_000L
+
+// Reading aloud, how long the pill stays after the reading starts or plays on (or after the page is let go,
+// the pill brought back by a scroll up), before it drops away and the bar goes down into its place.
+private const val PILL_AWAY_MS = 3_000L
+
+/** Same "subtle container + matching solid button" recipe for all seven
+ *  detour banners. */
+@Composable
+private fun bannerContainerColor(identity: Color): Color =
+    identity.copy(alpha = 0.16f).compositeOver(MaterialTheme.colorScheme.background)
+
+private fun bannerOnButtonColor(identity: Color): Color =
+    if (identity.luminance() < 0.5f) Color.White else Color.Black
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -72,12 +139,24 @@ fun ReaderScreen(
 ) {
     val verses by viewModel.verses.collectAsState()
     val verseNumbersWithXrefs by viewModel.verseNumbersWithXrefs.collectAsState()
+    val quotationSides by viewModel.quotationSides.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val currentBook by viewModel.currentBook.collectAsState()
     val currentChapter by viewModel.currentChapter.collectAsState()
 
     val redLetterEnabled by viewModel.redLetterEnabled.collectAsState()
     val showTeluguInline by viewModel.showTeluguInline.collectAsState()
+    val teluguTogether by viewModel.teluguTogether.collectAsState()
+    // Verses the Telugu Bible prints together (backlog 56), shown and acted on as one: with the Telugu on
+    // and "Verses printed together" on.
+    val printedTogether = remember(currentBook, currentChapter, teluguTogether, showTeluguInline) {
+        if (teluguTogether && showTeluguInline) PrintedTogetherData.byVerse(viewModel.printedTogether(currentBook, currentChapter))
+        else emptyMap()
+    }
+    // A verse's group's verses: just the verse, when it's in none.
+    fun groupOf(verse: Verse): List<Verse> =
+        printedTogether[verse.number]?.takeIf { verse.book == currentBook && verse.chapter == currentChapter }
+            ?.of(verses) { it.number }?.takeIf { it.isNotEmpty() } ?: listOf(verse)
     val showInterlinear by viewModel.showInterlinear.collectAsState()
     val fontSizeSp by viewModel.fontSizeSp.collectAsState()
     val teluguFontSizeSp by viewModel.teluguFontSizeSp.collectAsState()
@@ -89,13 +168,17 @@ fun ReaderScreen(
     val englishFontFamilyName by viewModel.englishFontFamilyName.collectAsState()
 
     val isBlurModeEnabled by viewModel.isBlurModeEnabled.collectAsState()
-    val crossReferenceReturnAvailable by viewModel.crossReferenceReturnAvailable.collectAsState()
     val focusedVerseNumber by viewModel.focusedVerseNumber.collectAsState()
+    val focusRequest by viewModel.focusRequest.collectAsState()
     val focusedVerseBlurEnabled by viewModel.focusedVerseBlurEnabled.collectAsState()
     val focusedVersePinToTop by viewModel.focusedVersePinToTop.collectAsState()
-    val searchReturnAvailable by viewModel.searchReturnAvailable.collectAsState()
+    val focusedVerseOffsetPx by viewModel.focusedVerseOffsetPx.collectAsState()
+    // A verse opened from a Nave's topic page returns to that page (see TopicScreen).
+    val searchTopic by viewModel.openTopic.collectAsState()
     val lexiconReturnTab by viewModel.lexiconReturnTab.collectAsState()
-    val noteReturnItem by viewModel.noteReturnItem.collectAsState()
+    // The banner up: the newest detour's, along the trail of them (backlog 65).
+    val shownDetour by viewModel.shownDetour.collectAsState()
+    val readerAnchor by viewModel.readerAnchor.collectAsState()
 
     val completedVerses by viewModel.completedVerses.collectAsState(initial = emptyList())
     val highlights by viewModel.highlights.collectAsState(initial = emptyList())
@@ -106,9 +189,94 @@ fun ReaderScreen(
     val readerPickMode by viewModel.readerPickMode.collectAsState()
     val pickBannerMessage by viewModel.pickBannerMessage.collectAsState()
     val pickedNoteRefs by viewModel.pickedNoteRefs.collectAsState()
-    val noteToEdit by viewModel.noteToEdit.collectAsState()
+    val noteDraft by viewModel.noteDraft.collectAsState()
 
-    val listState = rememberLazyListState()
+    // Reading aloud: a chapter being read in the Reader, the verse being read, and the settings sheet.
+    val readAloudState by viewModel.readAloudState.collectAsState()
+    val readingInReader = readAloudState.active && readAloudState.place == ReadingPlace.READER
+    // Playing, the page is for listening: a tap on a verse reads it (see the verses below).
+    val listening = readingInReader && readAloudState.status == ReadAloudState.Status.PLAYING
+    // The verse being read, when it's in the chapter on screen.
+    val verseBeingRead = readAloudState.verse
+        ?.takeIf { readingInReader && it.book == currentBook && it.chapter == currentChapter }?.verse
+    // Reading a chapter other than the one on screen (a cross reference looked at while it reads).
+    val readingElsewhere = readingInReader && readAloudState.verse != null && verseBeingRead == null
+    // The bar's offers: Undo after a tap moved the reading, Next chapter once one's been read through.
+    val readingMovedFrom by viewModel.readingMovedFrom.collectAsState()
+    val chapterReadThrough by viewModel.chapterReadThrough.collectAsState()
+    val teluguForReading by viewModel.teluguForReading.collectAsState()
+    var readAloudSheetOpen by remember { mutableStateOf(false) }
+    var readAloudBarHeightPx by remember { mutableStateOf(0) }
+    // The page moved by hand while a verse is being read, to look around (see LOOK_AROUND_MS), and the
+    // times it was let go (a fling coming to rest).
+    var lookingAround by remember { mutableStateOf(false) }
+    var letGo by remember { mutableIntStateOf(0) }
+    val readerScope = rememberCoroutineScope()
+    val askForNotifications = rememberReadAloudNotificationAsk()
+    // Reads the chapter on screen aloud from [verse]; with nothing to read with (Telugu alone, and no
+    // Telugu voice), the settings say why.
+    fun readAloudFrom(verse: Int) {
+        lookingAround = false
+        viewModel.readChapterAloud(currentBook, currentChapter, verse)
+        val now = viewModel.readAloudState.value
+        if (!now.active && (now.noTeluguVoice || now.noVoice)) readAloudSheetOpen = true
+        if (now.active) askForNotifications()
+    }
+
+    // Seeds the list's first rendered frame near the target verse instead
+    // of always starting at index 0 (the chapter header) — the real
+    // scroll-to-focus effect below only runs *after* the first frame is
+    // composed and drawn (LaunchedEffect bodies run post-composition), so
+    // without this, even a mount where verses/focusedVerseNumber are
+    // already fully resolved (e.g. after MainActivity's cold-start gate)
+    // would still visibly flash the top of the chapter for that one frame
+    // before snapping to the target. This is a *different* problem from
+    // the one that gate fixed (verses being empty/target not yet landed
+    // when the "did the user scroll away" watcher starts observing) —
+    // removing this as "redundant" once the gate landed was wrong; the two
+    // don't overlap. Approximates "verse N sits at LazyColumn index N"
+    // (index 0 is the chapter header, see itemsIndexed(verses) below)
+    // since chapters are verse-numbered 1..count without gaps in the vast
+    // majority of cases; any off-by-a-little from a rare gap is just a
+    // small correction once scrollToItem runs, not a full jump from the
+    // top. Only read once (remember has no keys) — later focus changes go
+    // through scrollToItem instead.
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = focusedVerseNumber ?: 0)
+
+    // Snapshots the top-visible verse into MainViewModel right before
+    // ReaderScreen is torn down (visiting another tab) — see
+    // MainViewModel.saveReaderAnchor's doc for why this exists and how
+    // it's consumed on the next mount. rememberUpdatedState is required
+    // here, not a plain closure over `verses`/`currentBook`/`currentChapter`:
+    // DisposableEffect(Unit)'s block (and everything it captures) only
+    // actually runs once, at first composition, but onDispose needs
+    // whatever the *latest* values were at the moment of teardown, which
+    // can be many recompositions later.
+    val latestVerses = rememberUpdatedState(verses)
+    val latestBook = rememberUpdatedState(currentBook)
+    val latestChapter = rememberUpdatedState(currentChapter)
+    DisposableEffect(Unit) {
+        onDispose {
+            val topVerseNumber = latestVerses.value
+                .getOrNull(listState.firstVisibleItemIndex - 1)
+                ?.number
+            viewModel.saveReaderAnchor(latestBook.value, latestChapter.value, topVerseNumber)
+        }
+    }
+
+    // Keeps MainViewModel's liveTopVerse current for as long as Reader
+    // stays on screen — unlike the anchor above (only snapshotted at
+    // tab-switch-away), this needs to reflect the actual top-visible verse
+    // at any moment, since backgrounding the app with the home button
+    // while still on the Reader tab never disposes this composable at all.
+    // See MainViewModel.reportLiveTopVerse's doc.
+    LaunchedEffect(listState, currentBook, currentChapter, verses) {
+        snapshotFlow { listState.firstVisibleItemIndex }
+            .collect { idx ->
+                val topVerseNumber = verses.getOrNull(idx - 1)?.number
+                viewModel.reportLiveTopVerse(currentBook, currentChapter, topVerseNumber)
+            }
+    }
 
     // Per-item measured heights (px), keyed by LazyColumn item index —
     // needed to reconstruct an absolute "scrollTop"/"scrollHeight" the way
@@ -145,6 +313,9 @@ fun ReaderScreen(
     var xrefFocusActive by remember { mutableStateOf(false) }
     var xrefFocusLandedIndex by remember { mutableStateOf(-1) }
     var xrefFocusLandedOffset by remember { mutableStateOf(0) }
+    // Which jump (MainViewModel.focusRequest) that landing was for — see the
+    // "scrolled away" watcher below for why it matters.
+    var xrefFocusLandedRequest by remember { mutableStateOf(-1) }
     // Tracks which chapter the effect below last ran for, so it can tell a
     // genuine chapter change (which should reset scroll to the top when
     // there's no focus target) apart from focusedVerseNumber simply being
@@ -168,8 +339,26 @@ fun ReaderScreen(
     // currentBook/currentChapter (loadChapter is called with the same
     // values, which a MutableStateFlow drops as a no-op), so without this
     // key a same-chapter xref tap wouldn't re-scroll or re-focus at all.
-    LaunchedEffect(currentBook, currentChapter, verses, focusedVerseNumber, focusedVerseBlurEnabled, focusedVersePinToTop) {
+    LaunchedEffect(currentBook, currentChapter, verses, focusedVerseNumber, focusedVerseBlurEnabled, focusedVersePinToTop, readerAnchor, focusRequest) {
         if (verses.isEmpty()) return@LaunchedEffect
+        // Guard against a stale `verses` list from before a tab switch —
+        // e.g. returning from a Greek/Hebrew lexicon citation tears down
+        // and remounts Reader, and loadChapter() updates currentBook/
+        // currentChapter synchronously while the *previous* chapter's
+        // verses can still be sitting in this shared ViewModel flow until
+        // the new chapter's query resolves. Without this check, this
+        // effect ran its full landing logic against the wrong chapter's
+        // verse list: the indexOfFirst lookup for the target verse
+        // correctly found nothing in an unrelated chapter, fell into the
+        // "not found" branch below, and left the reader unblurred at item
+        // 0 — worse, that branch never syncs xrefFocusLandedIndex/Offset,
+        // so the "scrolled away" watcher's very first real sample (once
+        // the correct chapter *did* load) saw a mismatch and cleared
+        // focusedVerseNumber before this effect got a chance to retry with
+        // the right data. `verses` is already a key of this effect, so it
+        // reruns the moment the correct list lands — simply waiting here
+        // is enough; there's nothing useful to do with a mismatched list.
+        if (verses.first().book != currentBook || verses.first().chapter != currentChapter) return@LaunchedEffect
         val chapterKey = currentBook to currentChapter
         val isNewChapter = chapterKey != lastFocusEffectChapterKey
         lastFocusEffectChapterKey = chapterKey
@@ -181,8 +370,9 @@ fun ReaderScreen(
             // chapter actually changes.
             itemHeights.clear()
         }
-        if (focusedVerseNumber != null) {
-            val idx = verses.indexOfFirst { it.number == focusedVerseNumber }
+        val targetVerseNumber = focusedVerseNumber
+        if (targetVerseNumber != null) {
+            val idx = verses.indexOfFirst { it.number == targetVerseNumber }
             if (idx >= 0) {
                 val targetIndex = idx + 1
                 // First bring the target item into the laid-out set so its
@@ -193,7 +383,7 @@ fun ReaderScreen(
                 // position *restore* (Telugu/interlinear toggle), where the
                 // point is to leave the anchor verse exactly where it
                 // already was on screen, not spotlight a new one.
-                listState.scrollToItem(targetIndex)
+                listState.scrollToItem(targetIndex, if (focusedVersePinToTop) -focusedVerseOffsetPx else 0)
                 if (!focusedVersePinToTop) {
                     val layoutInfo = listState.layoutInfo
                     val itemInfo = layoutInfo.visibleItemsInfo.find { it.index == targetIndex }
@@ -210,13 +400,36 @@ fun ReaderScreen(
                 }
                 xrefFocusLandedIndex = listState.firstVisibleItemIndex
                 xrefFocusLandedOffset = listState.firstVisibleItemScrollOffset
-                xrefFocusActive = focusedVerseBlurEnabled
+                xrefFocusLandedRequest = focusRequest
+                // No spotlight while the Reader reads aloud: the verse being read is the one to see.
+                val reading = viewModel.readAloudState.value
+                xrefFocusActive = focusedVerseBlurEnabled &&
+                    !(reading.status == ReadAloudState.Status.PLAYING && reading.place == ReadingPlace.READER)
             } else {
                 listState.scrollToItem(0)
                 xrefFocusActive = false
             }
         } else if (isNewChapter) {
-            listState.scrollToItem(0)
+            // No explicit jump target — this is either the very first
+            // load, or ReaderScreen was just remounted after a visit to
+            // another tab. In the remount case, restore to wherever the
+            // reader last was in *this exact* book/chapter (see
+            // MainViewModel.saveReaderAnchor's doc) rather than always
+            // dropping to the top — a genuine chapter change (swiping
+            // forward/back) naturally won't match the anchor's stale
+            // book/chapter, so it still falls through to scrolling to 0.
+            val anchor = readerAnchor
+            val anchorIdx = if (anchor != null && anchor.book == currentBook && anchor.chapter == currentChapter) {
+                verses.indexOfFirst { it.number == anchor.verse }
+            } else {
+                -1
+            }
+            if (anchorIdx >= 0) {
+                listState.scrollToItem(anchorIdx + 1)
+                viewModel.consumeReaderAnchor()
+            } else {
+                listState.scrollToItem(0)
+            }
             xrefFocusActive = false
         } else {
             // Same chapter, no focus target — this is focus being cleared
@@ -244,8 +457,31 @@ fun ReaderScreen(
     // that alone meant this effect never ran for that case and
     // focusedVerseNumber stayed set forever. See clearVerseFocus()'s doc
     // for what that broke.
-    LaunchedEffect(focusedVerseNumber, xrefFocusLandedIndex, xrefFocusLandedOffset) {
+    //
+    // Deliberately clearVerseFocus() only, NOT clearStaleReaderDetours() —
+    // a version of this once called clearStaleReaderDetours() so scrolling
+    // away also silently dismissed the "return to X" banner (reasoning:
+    // an untouched banner was blocking widget position-saves indefinitely
+    // via isDetourActive()). That broke normal reading: scrolling on to
+    // keep reading after a cross-reference/search/etc. jump killed the
+    // Return banner and its back-navigation immediately, while tapping the
+    // blurred verse first (clearVerseFocus only) left it working — the
+    // banner must only go away via its own explicit dismiss/Return, or a
+    // real tab switch/backgrounding, never from the reader just scrolling.
+    LaunchedEffect(focusedVerseNumber, focusRequest, xrefFocusLandedRequest, xrefFocusLandedIndex, xrefFocusLandedOffset) {
         if (focusedVerseNumber == null) return@LaunchedEffect
+        // Only a landing made for *this* jump counts. Until the jump lands
+        // (its chapter's verses still loading, or Reader just remounted with
+        // its remembered state rebuilt fresh), the landing on record is an
+        // earlier jump's — or the -1 sentinel — and comparing against it
+        // read as "the user scrolled away": the new target was cleared before
+        // its chapter even arrived, and the jump fell through to the top of
+        // the chapter. That hit any jump made after an earlier one (the
+        // cold-start restore counts) followed by some reading, whenever the
+        // screen redrew before the new chapter's verses were in — "sometimes".
+        // The main effect above records the request it lands for, which
+        // reruns this with real values.
+        if (xrefFocusLandedRequest != focusRequest) return@LaunchedEffect
         snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
             .collect { (idx, offset) ->
                 if (idx != xrefFocusLandedIndex || kotlin.math.abs(offset - xrefFocusLandedOffset) > 4) {
@@ -316,6 +552,49 @@ fun ReaderScreen(
         }
     }
 
+    // Blur Mode, paused or not reading: a blurred verse tapped into focus. It's brought to the middle, as
+    // near as the chapter's ends allow, and stays the sharp one until the page is dragged.
+    var blurPicked by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(isBlurModeEnabled, currentBook, currentChapter) { blurPicked = null }
+
+    // The sharp verse in Blur Mode (outside a reading, which keeps the verse being read sharp).
+    fun blurFocus(): Int? = blurPicked ?: verses.getOrNull(centerItemIndex - 1)?.number
+
+    // Scrolls list item [index] (a verse's index + 1: item 0 is the chapter's title) to the middle of the
+    // page, as near as the chapter's ends allow.
+    suspend fun centre(index: Int) {
+        if (listState.layoutInfo.visibleItemsInfo.none { it.index == index }) {
+            listState.animateScrollToItem(index, -(listState.layoutInfo.viewportSize.height / 3))
+        }
+        val layout = listState.layoutInfo
+        val item = layout.visibleItemsInfo.firstOrNull { it.index == index } ?: return
+        listState.animateScrollBy(item.offset + item.size / 2f - (layout.viewportStartOffset + layout.viewportEndOffset) / 2f)
+    }
+
+    // Where a reading started from the menu (or the bar's Read here) begins: the verse jumped to; in Blur
+    // Mode, the sharp one; otherwise the first verse wholly on screen.
+    fun startingVerse(): Int {
+        focusedVerseNumber?.let { return it }
+        if (isBlurModeEnabled) blurFocus()?.let { return it }
+        val whole = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index >= 1 && it.offset >= 0 }
+        return verses.getOrNull((whole?.index ?: listState.firstVisibleItemIndex) - 1)?.number ?: verses.firstOrNull()?.number ?: 1
+    }
+
+    // Turning Telugu or Greek/Hebrew on or off changes every verse's height, so the Reader is put back on
+    // one verse: the verse in focus — one jumped to, or Blur Mode's centre verse — stays centred and in
+    // focus (its spotlight too, if it still had one); without one, the verse at the top stays at the top.
+    fun keepPlaceAcrossToggle(toggle: (anchorVerse: Int?, keepFocus: Boolean, blur: Boolean) -> Unit) {
+        val focused = focusedVerseNumber
+            ?: if (isBlurModeEnabled) blurFocus() else null
+        if (focused != null) {
+            toggle(focused, true, xrefFocusActive && focused == focusedVerseNumber)
+        } else {
+            // Item 0 in the LazyColumn is the "$currentBook $currentChapter" header (see
+            // itemsIndexed(verses) below), so verse array index = list index - 1.
+            toggle(verses.getOrNull(listState.firstVisibleItemIndex - 1)?.number, false, false)
+        }
+    }
+
     var showReaderMenu by remember { mutableStateOf(false) }
 
     // --- Auto-hide the bottom pill on scroll, matching Capacitor's
@@ -333,7 +612,7 @@ fun ReaderScreen(
     // a cross-reference back-bar is showing, a sheet/menu is open, or a
     // verse is selected (selection already swaps the pill for the action
     // toolbar, but this also covers the moment the toolbar is dismissing).
-    val canHideBars = !crossReferenceReturnAvailable && !searchReturnAvailable && lexiconReturnTab == null && noteReturnItem == null && !showReaderMenu && selectedVerse == null &&
+    val canHideBars = shownDetour == null && !showReaderMenu && selectedVerse == null &&
         readerPickMode == ReaderPickMode.NONE &&
         readerPickMode == ReaderPickMode.NONE
 
@@ -352,9 +631,11 @@ fun ReaderScreen(
     }
     // Settle delay before forcing bars back on at a boundary, so a fast
     // fling that briefly overshoots doesn't flicker them in and out —
-    // same reasoning as Capacitor's settleTimer.
-    LaunchedEffect(atScrollBoundary) {
-        if (atScrollBoundary) {
+    // same reasoning as Capacitor's settleTimer. Not while reading aloud
+    // plays: the pill's away then (see PILL_AWAY_MS), and the page
+    // following the reading to the chapter's end mustn't bring it back.
+    LaunchedEffect(atScrollBoundary, listening) {
+        if (atScrollBoundary && !listening) {
             delay(120)
             if (atScrollBoundary) barsHidden = false
         }
@@ -363,10 +644,21 @@ fun ReaderScreen(
     val nestedScrollConnection = remember(canHideBars) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                // Dragged: Blur Mode's sharp verse is the one in the middle again, and the page is being
+                // looked around.
+                if (source == NestedScrollSource.UserInput && available.y != 0f) {
+                    blurPicked = null
+                    lookingAround = true
+                }
                 if (!canHideBars) return Offset.Zero
                 if (available.y < -hideShowThresholdPx) barsHidden = true
                 else if (available.y > hideShowThresholdPx) barsHidden = false
                 return Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                letGo++
+                return Velocity.Zero
             }
         }
     }
@@ -385,7 +677,228 @@ fun ReaderScreen(
     // which measures the real header/nav height rather than hardcoding it.
     var bottomOverlayHeightPx by remember { mutableStateOf(0) }
     val bottomOverlayPaddingDp = with(androidx.compose.ui.platform.LocalDensity.current) {
-        (bottomOverlayHeightPx.toDp() + 24.dp).coerceAtLeast(24.dp)
+        (bottomOverlayHeightPx.toDp() + 24.dp).coerceAtLeast(24.dp) +
+            // Reading aloud's bar, just over the pill.
+            if (readingInReader) readAloudBarHeightPx.toDp() + 10.dp else 0.dp
+    }
+
+    // Reading aloud: the verse being read is kept on screen as the reading moves on (in Blur Mode, in
+    // the middle) — while it's being followed (the verse before it was in view), so scrolling off to look
+    // at something else isn't undone with every verse; the bar offers Follow to go back to it.
+    var lastReadVerse by remember(currentBook, currentChapter) { mutableStateOf<Int?>(null) }
+    // Whether list item [index] (a verse's index + 1) is wholly on screen, above the pill and the bar.
+    fun wholeInView(index: Int): Boolean {
+        val layout = listState.layoutInfo
+        val bottomEdge = layout.viewportEndOffset - with(density) { bottomOverlayPaddingDp.roundToPx() }
+        val item = layout.visibleItemsInfo.firstOrNull { it.index == index }
+        return item != null && item.offset >= layout.viewportStartOffset && item.offset + item.size <= bottomEdge
+    }
+    LaunchedEffect(verseBeingRead, currentBook, currentChapter) {
+        val number = verseBeingRead
+        val previous = lastReadVerse
+        lastReadVerse = number
+        // Looked around by hand, the page stays where it's been put for now (see LOOK_AROUND_MS).
+        if (number == null || lookingAround) return@LaunchedEffect
+        // A chapter come to with the reading in it (turned with it, or the page shown again): its verses
+        // laid out first, so what's in view is this chapter's.
+        if (previous == null) withFrameNanos { }
+        if (verses.firstOrNull()?.let { it.book == currentBook && it.chapter == currentChapter } != true) return@LaunchedEffect
+        val index = verses.indexOfFirst { it.number == number }.takeIf { it >= 0 }?.plus(1) ?: return@LaunchedEffect
+        val layout = listState.layoutInfo
+        val following = previous == null ||
+            verses.indexOfFirst { it.number == previous }.let { p -> p >= 0 && layout.visibleItemsInfo.any { it.index == p + 1 } }
+        if (!following) return@LaunchedEffect
+        if (isBlurModeEnabled) centre(index) else if (!wholeInView(index)) listState.animateScrollToItem(index, -(layout.viewportSize.height / 6))
+    }
+    // The verse being read scrolled out of view (behind the pill and bar counts as out of view).
+    val overlayPx by rememberUpdatedState(with(density) { bottomOverlayPaddingDp.roundToPx() })
+    val beingReadOutOfView by remember(verseBeingRead, verses) {
+        derivedStateOf {
+            val index = verses.indexOfFirst { it.number == verseBeingRead }.takeIf { verseBeingRead != null && it >= 0 }?.plus(1)
+                ?: return@derivedStateOf false
+            val layout = listState.layoutInfo
+            // Not laid out yet (the page just built, the screen still off): not known to be out of view.
+            if (layout.visibleItemsInfo.isEmpty()) return@derivedStateOf false
+            layout.visibleItemsInfo.none { it.index == index && it.offset + it.size > 0 && it.offset < layout.viewportEndOffset - overlayPx }
+        }
+    }
+    // Followed along (the verse being read last seen in view) and not looked around: the reading going on
+    // into the next chapter turns the Reader to it, seen or not, which the app does (MainViewModel.
+    // readerFollowsReading) so it isn't missed with the screen off or another page open. Looking elsewhere,
+    // the bar offers to go back to it instead.
+    var followingAlong by remember { mutableStateOf(true) }
+    LaunchedEffect(verseBeingRead, beingReadOutOfView) {
+        // Judged from this chapter's verses, not the last chapter's still there as it turns.
+        val thisChapter = verses.firstOrNull()?.let { it.book == currentBook && it.chapter == currentChapter } == true
+        if (verseBeingRead != null && thisChapter) followingAlong = !beingReadOutOfView
+    }
+    LaunchedEffect(followingAlong, lookingAround) {
+        viewModel.readerFollowsReading = followingAlong && !lookingAround
+    }
+    // Follow (and the bar's verse): back to the verse being read, which is then kept in view again; from the
+    // chapter it went on from while the page was looked around, on to it. Not [always] (the page let go a
+    // while): only as far as it takes, to the middle in Blur Mode, and otherwise only if it's out of view.
+    fun followReading(always: Boolean = true) {
+        lookingAround = false
+        val index = verses.indexOfFirst { it.number == verseBeingRead }.takeIf { verseBeingRead != null && it >= 0 }?.plus(1)
+        if (index == null) {
+            if (viewModel.readingLeftFrom == currentBook to currentChapter) viewModel.turnToReading()
+            return
+        }
+        readerScope.launch {
+            if (isBlurModeEnabled) centre(index)
+            else if (always || !wholeInView(index)) listState.animateScrollToItem(index, -(listState.layoutInfo.viewportSize.height / 6))
+        }
+    }
+    // Reading aloud, the page looked around by hand goes back to the verse being read once it's been let go a
+    // while, as a song's words do in a music player. Paused, it stays until the reading plays again.
+    val dragged by listState.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(listening, lookingAround, dragged, letGo) {
+        if (!listening || !lookingAround || dragged) return@LaunchedEffect
+        delay(LOOK_AROUND_MS)
+        followReading(always = false)
+    }
+
+    // A reading in Telugu or both started (or switched to either while it reads): the Telugu lines come
+    // on, keeping the verse it reads from where it is on screen. Once per request, so lines turned off by
+    // hand stay off until the next reading starts.
+    LaunchedEffect(teluguForReading) {
+        if (teluguForReading == viewModel.teluguForReadingDone) return@LaunchedEffect
+        viewModel.teluguForReadingDone = teluguForReading
+        if (showTeluguInline) return@LaunchedEffect
+        val anchor = viewModel.teluguForReadingVerse
+        val onScreen = verses.firstOrNull()?.let { it.book == currentBook && it.chapter == currentChapter } == true
+        val item = anchor?.takeIf { onScreen }
+            ?.let { n -> verses.indexOfFirst { it.number == n }.takeIf { it >= 0 } }
+            ?.let { i -> listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == i + 1 } }
+        viewModel.toggleTeluguInline(anchor, keepFocus = false, blur = false, offsetPx = item?.offset ?: 0)
+    }
+
+    // Played again (the bar's Play, the earbuds) with a verse's sheet open: the sheet closes. Playing, Blur
+    // Mode's sharp verse is the one being read again (not one tapped into focus while paused), and a verse
+    // jumped to loses its spotlight, the reading's own shading showing where it is.
+    LaunchedEffect(listening) {
+        if (!listening) return@LaunchedEffect
+        if (viewModel.selectedVerse.value != null) viewModel.setSelectedVerse(null)
+        blurPicked = null
+        xrefFocusActive = false
+    }
+
+    // The reading bar: in full for a moment as a reading starts, then, while it plays, drawn in to its round
+    // button; in full again while it's paused. The button's ring: how far through its chapter the reading is.
+    // A tap on the button brings the full bar back for a moment (BAR_OPEN_MS), kept while it's being used
+    // (each touch on it starting the moment again), its settings are open or its sleep timer's menu.
+    var barIntroDone by remember { mutableStateOf(false) }
+    var barOpen by remember { mutableStateOf(false) }
+    var barTouches by remember { mutableIntStateOf(0) }
+    var barMenuOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(readingInReader) {
+        barIntroDone = false
+        barOpen = false
+        if (!readingInReader) return@LaunchedEffect
+        delay(BAR_INTRO_MS)
+        barIntroDone = true
+    }
+    LaunchedEffect(barOpen, barTouches, readAloudSheetOpen, barMenuOpen) {
+        if (!barOpen || readAloudSheetOpen || barMenuOpen) return@LaunchedEffect
+        delay(BAR_OPEN_MS)
+        barOpen = false
+    }
+    val compactBar = listening && barIntroDone && !barOpen
+    var barWasCompact by remember { mutableStateOf(false) }
+    SideEffect { if (readingInReader) barWasCompact = compactBar }
+
+    // Reading aloud, the pill drops away a moment after the reading starts or plays on (as the bar draws in to
+    // its button), and the bar goes down into its place. A scroll up brings it back, to change chapter; it goes
+    // again a moment after the page is let go. Paused or stopped, it's back.
+    var pillAwayForReading by remember { mutableStateOf(false) }
+    LaunchedEffect(listening, barsHidden, canHideBars, dragged, letGo) {
+        if (!listening) {
+            if (pillAwayForReading) barsHidden = false
+            pillAwayForReading = false
+            return@LaunchedEffect
+        }
+        pillAwayForReading = true
+        if (barsHidden || !canHideBars || dragged) return@LaunchedEffect
+        delay(PILL_AWAY_MS)
+        barsHidden = true
+    }
+    val readingProgress = readAloudState.verse?.takeIf { readingInReader }
+        ?.let { (viewModel.readAloud.session as? ChapterReading)?.placeOf(it) }
+        ?.let { (at, of) -> at.toFloat() / of } ?: 0f
+
+    // The first reading after a tap on a verse came to read it: one line over the bar, once.
+    val tapHintDue = listening && !viewModel.readAloudSettings.tapHintShown
+    LaunchedEffect(tapHintDue) {
+        if (!tapHintDue) return@LaunchedEffect
+        delay(TAP_HINT_MS)
+        viewModel.readAloudSettings.markTapHintShown()
+    }
+
+    // For the tap-to-reveal below, which outlives any one composition.
+    val listeningNow by rememberUpdatedState(listening)
+
+    // Tap-to-reveal: with the pill hidden, a tap on the page brings it back (and does nothing else).
+    // On the page only (see the AnimatedContent below), not the whole screen, so the reading bar and
+    // what it offers over the page (Follow, its play button, Undo) take a tap at once instead of the
+    // first only bringing the pill back. In the page's own modifier chain rather than a separate
+    // full-screen sibling Box drawn over the LazyColumn: a sibling overlay depends on Compose's sibling
+    // hit-test order to "win" against LazyColumn's own gesture detectors — that order isn't part of
+    // the documented contract, so it can (and did) regress into either swallowing every tap or doing
+    // nothing at all. Running in PointerEventPass.Initial makes it deterministic: it always sees the
+    // pointer BEFORE any descendant (VerseCard, LazyColumn drag) does, because it's an ancestor in the
+    // same chain, not a competing sibling.
+    val tapToReveal = Modifier.pointerInput(Unit) {
+        val touchSlop = viewConfiguration.touchSlop
+        while (true) {
+            awaitPointerEventScope {
+                // Never consume the down itself — LazyColumn's own
+                // scrollable needs an untouched down to start a drag
+                // from on the very first touch. If we ate the down
+                // here, any scroll attempt while bars are hidden
+                // would be swallowed whole, forcing a second swipe —
+                // the exact bug this is meant to avoid.
+                val down = awaitFirstDown(
+                    requireUnconsumed = false,
+                    pass = PointerEventPass.Initial
+                )
+                // Reading aloud, a tap reads the verse tapped, pill hidden or not.
+                if (!barsHidden || listeningNow) return@awaitPointerEventScope
+
+                val pointerId = down.id
+                var totalMovement = 0f
+                while (true) {
+                    val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                    if (!change.pressed) {
+                        // Genuine release. Only now — and only if the
+                        // gesture never moved beyond touch slop (so
+                        // it was a tap, not a scroll that LazyColumn
+                        // already claimed) — consume it in Initial
+                        // pass, pre-empting VerseCard's own Main-pass
+                        // click detector so tapping while hidden
+                        // reveals the pill instead of also selecting
+                        // a verse.
+                        if (totalMovement < touchSlop) {
+                            change.consume()
+                            barsHidden = false
+                        }
+                        break
+                    }
+                    totalMovement += (change.position - change.previousPosition).getDistance()
+                    if (totalMovement >= touchSlop) {
+                        // This is becoming a drag/scroll, not a tap —
+                        // back off completely and let LazyColumn's
+                        // scrollable (Main pass) own it from here.
+                        break
+                    }
+                }
+                // When bars are already visible, nothing above ever
+                // runs, so the event falls through untouched to the
+                // LazyColumn/VerseCard exactly as if this modifier
+                // didn't exist.
+            }
+        }
     }
 
     // Reader owns the whole screen edge-to-edge now (no Scaffold bars to
@@ -397,88 +910,37 @@ fun ReaderScreen(
             .fillMaxSize()
             .statusBarsPadding()
             .nestedScroll(nestedScrollConnection)
-            // Tap-to-reveal, folded into this same modifier chain instead of
-            // a separate full-screen sibling Box drawn over the LazyColumn.
-            // A sibling overlay depends on Compose's sibling hit-test order
-            // to "win" against LazyColumn's own gesture detectors — that
-            // order isn't part of the documented contract, so it can (and
-            // did) regress into either swallowing every tap or doing
-            // nothing at all. Running in PointerEventPass.Initial here makes
-            // it deterministic: this always sees the pointer BEFORE any
-            // descendant (VerseCard, LazyColumn drag) does, because it's an
-            // ancestor in the same chain, not a competing sibling.
-            .pointerInput(Unit) {
-                val touchSlop = viewConfiguration.touchSlop
-                while (true) {
-                    awaitPointerEventScope {
-                        // Never consume the down itself — LazyColumn's own
-                        // scrollable needs an untouched down to start a drag
-                        // from on the very first touch. If we ate the down
-                        // here, any scroll attempt while bars are hidden
-                        // would be swallowed whole, forcing a second swipe —
-                        // the exact bug this is meant to avoid.
-                        val down = awaitFirstDown(
-                            requireUnconsumed = false,
-                            pass = PointerEventPass.Initial
-                        )
-                        if (!barsHidden) return@awaitPointerEventScope
-
-                        val pointerId = down.id
-                        var totalMovement = 0f
-                        while (true) {
-                            val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                            if (!change.pressed) {
-                                // Genuine release. Only now — and only if the
-                                // gesture never moved beyond touch slop (so
-                                // it was a tap, not a scroll that LazyColumn
-                                // already claimed) — consume it in Initial
-                                // pass, pre-empting VerseCard's own Main-pass
-                                // click detector so tapping while hidden
-                                // reveals the pill instead of also selecting
-                                // a verse.
-                                if (totalMovement < touchSlop) {
-                                    change.consume()
-                                    barsHidden = false
-                                }
-                                break
-                            }
-                            totalMovement += (change.position - change.previousPosition).getDistance()
-                            if (totalMovement >= touchSlop) {
-                                // This is becoming a drag/scroll, not a tap —
-                                // back off completely and let LazyColumn's
-                                // scrollable (Main pass) own it from here.
-                                break
-                            }
-                        }
-                        // When bars are already visible, nothing above ever
-                        // runs, so the event falls through untouched to the
-                        // LazyColumn/VerseCard exactly as if this modifier
-                        // didn't exist.
-                    }
-                }
-            }
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Picking-mode banner — shown instead of (takes priority over)
             // the cross-reference back bar, matching Capacitor's #pickBanner
             // / #selectBanner sitting in the same fixed top slot.
             if (readerPickMode != ReaderPickMode.NONE) {
+                // Picking a note's verses, the chapter on the page can be one of them, as a whole.
+                val notePicking = readerPickMode == ReaderPickMode.NOTE_PICK
+                val chapterPicked = notePicking && (pickedNoteRefs + noteDraft?.refs.orEmpty()).any {
+                    it.book == currentBook && it.chapter == currentChapter && it.verse == 0
+                }
                 PickModeBanner(
                     message = pickBannerMessage,
-                    doneLabel = if (readerPickMode == ReaderPickMode.NOTE_PICK) "Done" else "Done",
-                    onDone = { viewModel.finishPicking() }
+                    doneLabel = "Done",
+                    onDone = { viewModel.finishPicking() },
+                    extraLabel = if (notePicking) "Whole chapter" else null,
+                    extraOn = chapterPicked,
+                    onExtra = { viewModel.pickWholeChapter() }
                 )
             }
             // "Return to cross references" banner — shown after tapping a
             // cross-reference result, so the user can hop straight back to
             // the same list/scroll position instead of re-opening it, or
             // dismiss it to just keep reading. Mirrors the "return to
-            // search results" banner below; mutually exclusive with it,
-            // same fixed top slot.
-            if (readerPickMode == ReaderPickMode.NONE && crossReferenceReturnAvailable) {
+            // search results" banner below. One banner at a time, in the
+            // same fixed top slot: the newest detour's (backlog 65, see
+            // MainViewModel.shownDetour), each of the others shown in turn
+            // as the ones after it are gone back from.
+            if (readerPickMode == ReaderPickMode.NONE && shownDetour == Detour.CROSS_REFERENCES) {
                 Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer,
+                    color = bannerContainerColor(CrossReferencesBannerColor),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -495,9 +957,9 @@ fun ReaderScreen(
                                 .padding(end = 8.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.ArrowBack,
+                                imageVector = Icons.AutoMirrored.Filled.CompareArrows,
                                 contentDescription = "Cross references",
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -505,14 +967,14 @@ fun ReaderScreen(
                                 text = "Return to cross references",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f)
                             )
                             Button(
                                 onClick = { viewModel.returnToCrossReferences() },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                    containerColor = CrossReferencesBannerColor,
+                                    contentColor = bannerOnButtonColor(CrossReferencesBannerColor)
                                 ),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                 modifier = Modifier.height(30.dp)
@@ -521,13 +983,13 @@ fun ReaderScreen(
                             }
                         }
                         IconButton(
-                            onClick = { viewModel.dismissCrossReferenceReturnBanner() },
+                            onClick = { viewModel.dismissDetours() },
                             modifier = Modifier.size(24.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Dismiss",
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -538,11 +1000,11 @@ fun ReaderScreen(
             // "Return to search results" banner — shown after tapping a
             // search result, so the user can hop straight back to the same
             // results/scroll position instead of re-searching, or dismiss
-            // it to just keep reading. Mutually exclusive with the
-            // cross-reference banner above, same fixed top slot.
-            if (readerPickMode == ReaderPickMode.NONE && !crossReferenceReturnAvailable && searchReturnAvailable) {
+            // it to just keep reading. One at a time, as the cross-
+            // reference banner above says.
+            if (readerPickMode == ReaderPickMode.NONE && shownDetour == Detour.SEARCH) {
                 Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    color = bannerContainerColor(SearchBannerColor),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -561,22 +1023,24 @@ fun ReaderScreen(
                             Icon(
                                 imageVector = Icons.Default.Search,
                                 contentDescription = "Search",
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Return to search results",
+                                text = searchTopic?.let { "Return to “${it.page.name}”" } ?: "Return to search results",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
                             Button(
                                 onClick = { viewModel.returnToSearchResults() },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.secondary,
-                                    contentColor = MaterialTheme.colorScheme.onSecondary
+                                    containerColor = SearchBannerColor,
+                                    contentColor = bannerOnButtonColor(SearchBannerColor)
                                 ),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                 modifier = Modifier.height(30.dp)
@@ -585,13 +1049,13 @@ fun ReaderScreen(
                             }
                         }
                         IconButton(
-                            onClick = { viewModel.dismissSearchReturnBanner() },
+                            onClick = { viewModel.dismissDetours() },
                             modifier = Modifier.size(24.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Dismiss",
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -603,11 +1067,10 @@ fun ReaderScreen(
             // reference inside a Greek/Hebrew lexicon definition, so the
             // user can hop straight back to that word's page instead of
             // re-searching for it, or dismiss it to just keep reading.
-            // Mutually exclusive with the cross-reference/search banners
-            // above, same fixed top slot.
-            if (readerPickMode == ReaderPickMode.NONE && !crossReferenceReturnAvailable && !searchReturnAvailable && lexiconReturnTab != null) {
+            // One at a time, as the cross-reference banner above says.
+            if (readerPickMode == ReaderPickMode.NONE && shownDetour == Detour.WORD) {
                 Surface(
-                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    color = bannerContainerColor(LexiconBannerColor),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -624,9 +1087,9 @@ fun ReaderScreen(
                                 .padding(end = 8.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.ArrowBack,
+                                imageVector = Icons.AutoMirrored.Filled.MenuBook,
                                 contentDescription = "Lexicon",
-                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -634,14 +1097,14 @@ fun ReaderScreen(
                                 text = if (lexiconReturnTab == NavTab.HEBREW_WORD) "Return to Hebrew word" else "Return to Greek word",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f)
                             )
                             Button(
                                 onClick = { viewModel.returnToLexicon() },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.tertiary,
-                                    contentColor = MaterialTheme.colorScheme.onTertiary
+                                    containerColor = LexiconBannerColor,
+                                    contentColor = bannerOnButtonColor(LexiconBannerColor)
                                 ),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                 modifier = Modifier.height(30.dp)
@@ -650,13 +1113,13 @@ fun ReaderScreen(
                             }
                         }
                         IconButton(
-                            onClick = { viewModel.dismissLexiconReturnBanner() },
+                            onClick = { viewModel.dismissDetours() },
                             modifier = Modifier.size(24.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Dismiss",
-                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -667,11 +1130,11 @@ fun ReaderScreen(
             // "Return to note" banner — shown after tapping a verse mention
             // inside a note being read, so the user can hop straight back
             // to it instead of finding it again in the list, or dismiss it
-            // to just keep reading. Mutually exclusive with the cross-
-            // reference/search/lexicon banners above, same fixed top slot.
-            if (readerPickMode == ReaderPickMode.NONE && !crossReferenceReturnAvailable && !searchReturnAvailable && lexiconReturnTab == null && noteReturnItem != null) {
+            // to just keep reading. One at a time, as the cross-reference
+            // banner above says.
+            if (readerPickMode == ReaderPickMode.NONE && shownDetour == Detour.NOTE) {
                 Surface(
-                    color = MaterialTheme.colorScheme.errorContainer,
+                    color = bannerContainerColor(NoteBannerColor),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -690,7 +1153,7 @@ fun ReaderScreen(
                             Icon(
                                 imageVector = Icons.Default.EditNote,
                                 contentDescription = "Note",
-                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -698,14 +1161,14 @@ fun ReaderScreen(
                                 text = "Return to note",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f)
                             )
                             Button(
                                 onClick = { viewModel.returnToNote() },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.error,
-                                    contentColor = MaterialTheme.colorScheme.onError
+                                    containerColor = NoteBannerColor,
+                                    contentColor = bannerOnButtonColor(NoteBannerColor)
                                 ),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                 modifier = Modifier.height(30.dp)
@@ -714,13 +1177,212 @@ fun ReaderScreen(
                             }
                         }
                         IconButton(
-                            onClick = { viewModel.dismissNoteReturnBanner() },
+                            onClick = { viewModel.dismissDetours() },
                             modifier = Modifier.size(24.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Dismiss",
-                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // "Return to highlighted verses" banner — shown after tapping a
+            // highlighted-verse result, same reasoning as "Return to search
+            // results": Highlighted Verses has no "origin verse" to undo
+            // back to, it's opened as its own destination, so both this
+            // banner and system back land back on that list. One at a
+            // time, as the cross-reference banner above says. Own color identity (see
+            // HighlightedVersesBannerColor) — same "subtle container +
+            // matching button" recipe as the four M3-role banners above.
+            if (readerPickMode == ReaderPickMode.NONE && shownDetour == Detour.HIGHLIGHTS) {
+                Surface(
+                    color = bannerContainerColor(HighlightedVersesBannerColor),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Highlight,
+                                contentDescription = "Highlighted verses",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Return to highlighted verses",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                onClick = { viewModel.returnToHighlightedVerses() },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = HighlightedVersesBannerColor,
+                                    contentColor = bannerOnButtonColor(HighlightedVersesBannerColor)
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                modifier = Modifier.height(30.dp)
+                            ) {
+                                Text("Return", fontSize = 12.sp)
+                            }
+                        }
+                        IconButton(
+                            onClick = { viewModel.dismissDetours() },
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Dismiss",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // "Return to Studied" banner — shown after jumping in from
+            // StudiedScreen's "Recently Studied" card or its verse grid,
+            // same reasoning as the highlighted-verses banner above
+            // (Studied is its own destination too, no "origin verse" to
+            // undo back to). One at a time, as the cross-reference banner
+            // above says. Own color identity (see StudiedBannerColor),
+            // distinct from the highlights banner even though the two are
+            // never shown at once.
+            if (readerPickMode == ReaderPickMode.NONE && shownDetour == Detour.STUDIED) {
+                Surface(
+                    color = bannerContainerColor(StudiedBannerColor),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = "Studied",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Return to Studied",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                onClick = { viewModel.returnToStudied() },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = StudiedBannerColor,
+                                    contentColor = bannerOnButtonColor(StudiedBannerColor)
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                modifier = Modifier.height(30.dp)
+                            ) {
+                                Text("Return", fontSize = 12.sp)
+                            }
+                        }
+                        IconButton(
+                            onClick = { viewModel.dismissDetours() },
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Dismiss",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // "Return to Verse Scroll" banner — shown after a Verse Scroll
+            // card's Read button (or a check-in's "Read <chapter>") opened
+            // the verse here. Return (and system back, see MainActivity) go
+            // back to the same card in the feed. One at a time, as the
+            // cross-reference banner above says. Own color identity (see
+            // VerseScrollBannerColor), same recipe as the others.
+            if (readerPickMode == ReaderPickMode.NONE && shownDetour == Detour.VERSE_SCROLL) {
+                Surface(
+                    color = bannerContainerColor(VerseScrollBannerColor),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SwipeUp,
+                                contentDescription = "Verse Scroll",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Return to Verse Scroll",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                onClick = { viewModel.returnToVerseScroll() },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = VerseScrollBannerColor,
+                                    contentColor = bannerOnButtonColor(VerseScrollBannerColor)
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                modifier = Modifier.height(30.dp)
+                            ) {
+                                Text("Return", fontSize = 12.sp)
+                            }
+                        }
+                        IconButton(
+                            onClick = { viewModel.dismissDetours() },
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Dismiss",
+                                tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -763,6 +1425,7 @@ fun ReaderScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .weight(1f)
+                        .then(tapToReveal)
                         // Horizontal swipe-to-change-chapter. Orthogonal to
                         // the LazyColumn's own vertical scroll gesture below
                         // it — detectHorizontalDragGestures only commits once
@@ -791,6 +1454,11 @@ fun ReaderScreen(
                         },
                     label = "chapterSwipe"
                 ) { _ ->
+                // The chapter's studied verses, by number: looked up for each verse, not searched for
+                // in every verse ever marked.
+                val studiedHere = remember(completedVerses, currentBook, currentChapter) {
+                    completedVerses.filter { it.book == currentBook && it.chapter == currentChapter }.mapTo(HashSet()) { it.verse }
+                }
                 LazyColumn(
                     state = listState,
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomOverlayPaddingDp),
@@ -811,13 +1479,13 @@ fun ReaderScreen(
                     }
 
                     itemsIndexed(verses) { idx, verse ->
-                        val isCompleted = completedVerses.any {
-                            it.book == verse.book && it.chapter == verse.chapter && it.verse == verse.number
-                        }
-                        val highlightObj = highlights.find {
-                            it.book == verse.book && it.chapter == verse.chapter && it.verse == verse.number
-                        }
+                        val isCompleted = verse.number in studiedHere
+                        // Its colors, in the order they were put on (up to three).
+                        val highlightHexes = highlights.onVerse(verse.book, verse.chapter, verse.number).map { it.colorHex }
                         val hasNote = notes.any { it.matchesVerse(verse.book, verse.chapter, verse.number) }
+                        // Printed together with other verses in Telugu: one block, its Telugu once, after the last.
+                        val group = printedTogether[verse.number]
+                        val groupSelected = selectedVerse?.let { s -> s.number == verse.number || (group != null && s.number in group) } == true
 
                         // Auto-focus (bold) the vertically-centered verse — but
                         // only in Blur Mode, where that's the whole point (every
@@ -827,12 +1495,17 @@ fun ReaderScreen(
                         // crossed the screen's center got bolded, and because
                         // bold glyphs are wider, that caused a visible
                         // reflow/jerk on that verse as you scrolled past it.
-                        val isFocused = if (focusedVerseNumber != null) {
-                            verse.number == focusedVerseNumber
-                        } else if (isBlurModeEnabled) {
-                            (idx + 1) == centerItemIndex
-                        } else {
-                            false
+                        //
+                        // Reading aloud in Blur Mode, the verse being read is the sharp one (kept in the
+                        // middle as the reading moves on), paused too until another's tapped into focus;
+                        // but while the page is looked around, the one in the middle. Otherwise a verse
+                        // tapped into focus, else the one in the middle.
+                        val isFocused = when {
+                            isBlurModeEnabled && verseBeingRead != null && !lookingAround && (listening || blurPicked == null) ->
+                                verse.number == verseBeingRead
+                            focusedVerseNumber != null -> verse.number == focusedVerseNumber
+                            isBlurModeEnabled -> verse.number == (blurPicked ?: verses.getOrNull(centerItemIndex - 1)?.number)
+                            else -> false
                         }
 
                         // Manual Blur Mode is always on once toggled; the
@@ -852,12 +1525,33 @@ fun ReaderScreen(
                         // onVerseClick had any blur awareness, so a word tap
                         // could still open a lookup for a verse you couldn't
                         // even read.
+                        //
+                        // In Blur Mode a tap on a blurred verse brings it into focus (a second then acts
+                        // on it): Blur Mode turns off only from its own button.
+                        //
+                        // Reading aloud (playing), the page is for listening: a tap anywhere on a verse —
+                        // its words, its Telugu, a Greek or Hebrew word, its cross-reference mark — reads
+                        // from it at once, and nothing opens. Picking verses still picks.
+                        val readsOnTap = listening && readerPickMode == ReaderPickMode.NONE
                         fun runUnlessBlurred(action: () -> Unit) {
-                            if (effectiveBlurEnabled && !isFocused) {
-                                if (isBlurModeEnabled) viewModel.toggleBlurMode()
+                            if (readsOnTap) {
                                 if (xrefFocusActive) {
                                     xrefFocusActive = false
                                     viewModel.clearVerseFocus()
+                                }
+                                // Followed from the verse tapped (in Blur Mode, brought to the middle).
+                                lookingAround = false
+                                lastReadVerse = null
+                                viewModel.readAloudSettings.markTapHintShown()
+                                viewModel.readFromTap(verse.book, verse.chapter, verse.number)
+                            } else if (effectiveBlurEnabled && !isFocused) {
+                                if (xrefFocusActive) {
+                                    xrefFocusActive = false
+                                    viewModel.clearVerseFocus()
+                                }
+                                if (isBlurModeEnabled) {
+                                    blurPicked = verse.number
+                                    readerScope.launch { centre(idx + 1) }
                                 }
                             } else {
                                 action()
@@ -871,7 +1565,7 @@ fun ReaderScreen(
                         // before falling through to openVerseSheet().
                         val isPicked = when (readerPickMode) {
                             ReaderPickMode.NOTE_PICK -> {
-                                val onDraft = noteToEdit?.refs?.any {
+                                val onDraft = noteDraft?.refs?.any {
                                     it.book == verse.book && it.chapter == verse.chapter && it.verse == verse.number
                                 } == true
                                 val onPickedList = pickedNoteRefs.any {
@@ -885,16 +1579,19 @@ fun ReaderScreen(
 
                         VerseCard(
                             verse = verse,
-                            isSelected = if (readerPickMode != ReaderPickMode.NONE) isPicked else selectedVerse?.number == verse.number,
+                            isSelected = if (readerPickMode != ReaderPickMode.NONE) isPicked else groupSelected,
                             isCompleted = isCompleted,
-                            highlightColorHex = highlightObj?.colorHex,
+                            highlightColorHexes = highlightHexes,
                             redLetterEnabled = redLetterEnabled,
                             showInterlinear = showInterlinear,
                             fontSizeSp = fontSizeSp,
                             hasNotes = hasNote,
                             hasXref = verse.number in verseNumbersWithXrefs,
+                            quotation = quotationSides[verse.number],
                             isBlurModeEnabled = effectiveBlurEnabled,
                             isFocusedVerse = isFocused,
+                            isBeingRead = verse.number == verseBeingRead,
+                            readingTelugu = readAloudState.telugu,
                             verseSpacingDp = verseSpacingDp,
                             englishLineHeightMultiplier = englishLineHeightMultiplier,
                             teluguLineHeightMultiplier = teluguLineHeightMultiplier,
@@ -902,20 +1599,30 @@ fun ReaderScreen(
                             teluguFontSizeSp = teluguFontSizeSp,
                             greekFontSizeSp = greekFontSizeSp,
                             hebrewFontSizeSp = hebrewFontSizeSp,
+                            teluguText = when {
+                                group == null -> verse.teluguText
+                                verse.number == group.last -> group.telugu
+                                else -> null
+                            },
+                            teluguLabel = group?.takeIf { verse.number == it.last }?.label,
+                            joinedAbove = group != null && verse.number > group.first,
+                            joinedBelow = group != null && verse.number < group.last,
                             onVerseClick = {
                                 runUnlessBlurred {
                                     if (readerPickMode != ReaderPickMode.NONE) {
-                                        viewModel.onPickModeVerseTap(verse)
-                                    } else if (selectedVerse?.number == verse.number) {
+                                        viewModel.onPickModeVersesTap(groupOf(verse))
+                                    } else if (groupSelected) {
                                         viewModel.setSelectedVerse(null)
                                     } else {
-                                        viewModel.setSelectedVerse(verse)
+                                        viewModel.setSelectedVerse(groupOf(verse).first())
                                     }
                                 }
                             },
                             onVerseLongClick = {
-                                if (readerPickMode == ReaderPickMode.NONE) {
-                                    viewModel.startStudyPickingFromLongPress(verse)
+                                if (readsOnTap) {
+                                    // Listening: a long press (marking studied) does nothing.
+                                } else if (readerPickMode == ReaderPickMode.NONE) {
+                                    viewModel.startStudyPickingFromLongPress(groupOf(verse))
                                 } else {
                                     // Already in a picking session (note or
                                     // study) — long-press on a verse,
@@ -925,7 +1632,7 @@ fun ReaderScreen(
                                     // so long-pressing an already-selected
                                     // verse to deselect it silently did
                                     // nothing.
-                                    viewModel.onPickModeVerseTap(verse)
+                                    viewModel.onPickModeVersesTap(groupOf(verse))
                                 }
                             },
                             onGreekWordClick = { gWord ->
@@ -942,78 +1649,238 @@ fun ReaderScreen(
                                 runUnlessBlurred { viewModel.openCrossReferences(verse) }
                             },
                             onEnglishWordClick = { word ->
-                                runUnlessBlurred { viewModel.openEnglishWordLookup(word) }
+                                runUnlessBlurred { viewModel.openEnglishWordLookup(word, baseVerse = verse) }
                             }
                         )
+                    }
+
+                    // The chapter's end: marking all of it studied in one tap, or, once it is, unmarking it.
+                    if (verses.isNotEmpty() && readerPickMode == ReaderPickMode.NONE) {
+                        item(key = "chapter-studied") {
+                            ChapterStudiedFooter(
+                                book = currentBook,
+                                chapter = currentChapter,
+                                studied = verses.count { it.number in studiedHere },
+                                verses = verses.size,
+                                onMark = { viewModel.markChapterStudied(currentBook, currentChapter) },
+                                onUnmark = { viewModel.unmarkChapterStudied(currentBook, currentChapter) }
+                            )
+                        }
                     }
                 }
                 }
             }
         }
 
-        // Floating Action Toolbar for selected verse
+        // Which color's rename dialog is open, if any — rendered as its
+        // own AlertDialog (a separate window), so its position in this Box
+        // doesn't matter — declared once here rather than nested inside the
+        // toolbar branch below so it isn't torn down if the toolbar itself
+        // closes while the rename dialog is still open.
+        var colorToRename by remember { mutableStateOf<HighlightColorDef?>(null) }
+
+        // Reading aloud's bar: previous and next (held, the chapter's start), play or pause, the verse being
+        // read (a tap goes to it), its settings, and stop. Over the pill, it can be drawn in to its button
+        // ([compact], see compactBar); with a verse's sheet, it's always the bar.
+        val readingBar: @Composable (Modifier, Boolean?) -> Unit = { barModifier, compact ->
+            ReadAloudBar(
+                state = readAloudState,
+                language = viewModel.readAloudSettings.language,
+                onPlayPause = {
+                    if (readAloudState.status == ReadAloudState.Status.PLAYING) viewModel.pauseReading() else viewModel.resumeReading()
+                },
+                onPrevious = { viewModel.readPreviousVerse() },
+                onNext = { viewModel.readNextVerse() },
+                onChapterStart = { viewModel.readFromChapterStart() },
+                onOpenVerse = {
+                    val reading = readAloudState.verse
+                    if (reading != null && reading.book == currentBook && reading.chapter == currentChapter) {
+                        followReading()
+                    } else if (reading != null) {
+                        viewModel.jumpToVerse(reading.book, reading.chapter, reading.verse, focusVerse = false)
+                    }
+                },
+                // No other language to go to (no Telugu voice or recording): the settings say why.
+                onLanguage = { if (!viewModel.nextReadLanguage()) readAloudSheetOpen = true },
+                onSettings = { readAloudSheetOpen = true },
+                onStop = { viewModel.stopReading() },
+                sleepLeft = viewModel.readAloud::sleepLeftMs,
+                onSleepIn = viewModel::sleepIn,
+                onSleepAtChapterEnd = viewModel::sleepAtChapterEnd,
+                onCancelSleep = viewModel::cancelSleep,
+                modifier = barModifier,
+                compact = compact,
+                onOpen = { barOpen = true; barTouches++ },
+                onUsed = { barOpen = true; barTouches++ },
+                onMenu = { barMenuOpen = it },
+                progress = readingProgress
+            )
+        }
+
+        if (readAloudSheetOpen) {
+            ReadAloudSheet(
+                readAloud = viewModel.readAloud,
+                settings = viewModel.readAloudSettings,
+                inVerseScroll = false,
+                onDismiss = { readAloudSheetOpen = false },
+                book = currentBook
+            )
+        }
+        colorToRename?.let { def ->
+            RenameHighlightColorDialog(
+                colorDef = def,
+                onDismiss = { colorToRename = null },
+                onRename = { newLabel ->
+                    viewModel.renameHighlightColor(def.colorHex, newLabel)
+                    colorToRename = null
+                }
+            )
+        }
+
+        // Verse action sheet — a real modal bottom sheet now (dimmed scrim,
+        // swipe-down-to-dismiss) rather than a floating bar pinned above the
+        // nav bar, so it no longer needs to report its height back into
+        // bottomOverlayHeightPx: the scrim already makes the rest of the
+        // screen non-interactive while it's open.
         if (selectedVerse != null) {
             val verse = selectedVerse!!
-            val isCompleted = completedVerses.any {
-                it.book == verse.book && it.chapter == verse.chapter && it.verse == verse.number
-            }
-            val notesOnVerse = notes.filter { it.matchesVerse(verse.book, verse.chapter, verse.number) }
+            // A group printed together acts as one: its colors, notes and reading for all its verses.
+            val members = groupOf(verse)
+            val notesOnVerse = notes.filter { n -> members.any { n.matchesVerse(it.book, it.chapter, it.number) } }
+            val currentHighlights = highlights.onVerse(verse.book, verse.chapter, verse.number)
+            // A quick note goes with the color put on last.
+            val currentHighlight = currentHighlights.lastOrNull()
 
             VerseActionToolbar(
                 verse = verse,
-                isCompleted = isCompleted,
+                label = "${verse.book} ${verse.chapter}:${members.first().number}" + if (members.size > 1) "\u2013${members.last().number}" else "",
                 highlightColorDefs = highlightColorDefs,
-                currentHighlightColorHex = highlights.find {
-                    it.book == verse.book && it.chapter == verse.chapter && it.verse == verse.number
-                }?.colorHex,
+                currentHighlightColorHexes = currentHighlights.map { it.colorHex },
+                highlightHasLinkedNote = currentHighlight?.noteId != null,
                 existingNotes = notesOnVerse,
-                onToggleCompleted = {
-                    viewModel.toggleCompletedVerse(verse.book, verse.chapter, verse.number)
+                onToggleHighlight = { hex ->
+                    viewModel.toggleHighlightColorOn(members, hex)
                 },
-                onSetHighlight = { hex ->
-                    viewModel.setHighlightColor(verse.book, verse.chapter, verse.number, hex)
+                onClearHighlight = {
+                    viewModel.clearHighlights(members)
                 },
-                onManageHighlightColors = {
-                    viewModel.setShowManageHighlightColors(true)
+                onAddQuickNote = { noteText ->
+                    val currentHex = currentHighlight?.colorHex
+                    if (currentHex != null) {
+                        val colorLabel = highlightColorDefs.find { it.colorHex == currentHex }?.label ?: "Highlight"
+                        viewModel.addHighlightQuickNote(members, currentHex, colorLabel, noteText)
+                    }
                 },
                 onAddNote = {
-                    viewModel.openNoteEditor(defaultVerse = verse)
+                    // Same "dismiss before navigating" as onOpenNote below —
+                    // without this the sheet (now a real modal with a scrim)
+                    // stayed open underneath the full-screen Note Editor
+                    // instead of closing when the user left it.
+                    viewModel.setSelectedVerse(null)
+                    viewModel.openNoteEditor(defaultVerses = members)
                 },
-                onViewNotes = {
+                onOpenNote = { note ->
                     // Matches the note-marker dot: opens straight into a
                     // read-only view of the note, not the editor — editing
                     // is a separate explicit action (the note's own overflow
                     // menu), not something a plain tap should land you in.
                     viewModel.setSelectedVerse(null)
-                    if (notesOnVerse.size == 1) {
-                        viewModel.openNoteReader(notesOnVerse.first())
-                    } else {
-                        viewModel.selectTab(NavTab.NOTES)
-                    }
-                },
-                onCrossRefClick = {
-                    viewModel.openCrossReferences(verse)
+                    viewModel.openNoteReader(note, originTab = NavTab.READER)
                 },
                 onToggleInterlinear = {
-                    // Anchor on whatever verse is at the top of the
-                    // viewport, same as the pill toggle below — not on
+                    // Anchor on the verse in focus, else the one at the top
+                    // of the viewport, same as the pill toggle below — not on
                     // `verse` itself, which is just whichever verse this
                     // selection toolbar happens to be attached to (often
                     // off-screen or near the bottom, since the toolbar is
                     // bottom-aligned) and would jump the view to it instead
                     // of preserving where the user was reading.
-                    val anchorVerse = verses.getOrNull(listState.firstVisibleItemIndex - 1)?.number
-                    viewModel.toggleInterlinear(anchorVerse)
+                    keepPlaceAcrossToggle { anchor, keepFocus, blur -> viewModel.toggleInterlinear(anchor, keepFocus, blur) }
                 },
                 onDismiss = {
                     viewModel.setSelectedVerse(null)
                 },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 12.dp)
-                    .onGloballyPositioned { bottomOverlayHeightPx = it.size.height }
+                onRenameColor = { def -> colorToRename = def },
+                onReadAloud = {
+                    viewModel.setSelectedVerse(null)
+                    // Paused on another verse of this chapter: on from this one in the same reading.
+                    if (readingInReader && verseBeingRead != null) {
+                        lookingAround = false
+                        lastReadVerse = null
+                        viewModel.readFromTap(verse.book, verse.chapter, verse.number)
+                    } else {
+                        readAloudFrom(verse.number)
+                    }
+                },
+                // Paused, the reading bar stays with the sheet: its Play goes on (and closes the sheet).
+                readingBar = if (readingInReader) ({ readingBar(Modifier, null) }) else null
             )
         } else {
+            // Reading aloud: its bar just over the pill — staying on screen while the pill hides, down where
+            // the pill was, and drawn in to a round button at the right while it plays — and over it, what
+            // the bar offers for now: the one-time hint, Next chapter once a chapter's been read through, Back
+            // and Read here while another chapter is on screen, Follow when the verse being read is scrolled
+            // out of view, and Undo after a tap moved the reading.
+            val nextChapterOffer = chapterReadThrough?.takeIf { !readingInReader }
+            val pillHeight = with(density) { bottomOverlayHeightPx.toDp() }
+            // While the bar's drawn in to its button, what it offers lines up with the button's right edge.
+            val offerPlace = if (compactBar) Modifier.padding(end = 16.dp) else Modifier
+            Column(
+                horizontalAlignment = if (compactBar) Alignment.End else Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(bottom = 16.dp + pillHeight + 10.dp)
+                    .graphicsLayer { translationY = barsHiddenProgress * (pillHeight + 10.dp).toPx() }
+            ) {
+                if (tapHintDue) {
+                    ReadAloudHint(
+                        "Tap a verse to hear it \u00b7 Pause for highlights and notes",
+                        Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 32.dp)
+                    )
+                }
+                val reading = readAloudState.verse
+                when {
+                    nextChapterOffer != null -> ReadAloudOffer(
+                        text = "End of ${nextChapterOffer.first} ${nextChapterOffer.second}",
+                        actions = listOf("Next chapter" to { viewModel.readNextChapter() }),
+                        modifier = offerPlace
+                    )
+                    readingElsewhere && reading != null -> ReadAloudOffer(
+                        text = "Reading ${reading.label}",
+                        actions = listOf(
+                            "Back" to { viewModel.jumpToVerse(reading.book, reading.chapter, reading.verse, focusVerse = false) },
+                            "Read here" to { readAloudFrom(startingVerse()) }
+                        ),
+                        modifier = offerPlace
+                    )
+                    beingReadOutOfView -> ReadAloudOffer(text = null, actions = listOf("Follow" to { followReading() }), modifier = offerPlace)
+                }
+                readingMovedFrom?.let { from ->
+                    val here = reading != null && from.book == reading.book && from.chapter == reading.chapter
+                    ReadAloudOffer(
+                        text = "From " + if (here) "${from.chapter}:${from.verse}" else from.label,
+                        actions = listOf("Undo" to { viewModel.undoReadingMove() }),
+                        modifier = offerPlace
+                    )
+                }
+                // Coming as a reading starts, and, as it stops, fading and dropping away as it was.
+                AnimatedVisibility(
+                    visible = readingInReader,
+                    enter = fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 2 },
+                    exit = fadeOut(tween(200)) + slideOutVertically(tween(200)) { it / 2 }
+                ) {
+                    readingBar(
+                        Modifier
+                            .onGloballyPositioned { readAloudBarHeightPx = it.size.height }
+                            .testTag("read_aloud_bar"),
+                        if (readingInReader) compactBar else barWasCompact
+                    )
+                }
+            }
+
             // The only chrome Reader has now — book label plus quick
             // toggles, full settings, and a menu into Notes/Studied/Search.
             // Chapter navigation is chevron-free: swipe left/right on the
@@ -1075,13 +1942,9 @@ fun ReaderScreen(
                         active = showTeluguInline,
                         contentDescription = "Telugu inline translation",
                         onClick = {
-                            // Item 0 in the LazyColumn is the "$currentBook
-                            // $currentChapter" header (see itemsIndexed(verses)
-                            // below), so verse array index = list index - 1.
                             // See toggleTeluguInline's doc for why this is
                             // needed at all.
-                            val anchorVerse = verses.getOrNull(listState.firstVisibleItemIndex - 1)?.number
-                            viewModel.toggleTeluguInline(anchorVerse)
+                            keepPlaceAcrossToggle { anchor, keepFocus, blur -> viewModel.toggleTeluguInline(anchor, keepFocus, blur) }
                         },
                         modifier = Modifier.testTag("pill_telugu_toggle"),
                         offsetY = 1.dp
@@ -1100,8 +1963,7 @@ fun ReaderScreen(
                         onClick = {
                             // See toggleTeluguInline's/toggleInterlinear's
                             // doc for why this anchor is needed.
-                            val anchorVerse = verses.getOrNull(listState.firstVisibleItemIndex - 1)?.number
-                            viewModel.toggleInterlinear(anchorVerse)
+                            keepPlaceAcrossToggle { anchor, keepFocus, blur -> viewModel.toggleInterlinear(anchor, keepFocus, blur) }
                         },
                         modifier = Modifier.testTag("pill_greek_toggle"),
                         offsetY = (-1).dp
@@ -1134,7 +1996,7 @@ fun ReaderScreen(
                         )
                     }
 
-                    // --- Menu: Notes / Studied / Search ---
+                    // --- Menu: Notes / Studied / Search / Highlighted Verses / Verse Scroll ---
                     Box {
                         IconButton(
                             onClick = { showReaderMenu = true },
@@ -1142,7 +2004,7 @@ fun ReaderScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Menu,
-                                contentDescription = "Notes, Studied, Search, Highlighted Verses",
+                                contentDescription = "Read aloud, Notes, Studied, Search, Highlighted Verses, Verse Scroll",
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
@@ -1150,6 +2012,27 @@ fun ReaderScreen(
                             expanded = showReaderMenu,
                             onDismissRequest = { showReaderMenu = false }
                         ) {
+                            // The chapter read aloud: from the verse jumped to, Blur Mode's sharp one, or the first
+                            // wholly on screen. While it reads, Stop reading aloud instead.
+                            if (readingInReader) {
+                                DropdownMenuItem(
+                                    text = { Text("Stop reading aloud") },
+                                    leadingIcon = { Icon(Icons.Default.HeadsetOff, contentDescription = null) },
+                                    onClick = {
+                                        showReaderMenu = false
+                                        viewModel.stopReading()
+                                    }
+                                )
+                            } else {
+                                DropdownMenuItem(
+                                    text = { Text("Read aloud") },
+                                    leadingIcon = { Icon(Icons.Default.Headphones, contentDescription = null) },
+                                    onClick = {
+                                        showReaderMenu = false
+                                        readAloudFrom(startingVerse())
+                                    }
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text("Notes") },
                                 leadingIcon = { Icon(Icons.Default.EditNote, contentDescription = null) },
@@ -1180,6 +2063,15 @@ fun ReaderScreen(
                                 onClick = {
                                     showReaderMenu = false
                                     viewModel.selectTab(NavTab.HIGHLIGHTS)
+                                }
+                            )
+                            // One verse at a time, full screen — see VerseScrollScreen.
+                            DropdownMenuItem(
+                                text = { Text("Verse Scroll") },
+                                leadingIcon = { Icon(Icons.Default.SwipeUp, contentDescription = null) },
+                                onClick = {
+                                    showReaderMenu = false
+                                    viewModel.openVerseScroll()
                                 }
                             )
                         }
@@ -1259,5 +2151,69 @@ private fun PillIconToggle(
             tint = if (active) activeColor else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(20.dp)
         )
+    }
+}
+
+/**
+ * The end of a chapter in the Reader: "Mark John 3 studied", one tap for every verse of it (with
+ * how many already are), or, once every verse is, that it's studied and a way to unmark it.
+ */
+@Composable
+private fun ChapterStudiedFooter(
+    book: String,
+    chapter: Int,
+    studied: Int,
+    verses: Int,
+    onMark: () -> Unit,
+    onUnmark: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 20.dp, bottom = 8.dp)
+    ) {
+        if (studied >= verses) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "$book $chapter studied",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(start = 8.dp)
+                )
+                TextButton(onClick = onUnmark) {
+                    Text("Unmark", fontSize = 13.sp)
+                }
+            }
+        } else {
+            OutlinedButton(
+                onClick = onMark,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary)
+            ) {
+                Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(
+                    text = "Mark $book $chapter studied",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 8.dp)
+                )
+            }
+            if (studied > 0) {
+                Text(
+                    text = "$studied of $verses verses studied",
+                    fontSize = 12.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+            }
+        }
     }
 }

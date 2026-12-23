@@ -43,8 +43,16 @@ import com.example.mybible.ui.NavTab
  * is a single row (4x1) holding just the "Continue Reading" pill — kept as
  * the sole focus at that size since it's meant to attract attention, not
  * compete with icons for it. Dragging it taller (roughly 4x2 and up)
- * reveals the Highlights / Studied / Notes / Search quick-action row below
- * the pill, mirroring [VerseOfDayWidget]'s 4x2 icon row.
+ * reveals a Highlighted / Studied / Notes / Search / Verse Scroll quick-action row pinned
+ * to the bottom edge, fixed at its designed 84dp height regardless of how
+ * tall the widget gets dragged — different launchers hand a "4x2" resize
+ * very different real heights. The pill fills the rest of the space above
+ * that row via a real layout weight (see [ContinueReadingContent]'s
+ * cardsRowHeight comment for why weight, not a LocalSize-computed height,
+ * is what makes this actually pin to the true bottom edge on every
+ * launcher). This is now the app's only home screen widget — a separate
+ * fixed-4x2 "verse of the day" widget used to exist, but was deleted once
+ * this one's expanded state covered the same ground.
  *
  * sizeMode = SizeMode.Exact ties [LocalSize] to the widget's real, live
  * measured size and recomposes on every resize (Glance handles
@@ -83,6 +91,24 @@ private fun ContinueReadingContent(
     // 416x94dp, resized to 4x2 is 416x188dp — 140dp sits with a healthy
     // ~46dp margin on both sides of that gap.
     val isExpanded = LocalSize.current.height >= 140.dp
+    // Quick-action cards below are fixed at this height regardless of how
+    // tall the widget gets dragged — 4x2's reference math (188dp widget,
+    // minus 2x10dp outer padding, minus the pill's 74dp, minus a 10dp
+    // spacer) works out to 84dp, which is what the design was previewed
+    // and approved at.
+    val cardsRowHeight = 84.dp
+    // The pill takes the *rest* via defaultWeight() rather than a height
+    // computed from LocalSize — LocalSize reflects Glance's own notion of
+    // the widget's size (from appWidgetOptions), which isn't guaranteed to
+    // match what the launcher's host view actually renders at on every
+    // launcher. A previous version computed the pill's height from
+    // LocalSize arithmetic, and on-device that left a gap between the
+    // (correctly small) cards row and the widget's real bottom edge —
+    // proof the two didn't agree. Real layout weight, by contrast, is
+    // resolved against the actual measured RemoteViews container at
+    // render time, so it's guaranteed to fill the true leftover space and
+    // pin the fixed-height cards row to the true bottom edge, whatever
+    // that space really is.
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
@@ -91,8 +117,7 @@ private fun ContinueReadingContent(
             .padding(10.dp)
     ) {
         // Outer box paints the border color; a 1dp inset reveals it as a
-        // ring around the inner pill (Glance has no Modifier.border()) —
-        // same trick used by the Continue Reading row on VerseOfDayWidget.
+        // ring around the inner pill (Glance has no Modifier.border()).
         Row(
             modifier = GlanceModifier
                 .fillMaxWidth()
@@ -149,35 +174,46 @@ private fun ContinueReadingContent(
             Spacer(modifier = GlanceModifier.height(10.dp))
 
             Row(
-                modifier = GlanceModifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalAlignment = Alignment.CenterVertically
+                modifier = GlanceModifier.fillMaxWidth().height(cardsRowHeight)
             ) {
-                QuickActionButton(
+                QuickActionCard(
                     iconRes = R.drawable.ic_widget_highlight,
-                    contentDescription = "Highlights",
+                    label = "Highlighted",
                     tab = NavTab.HIGHLIGHTS,
                     palette = palette,
                     modifier = GlanceModifier.defaultWeight()
                 )
-                QuickActionButton(
+                Spacer(modifier = GlanceModifier.width(8.dp))
+                QuickActionCard(
                     iconRes = R.drawable.ic_widget_check,
-                    contentDescription = "Studied",
+                    label = "Studied",
                     tab = NavTab.STUDIED,
                     palette = palette,
                     modifier = GlanceModifier.defaultWeight()
                 )
-                QuickActionButton(
+                Spacer(modifier = GlanceModifier.width(8.dp))
+                QuickActionCard(
                     iconRes = R.drawable.ic_widget_notes,
-                    contentDescription = "Notes",
+                    label = "Notes",
                     tab = NavTab.NOTES,
                     palette = palette,
                     modifier = GlanceModifier.defaultWeight()
                 )
-                QuickActionButton(
+                Spacer(modifier = GlanceModifier.width(8.dp))
+                QuickActionCard(
                     iconRes = R.drawable.ic_widget_search,
-                    contentDescription = "Search",
+                    label = "Search",
                     tab = NavTab.SEARCH,
+                    palette = palette,
+                    modifier = GlanceModifier.defaultWeight()
+                )
+                Spacer(modifier = GlanceModifier.width(8.dp))
+                // Straight into Verse Scroll's feed — the "instead of a social
+                // app" shortcut.
+                QuickActionCard(
+                    iconRes = R.drawable.ic_widget_scroll,
+                    label = "Verse Scroll",
+                    tab = NavTab.VERSE_SCROLL,
                     palette = palette,
                     modifier = GlanceModifier.defaultWeight()
                 )
@@ -187,54 +223,60 @@ private fun ContinueReadingContent(
 }
 
 /**
- * Quick-action circular icon button for the expanded (4x2+) layout. Same
- * bordered-circle look as VerseOfDayWidget's QuickActionButton, sized down
- * slightly (44dp vs 52dp) since this widget's pill above already claims a
- * chunk of the vertical space a fresh 4x2 drag grants.
+ * Quick-action card for the expanded (4x2+) layout — a rectangular, rounded
+ * card (same "border ring + filled background" recipe as the pill above,
+ * just squarer) rather than the small circular icon buttons this replaced,
+ * so the four cards actually claim the vertical space the pill gives up by
+ * no longer stretching. Icon and label intentionally share the same muted
+ * tone: these are secondary shortcuts, not meant to compete with the pill's
+ * accent-colored chapter reference for attention.
  */
 @Composable
-private fun QuickActionButton(
+private fun QuickActionCard(
     iconRes: Int,
-    contentDescription: String,
+    label: String,
     tab: NavTab,
     palette: WidgetPalette,
     modifier: GlanceModifier = GlanceModifier
 ) {
     val context = LocalContext.current
-    Row(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .background(palette.cardBorder)
+            .cornerRadius(20.dp)
+            .padding(1.dp)
     ) {
-        Row(
+        Column(
             modifier = GlanceModifier
-                .size(44.dp)
-                .background(palette.cardBorder)
-                .cornerRadius(22.dp)
-                .padding(1.dp),
+                .fillMaxSize()
+                .background(palette.buttonBackground)
+                .cornerRadius(19.dp)
+                .clickable(
+                    actionStartActivity(
+                        Intent(context, MainActivity::class.java)
+                            .putExtra(WidgetActionKeys.EXTRA_OPEN_TAB, tab.name)
+                    )
+                ),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = GlanceModifier
-                    .fillMaxSize()
-                    .background(palette.buttonBackground)
-                    .cornerRadius(21.dp)
-                    .clickable(
-                        actionStartActivity(
-                            Intent(context, MainActivity::class.java)
-                                .putExtra(WidgetActionKeys.EXTRA_OPEN_TAB, tab.name)
-                        )
-                    ),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Image(
-                    provider = ImageProvider(iconRes),
-                    contentDescription = contentDescription,
-                    colorFilter = ColorFilter.tint(palette.buttonText),
-                    modifier = GlanceModifier.size(20.dp)
-                )
-            }
+            Image(
+                provider = ImageProvider(iconRes),
+                contentDescription = label,
+                colorFilter = ColorFilter.tint(palette.mutedText),
+                modifier = GlanceModifier.size(28.dp)
+            )
+            Spacer(modifier = GlanceModifier.height(12.dp))
+            Text(
+                text = label,
+                style = TextStyle(
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 12.sp,
+                    color = palette.mutedText
+                ),
+                maxLines = 1
+            )
         }
     }
 }

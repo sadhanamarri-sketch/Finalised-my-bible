@@ -34,6 +34,10 @@ interface BibleDao {
     @Query("SELECT COUNT(*) FROM verses WHERE book IN (:books)")
     suspend fun countVersesForBooks(books: List<String>): Int
 
+    // Every chapter's verse count, for the Studied page's progress per book and chapter.
+    @Query("SELECT book, chapter, COUNT(*) AS verses FROM verses GROUP BY book, chapter")
+    suspend fun chapterVerseCounts(): List<ChapterVerseCount>
+
     @Query("SELECT COUNT(*) FROM verses WHERE teluguText IS NOT NULL")
     suspend fun countTeluguVerses(): Int
 
@@ -43,8 +47,29 @@ interface BibleDao {
     )
     suspend fun search(query: String): List<VerseEntity>
 
+    // Telugu verses with the query somewhere, leaving out the zero-width non-joiners (char 8204)
+    // and soft hyphens (char 173) the text has inside a few words (ఆమేన్‌), which a query won't.
+    @Query(
+        "SELECT * FROM verses WHERE REPLACE(REPLACE(teluguText, char(8204), ''), char(173), '') " +
+        "LIKE '%' || :query || '%'"
+    )
+    suspend fun searchTelugu(query: String): List<VerseEntity>
+
     @Query("SELECT text FROM verses WHERE book = :book AND chapter = :chapter AND number = :verse LIMIT 1")
     suspend fun getVerseText(book: String, chapter: Int, verse: Int): String?
+
+    // A few consecutive verses of one chapter — Verse Scroll's card for a
+    // verse (or short passage) plus the verse either side of it.
+    @Query(
+        "SELECT * FROM verses WHERE book = :book AND chapter = :chapter " +
+        "AND number BETWEEN :first AND :last ORDER BY number"
+    )
+    suspend fun getVerseRange(book: String, chapter: Int, first: Int, last: Int): List<VerseEntity>
+
+    // Every verse's English, once per app run, for Search's in-memory index
+    // (see BibleRepository.searchEngine).
+    @Query("SELECT book, chapter, number, text, isRedLetter FROM verses")
+    suspend fun getAllVerseTexts(): List<VerseTextRow>
 
     // ---- Greek interlinear (TAGNT) ----
 
@@ -65,6 +90,15 @@ interface BibleDao {
     @Query("SELECT COUNT(DISTINCT book) FROM greek_words")
     suspend fun countDistinctGreekBooks(): Int
 
+    // Used by Settings' "Re-check Greek/Hebrew data" — wipes the table so
+    // maybeImportGreek's threshold check no longer sees it as "already
+    // complete" and does a genuine fresh re-import against the current
+    // upstream TAGNT file, rather than the REPLACE-on-insert conflict
+    // strategy alone, which would leave any word STEPBible has since
+    // removed/renumbered stranded as a stale leftover row.
+    @Query("DELETE FROM greek_words")
+    suspend fun deleteAllGreekWords()
+
     // ---- Hebrew interlinear (TAHOT) ----
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -82,14 +116,19 @@ interface BibleDao {
     @Query("SELECT COUNT(DISTINCT book) FROM hebrew_words")
     suspend fun countDistinctHebrewBooks(): Int
 
+    // See deleteAllGreekWords's doc — same reasoning, for TAHOT.
+    @Query("DELETE FROM hebrew_words")
+    suspend fun deleteAllHebrewWords()
+
     // ---- Cross references (Treasury of Scripture Knowledge) ----
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCrossReferences(refs: List<CrossReferenceEntity>)
 
+    // Strongest links (most votes) first. Ties keep the file's order.
     @Query(
         "SELECT * FROM cross_references WHERE fromBook = :book AND fromChapter = :chapter " +
-        "AND fromVerse = :verse"
+        "AND fromVerse = :verse ORDER BY votes DESC, rowid"
     )
     suspend fun getCrossReferences(book: String, chapter: Int, verse: Int): List<CrossReferenceEntity>
 
@@ -103,6 +142,14 @@ interface BibleDao {
 
     @Query("SELECT COUNT(*) FROM cross_references")
     suspend fun countCrossReferences(): Int
+
+    // How many verses this one links to — the "N links" count on Verse
+    // Scroll's bottom bar. Indexed, like getCrossReferences above.
+    @Query(
+        "SELECT COUNT(*) FROM cross_references WHERE fromBook = :book AND fromChapter = :chapter " +
+        "AND fromVerse = :verse"
+    )
+    suspend fun countCrossReferencesFrom(book: String, chapter: Int, verse: Int): Int
 
     // ---- Greek lexicon (TBESG) ----
 
@@ -144,3 +191,6 @@ interface BibleDao {
     suspend fun countWebsterEntries(): Int
 
 }
+
+/** One chapter's verse count (see BibleDao.chapterVerseCounts). */
+data class ChapterVerseCount(val book: String, val chapter: Int, val verses: Int)

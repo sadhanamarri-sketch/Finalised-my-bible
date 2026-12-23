@@ -5,40 +5,68 @@ import android.content.Intent
 import android.util.Log
 import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.DefaultLifecycleObserver
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.viewModelScope
+import com.example.mybible.BiblePlace
 import com.example.mybible.HighlightedVerseItem
-import com.example.mybible.StudyStats
-import com.example.mybible.StudySummary
+import com.example.mybible.HighlightsFilter
+import com.example.mybible.StudiedProgress
 import com.example.mybible.buildHighlightedVerseItems
+import com.example.mybible.data.onVerse
+import com.example.mybible.data.BibleDataImportWorker
 import com.example.mybible.data.BibleRepository
 import com.example.mybible.data.DriveBackupManager
 import com.example.mybible.data.DriveSyncWorker
+import com.example.mybible.data.Pronunciation
+import com.example.mybible.reminders.ReminderFrequency
+import com.example.mybible.reminders.ReminderScheduler
+import com.example.mybible.reminders.ReminderTheme
+import com.example.mybible.audio.ChapterReading
+import com.example.mybible.audio.ReadAloud
+import com.example.mybible.audio.ReadAloudHub
+import com.example.mybible.audio.ReadAloudSettings
+import com.example.mybible.audio.ReadAloudState
+import com.example.mybible.audio.ReadLanguage
+import com.example.mybible.audio.ReadUntil
+import com.example.mybible.audio.ReadingPlace
+import com.example.mybible.audio.VerseToRead
+import com.example.mybible.audio.withPrintedTogether
+import com.example.mybible.versescroll.VerseRef
+import com.example.mybible.versescroll.VerseScrollController
 import com.example.mybible.data.resolveBookName
 import com.example.mybible.data.LexiconLookupResult
+import com.example.mybible.data.linkNumber
+import com.example.mybible.model.PrintedTogether
 import com.example.mybible.model.*
 import com.example.mybible.ui.components.BIBLE_BOOKS
 import com.example.mybible.ui.components.BOOK_CHAPTER_COUNTS
+import com.example.mybible.foundBy
+import com.example.mybible.within
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 enum class NavTab {
-    READER, STUDIED, NOTES, SEARCH, SETTINGS, HIGHLIGHTS, CROSS_REFERENCES, GREEK_WORD, HEBREW_WORD
+    READER, STUDIED, NOTES, SEARCH, SETTINGS, HIGHLIGHTS, CROSS_REFERENCES, GREEK_WORD, HEBREW_WORD, VERSE_SCROLL
 }
 
 // Mirrors Capacitor's pickingMode (notes) and selectMode (studied) — a
@@ -47,6 +75,65 @@ enum class NavTab {
 enum class ReaderPickMode {
     NONE, NOTE_PICK, STUDY_PICK
 }
+
+// Guided app tour state — see MainViewModel.tourMode's doc. CHOOSING is
+// the upfront "curated or everything" prompt; CURATED/FULL are the tour
+// itself actually running.
+enum class TourMode { NONE, CHOOSING, CURATED, FULL }
+
+// In-memory-only "last scroll position in Reader" marker — see
+// MainViewModel.saveReaderAnchor's doc. Deliberately not @Serializable/
+// persisted: it only needs to survive a live tab switch, not an app
+// restart (repository.saveLastPosition already covers that, at
+// book/chapter granularity).
+data class ReaderScrollAnchor(val book: String, val chapter: Int, val verse: Int)
+
+// A Nave's topic open over Search's results (see TopicScreen): its page, which of its sections are
+// unfolded, where its list was scrolled to, and a section to bring into view when it opens.
+data class OpenTopic(
+    val page: TopicPage,
+    val expanded: Set<Int>,
+    val focusSection: Int? = null,
+    val scrollIndex: Int = 0,
+    val scrollOffset: Int = 0
+)
+
+// A topic with up to this many references opens with every section unfolded; a bigger one (God
+// has over 3,000 references under 72 headings) with its headings folded, to open one at a time.
+private const val TOPIC_UNFOLDED_MAX = 40
+
+// How long to wait after the last scroll update before writing the exact
+// reading position to disk (see MainViewModel.reportLiveTopVerse) — long
+// enough that active scrolling doesn't turn into a write per frame, short
+// enough that the on-disk position is never far behind if the process dies
+// without a clean onStop.
+private const val POSITION_SAVE_DEBOUNCE_MS = 1500L
+
+// How long the user needs to have been continuously reading the current
+// chapter, while a "return to X" detour banner is still active, before that
+// position counts as "settled" enough to persist — see
+// MainViewModel.isPositionSettled's doc. Long enough that briefly glancing
+// at a search/cross-reference/etc. result (a few seconds, maybe a scroll or
+// two) never corrupts the saved position with a chapter the user didn't
+// mean to stay in; short enough that genuinely reading on past a detour for
+// several minutes doesn't get silently discarded just because the banner
+// was never explicitly dismissed.
+private const val DETOUR_SETTLE_MS = 300_000L
+
+// How long a tab change takes on screen (MainActivity's AnimatedContent:
+// the old tab is gone by 90 ms, or 300 ms to and from Verse Scroll, and the
+// new one in by about 310 ms). Work that would show on the outgoing tab
+// waits this long — see leaveReaderThenRestore, closeCrossReferences and
+// resetHighlightsPageWhenOffScreen.
+private const val TAB_CHANGE_MS = 400L
+
+// How long the reading bar offers Undo after a tap moved the reading, and Next chapter once a chapter's
+// been read to its end.
+private const val UNDO_OFFER_MS = 5_000L
+private const val NEXT_CHAPTER_OFFER_MS = 8_000L
+
+// How long the app's first page has to itself before the rest is read.
+private const val AFTER_FIRST_PAGE_MS = 500L
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -76,6 +163,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _verseNumbersWithXrefs = MutableStateFlow<Set<Int>>(emptySet())
     val verseNumbersWithXrefs: StateFlow<Set<Int>> = _verseNumbersWithXrefs.asStateFlow()
 
+    // Of those, the verses that quote the Old Testament or are quoted in the New: their dagger is purple.
+    private val _quotationSides = MutableStateFlow<Map<Int, QuoteSide>>(emptyMap())
+    val quotationSides: StateFlow<Map<Int, QuoteSide>> = _quotationSides.asStateFlow()
+
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
@@ -86,7 +177,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _redLetterEnabled = MutableStateFlow(repository.getRedLetterEnabled())
     val redLetterEnabled: StateFlow<Boolean> = _redLetterEnabled.asStateFlow()
 
-    private val _showTeluguInline = MutableStateFlow(true)
+    // Off at every start: the Reader opens in English only. Its Telugu
+    // toggle (and Settings') turns the Telugu lines on for the rest of the
+    // session — not saved, so the next start is English only again.
+    private val _showTeluguInline = MutableStateFlow(false)
     val showTeluguInline: StateFlow<Boolean> = _showTeluguInline.asStateFlow()
 
     private val _showInterlinear = MutableStateFlow(false)
@@ -99,6 +193,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // (English size - 2) and Greek was hardcoded at 14sp, neither
     // adjustable on their own like the Capacitor app's three separate
     // sliders (--reading-size / --telugu-size / --greek-size).
+    private val _teluguTogether = MutableStateFlow(repository.getTeluguTogether())
+
+    /** "Verses printed together" (backlog 56): a group's English verses, then its Telugu once. */
+    val teluguTogether: StateFlow<Boolean> = _teluguTogether.asStateFlow()
+
+    fun setTeluguTogether(on: Boolean) {
+        _teluguTogether.value = on
+        repository.saveTeluguTogether(on)
+    }
+
+    /** The verses of [book] [chapter] the Telugu Bible prints together, in order. */
+    fun printedTogether(book: String, chapter: Int): List<PrintedTogether> = repository.printedTogether(book, chapter)
+
     private val _teluguFontSizeSp = MutableStateFlow(repository.getSavedTeluguFontSize())
     val teluguFontSizeSp: StateFlow<Int> = _teluguFontSizeSp.asStateFlow()
 
@@ -158,6 +265,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _focusedVersePinToTop = MutableStateFlow(false)
     val focusedVersePinToTop: StateFlow<Boolean> = _focusedVersePinToTop.asStateFlow()
 
+    // With pinToTop, how far below the top (px) the verse is put back: 0, flush with the top; the Telugu
+    // lines coming on for a reading put the verse being read back where it was.
+    private val _focusedVerseOffsetPx = MutableStateFlow(0)
+    val focusedVerseOffsetPx: StateFlow<Int> = _focusedVerseOffsetPx.asStateFlow()
+
+    // Goes up with every new focusedVerseNumber target (see setJumpTarget), so
+    // ReaderScreen can tell its landing for *this* jump apart from the last
+    // one's — its "scrolled away" watcher only ever compares the list's
+    // position with a landing made for the jump that's current.
+    private val _focusRequest = MutableStateFlow(0)
+    val focusRequest: StateFlow<Int> = _focusRequest.asStateFlow()
+
+    // Sets a new jump target for the Reader: every place that does goes
+    // through here, so each one is counted as its own request.
+    private fun setJumpTarget(verse: Int, blur: Boolean, pinToTop: Boolean, offsetPx: Int = 0) {
+        _focusedVerseNumber.value = verse
+        _focusedVerseBlurEnabled.value = blur
+        _focusedVersePinToTop.value = pinToTop
+        _focusedVerseOffsetPx.value = offsetPx
+        _focusRequest.value++
+    }
+
     // English Dictionary Lookup state
     private val _selectedEnglishWord = MutableStateFlow<String?>(null)
     val selectedEnglishWord: StateFlow<String?> = _selectedEnglishWord.asStateFlow()
@@ -172,13 +301,61 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // completedVerses is a StateFlow (not a plain Flow) so pick-mode logic
     // below can read .value synchronously when a verse is tapped, the same
     // way Capacitor's toggleSelectVerse() reads the in-memory `completed`
-    // array directly rather than awaiting a fresh emission.
+    // array directly rather than awaiting a fresh emission. Kept current the
+    // whole session (Eagerly), not only while a screen shows it, so that
+    // .value is never a stale copy.
     val completedVerses: StateFlow<List<CompletedVerseItem>> =
-        repository.allCompletedVerses.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        repository.allCompletedVerses.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val notes = repository.allNotes
     val tagDefinitions = repository.allTagDefinitions
     val highlights = repository.allHighlights
     val highlightColorDefs = repository.allHighlightColorDefs
+    val savedWords = repository.allSavedWords
+
+    // NotesScreen is fully disposed (not just hidden) when the user
+    // switches tabs, same as Search/CrossReferenceScreen — without this,
+    // the list silently reset to the top every time you left the Notes
+    // tab and came back, even though nothing else about it had changed.
+    private val _notesScrollIndex = MutableStateFlow(0)
+    val notesScrollIndex: StateFlow<Int> = _notesScrollIndex.asStateFlow()
+
+    private val _notesScrollOffset = MutableStateFlow(0)
+    val notesScrollOffset: StateFlow<Int> = _notesScrollOffset.asStateFlow()
+
+    // Same reasoning, for SettingsScreen — a plain verticalScroll(ScrollState)
+    // page rather than a LazyColumn, so it's a single pixel offset instead
+    // of an index/offset pair.
+    private val _settingsScrollPosition = MutableStateFlow(0)
+    val settingsScrollPosition: StateFlow<Int> = _settingsScrollPosition.asStateFlow()
+
+    fun saveSettingsScrollPosition(value: Int) {
+        _settingsScrollPosition.value = value
+    }
+
+    fun saveNotesScrollPosition(index: Int, offset: Int) {
+        _notesScrollIndex.value = index
+        _notesScrollOffset.value = offset
+    }
+
+    // The notes list's search, filters and order, kept here so they're as they were when Notes is
+    // left (for a verse, say) and come back to; the order is kept between visits to the app too.
+    private val _notesQuery = MutableStateFlow(
+        NotesQuery(sort = NoteSort.entries.firstOrNull { it.name == repository.getNotesSort() } ?: NoteSort.NEWEST)
+    )
+    val notesQuery: StateFlow<NotesQuery> = _notesQuery.asStateFlow()
+
+    fun setNotesQuery(query: NotesQuery) {
+        if (query.sort != _notesQuery.value.sort) repository.saveNotesSort(query.sort.name)
+        _notesQuery.value = query
+    }
+
+    fun setNotePinned(note: NoteItem, pinned: Boolean) {
+        viewModelScope.launch { repository.setNotePinned(note.id, pinned) }
+    }
+
+    fun setNoteSpecial(note: NoteItem, special: Boolean) {
+        viewModelScope.launch { repository.setNoteSpecial(note.id, special) }
+    }
 
     // Feeds HighlightedVersesScreen (the "Highlighted Verses" browser tab):
     // joins the two flows above against each verse's text. Recomputes
@@ -186,21 +363,679 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // text lookups are cheap single-row Room queries, not worth caching
     // separately given highlight counts are small relative to the full text.
     val highlightedVerseItems: StateFlow<List<HighlightedVerseItem>> =
-        combine(repository.allHighlights, repository.allHighlightColorDefs) { highlightList, colorDefs ->
-            buildHighlightedVerseItems(highlightList, colorDefs) { book, chapter, verse ->
+        combine(repository.allHighlights, repository.allHighlightColorDefs, repository.allNotes) { highlightList, colorDefs, notes ->
+            buildHighlightedVerseItems(highlightList, colorDefs, notes = notes) { book, chapter, verse ->
                 repository.getVerseText(book, chapter, verse)
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Whether a "return to highlighted verses" banner should be showing in
+    // the Reader — set when a highlighted-verse result is tapped, cleared
+    // when the user either returns via the banner or dismisses it. The
+    // banner's own Return button still goes to that list (same as
+    // returnToSearchResults for search) — but fully exiting Highlights back
+    // to Reader (its own close button, or system back from that tab) now
+    // restores wherever Reader actually was before, via
+    // _highlightsSourceVerse below, same as search/cross-reference/lexicon.
+    private val _highlightsReturnAvailable = MutableStateFlow(false)
+    val highlightsReturnAvailable: StateFlow<Boolean> = _highlightsReturnAvailable.asStateFlow()
+
+    // Mirrors _searchSourceVerse: Reader's actual position before this
+    // detour started, captured once (openHighlightedVerse guards on
+    // already-set) and restored by backToHighlightsSourceVerse when the
+    // Highlights tab is exited entirely.
+    private val _highlightsSourceVerse = MutableStateFlow<ReaderScrollAnchor?>(null)
+
+    // What the Highlighted Verses page is narrowed to, and where its list
+    // was scrolled. Kept here, not in the screen (which is torn down with
+    // its tab), so opening a verse and tapping Return lands back on the
+    // same list. Leaving the page starts it over — see
+    // resetHighlightsPageWhenOffScreen.
+    private val _highlightsFilter = MutableStateFlow(HighlightsFilter())
+    val highlightsFilter: StateFlow<HighlightsFilter> = _highlightsFilter.asStateFlow()
+
+    fun updateHighlightsFilter(change: (HighlightsFilter) -> HighlightsFilter) {
+        _highlightsFilter.value = change(_highlightsFilter.value)
+    }
+
+    private val _highlightsScrollIndex = MutableStateFlow(0)
+    val highlightsScrollIndex: StateFlow<Int> = _highlightsScrollIndex.asStateFlow()
+
+    private val _highlightsScrollOffset = MutableStateFlow(0)
+    val highlightsScrollOffset: StateFlow<Int> = _highlightsScrollOffset.asStateFlow()
+
+    fun saveHighlightsScrollPosition(index: Int, offset: Int) {
+        _highlightsScrollIndex.value = index
+        _highlightsScrollOffset.value = offset
+    }
+
+    // Newest first or Bible order: a preference, so it's saved and outlives
+    // the page's filters.
+    private val _highlightsNewestFirst = MutableStateFlow(repository.getHighlightsNewestFirst())
+    val highlightsNewestFirst: StateFlow<Boolean> = _highlightsNewestFirst.asStateFlow()
+
+    fun setHighlightsNewestFirst(newestFirst: Boolean) {
+        _highlightsNewestFirst.value = newestFirst
+        repository.setHighlightsNewestFirst(newestFirst)
+    }
+
+    private fun resetHighlightsPage() {
+        _highlightsFilter.value = HighlightsFilter()
+        _highlightsScrollIndex.value = 0
+        _highlightsScrollOffset.value = 0
+    }
+
+    // The page was left for good: next time it opens unfiltered, at the
+    // top. Done once it's off screen (it fades out — see TAB_CHANGE_MS), and
+    // skipped if it has been opened again by then.
+    private fun resetHighlightsPageWhenOffScreen() {
+        viewModelScope.launch {
+            delay(TAB_CHANGE_MS)
+            if (_activeTab.value != NavTab.HIGHLIGHTS) resetHighlightsPage()
+        }
+    }
+
+    // Same pattern, for StudiedScreen's two jump-to-Reader entry points
+    // ("Recently Studied" card, verse grid selection) — neither of those
+    // used to set any return flag at all, so system back after either one
+    // fell through with nothing to catch it and exited/backgrounded the
+    // app instead of doing anything sensible.
+    private val _studiedReturnAvailable = MutableStateFlow(false)
+    val studiedReturnAvailable: StateFlow<Boolean> = _studiedReturnAvailable.asStateFlow()
+
+    // Mirrors _highlightsSourceVerse above, for Studied.
+    private val _studiedSourceVerse = MutableStateFlow<ReaderScrollAnchor?>(null)
+
+    private fun captureReaderSourceVerseIfNeeded(existing: MutableStateFlow<ReaderScrollAnchor?>) {
+        finishReaderRestore()
+        if (existing.value != null) return
+        val anchor = _readerAnchor.value
+        val sourceVerseNumber = anchor?.takeIf {
+            it.book == _currentBook.value && it.chapter == _currentChapter.value
+        }?.verse ?: 1
+        existing.value = ReaderScrollAnchor(_currentBook.value, _currentChapter.value, sourceVerseNumber)
+    }
+
+    // A "Return" from a detour in the Reader that's still waiting to put the
+    // Reader back where it was (see leaveReaderThenRestore), and the timer
+    // that will.
+    private var readerRestore: (() -> Unit)? = null
+    private var readerRestoreJob: Job? = null
+
+    // Every detour's "Return" (banner button or system back): leaves the
+    // Reader for [tab], and puts the Reader back where it was ([restore],
+    // which also closes the detour) only once it's off screen. Done first,
+    // as these used to, the chapter it goes back to flashed up while the
+    // Reader was still fading out (tab changes are animated, see
+    // MainActivity's AnimatedContent). Until [restore] runs the detour stays
+    // open, so nothing saves the verse that was only glanced at as the
+    // reading position; anything that changes tabs, moves the Reader, or
+    // notes where it is in the meantime runs [restore] first.
+    private fun leaveReaderThenRestore(tab: NavTab, restore: () -> Unit) {
+        selectTab(tab)
+        readerRestore = restore
+        readerRestoreJob = viewModelScope.launch {
+            delay(TAB_CHANGE_MS)
+            readerRestoreJob = null
+            finishReaderRestore()
+        }
+    }
+
+    // Puts the Reader back now if a Return is still waiting to.
+    private fun finishReaderRestore() {
+        val restore = readerRestore ?: return
+        readerRestore = null
+        readerRestoreJob?.cancel()
+        readerRestoreJob = null
+        restore()
+    }
+
+    // ---- The detours' trail (backlog 65) ----
+
+    // The detours taken, in order: which "Return to …" banner the Reader shows, and where its Back goes.
+    private val _detours = MutableStateFlow(DetourTrail())
+
+    // Search, Highlights, Studied and Verse Scroll have one list each, but more than one detour can be
+    // made from it: a verse picked from it once it was opened again from a verse its banner is up on is a
+    // detour of its own (see pickedFrom). The verses the ones before it go back to wait here, newest last,
+    // each back with its banner once the one after it is over (see endDetour).
+    private val searchDetoursBelow = ArrayList<ReaderScrollAnchor?>()
+    private val highlightsDetoursBelow = ArrayList<ReaderScrollAnchor?>()
+    private val studiedDetoursBelow = ArrayList<ReaderScrollAnchor?>()
+    private val verseScrollDetoursBelow = ArrayList<ReaderScrollAnchor?>()
+    // And the lists and notes of detours made from a verse another's banner is up on (see
+    // CrossReferenceDetour and NoteDetour; word pages keep theirs in wordPagesBelow).
+    private val crossReferenceDetoursBelow = ArrayList<CrossReferenceDetour>()
+    private val noteDetoursBelow = ArrayList<NoteDetour>()
+
+    private fun isUp(kind: Detour): Boolean = when (kind) {
+        Detour.CROSS_REFERENCES -> _crossReferenceReturnAvailable.value
+        Detour.SEARCH -> _searchReturnAvailable.value
+        Detour.WORD -> _lexiconReturnTab.value != null
+        Detour.NOTE -> _noteReturnItem.value != null
+        Detour.HIGHLIGHTS -> _highlightsReturnAvailable.value
+        Detour.STUDIED -> _studiedReturnAvailable.value
+        Detour.VERSE_SCROLL -> _verseScrollReturnAvailable.value
+    }
+
+    // The newest detour with its banner up; one that somehow isn't on the trail goes by the old fixed order.
+    private fun shownDetourNow(): Detour? = _detours.value.shown(::isUp) ?: Detour.entries.firstOrNull(::isUp)
+
+    /** The detour whose "Return to …" banner the Reader shows, and that its Back goes back from; null for none. */
+    val shownDetour: StateFlow<Detour?> by lazy {
+        combine(
+            listOf<Flow<Any?>>(
+                _detours, _crossReferenceReturnAvailable, _searchReturnAvailable, _lexiconReturnTab, _noteReturnItem,
+                _highlightsReturnAvailable, _studiedReturnAvailable, _verseScrollReturnAvailable
+            )
+        ) { shownDetourNow() }.stateIn(viewModelScope, SharingStarted.Eagerly, shownDetourNow())
+    }
+
+    /**
+     * The phone's Back in the Reader while a "Return to …" banner shows: to that detour's list, as the
+     * banner's Return goes (backlog 65). Back on the list goes on to the verse it was opened from, where
+     * the detour before it shows its banner, and so on back to where the reading started.
+     */
+    fun backFromDetour() {
+        when (shownDetourNow()) {
+            Detour.CROSS_REFERENCES -> returnToCrossReferences()
+            Detour.SEARCH -> returnToSearchResults()
+            Detour.WORD -> returnToLexicon()
+            Detour.NOTE -> returnToNote()
+            Detour.HIGHLIGHTS -> returnToHighlightedVerses()
+            Detour.STUDIED -> returnToStudied()
+            Detour.VERSE_SCROLL -> returnToVerseScroll()
+            null -> Unit
+        }
+    }
+
+    /**
+     * "Cancel" (✕) on any "Return to …" banner: the whole trail dropped, every detour on it over, and the
+     * Reader left where it is — no banner comes back, and Back has nothing to go back along. A search's
+     * results and the cross references' lists on it go too, as their Cancel always did: the next search
+     * starts from an empty box.
+     */
+    fun dismissDetours() {
+        if (_searchReturnAvailable.value || searchDetoursBelow.isNotEmpty()) endSearchSession()
+        crossReferenceSessionEndJob?.cancel()
+        crossReferenceSessionEndJob = null
+        crossReferenceDetoursBelow.clear()
+        endCrossReferenceSession()
+        // The word page a "Return to … word" went back to; any under it go with the rest.
+        selectGreekWord(null)
+        selectHebrewWord(null)
+        clearStaleReaderDetours(clearFocus = false)
+    }
+
+    // A verse picked from [kind]'s list, [up] its banner and [source] the verse its way back ends on. With
+    // its banner up, the list was opened again from the verse that banner shows on (the Reader's menu),
+    // not gone back to by the banner's Return, which takes it down: this is a detour of its own, from
+    // that verse, and the one before it waits in [below].
+    private fun pickedFrom(
+        kind: Detour,
+        up: MutableStateFlow<Boolean>,
+        source: MutableStateFlow<ReaderScrollAnchor?>,
+        below: MutableList<ReaderScrollAnchor?>
+    ) {
+        finishReaderRestore()
+        val again = up.value
+        if (again) {
+            below += source.value
+            source.value = null
+        }
+        captureReaderSourceVerseIfNeeded(source)
+        up.value = true
+        _detours.update { if (again) it.began(kind) else it.picked(kind) }
+    }
+
+    // [kind]'s newest detour over: the one before it, if [below] has one, back with its banner up.
+    // False when there's none, and nothing is left of [kind]'s detours.
+    private fun endDetour(
+        kind: Detour,
+        up: MutableStateFlow<Boolean>,
+        source: MutableStateFlow<ReaderScrollAnchor?>,
+        below: MutableList<ReaderScrollAnchor?>
+    ): Boolean {
+        _detours.update { it.left(kind) }
+        if (below.isEmpty()) {
+            up.value = false
+            source.value = null
+            return false
+        }
+        source.value = below.removeAt(below.lastIndex)
+        up.value = true
+        return true
+    }
+
+    fun markStudiedNavigation() {
+        pickedFrom(Detour.STUDIED, _studiedReturnAvailable, _studiedSourceVerse, studiedDetoursBelow)
+    }
+
+    // Restores currentBook/currentChapter to wherever Studied's detour
+    // actually started (once the Reader is off screen, see
+    // leaveReaderThenRestore, with the detour kept open until then) — not
+    // just cosmetic: leaving them pointed at whatever verse the detour
+    // jumped to in Reader meant isDetourActive() went false the instant
+    // this ran (studiedReturnAvailable is what it was gating on), so closing
+    // the app right after tapping Return persisted *that* verse's chapter
+    // as the resume position instead of the chapter genuinely being read.
+    // Doesn't consume
+    // _studiedSourceVerse — backToStudiedSourceVerse still needs it for a
+    // full exit from Studied later.
+    fun returnToStudied() {
+        leaveReaderThenRestore(NavTab.STUDIED) {
+            _studiedReturnAvailable.value = false
+            _studiedSourceVerse.value?.let { jumpToVerse(it.book, it.chapter, it.verse) }
+        }
+    }
+
+    // System back / Studied's own back arrow when fully exiting the tab
+    // (not the banner's Return button, which still goes to Studied — see
+    // returnToStudied) — restores wherever Reader actually was before this
+    // detour, same as backToSearchSourceVerse/backToHighlightsSourceVerse,
+    // where the detour before it, if any, shows its banner. Opened again
+    // from the Reader's menu, with the banner still up (its Return takes it
+    // down): back to the verse it was opened from, as it was.
+    fun backToStudiedSourceVerse() {
+        finishReaderRestore()
+        if (_studiedReturnAvailable.value) return
+        val source = _studiedSourceVerse.value
+        endDetour(Detour.STUDIED, _studiedReturnAvailable, _studiedSourceVerse, studiedDetoursBelow)
+        if (source != null) {
+            jumpToVerse(source.book, source.chapter, source.verse)
+            _isBlurModeEnabled.value = false
+        }
+    }
+
+    // StudiedScreen's own book/chapter drill-down + book-list scroll
+    // position — same reasoning as notesScrollIndex/Offset: the screen is
+    // fully disposed on a tab switch, so without this, leaving mid-browse
+    // and coming back always reset to the top-level dashboard instead of
+    // wherever you'd drilled into.
+    private val _studiedSelectedBook = MutableStateFlow<String?>(null)
+    val studiedSelectedBook: StateFlow<String?> = _studiedSelectedBook.asStateFlow()
+
+    private val _studiedSelectedChapter = MutableStateFlow<Int?>(null)
+    val studiedSelectedChapter: StateFlow<Int?> = _studiedSelectedChapter.asStateFlow()
+
+    private val _studiedBookListScrollIndex = MutableStateFlow(0)
+    val studiedBookListScrollIndex: StateFlow<Int> = _studiedBookListScrollIndex.asStateFlow()
+
+    private val _studiedBookListScrollOffset = MutableStateFlow(0)
+    val studiedBookListScrollOffset: StateFlow<Int> = _studiedBookListScrollOffset.asStateFlow()
+
+    fun saveStudiedScreenState(book: String?, chapter: Int?, scrollIndex: Int, scrollOffset: Int) {
+        _studiedSelectedBook.value = book
+        _studiedSelectedChapter.value = chapter
+        _studiedBookListScrollIndex.value = scrollIndex
+        _studiedBookListScrollOffset.value = scrollOffset
+    }
 
     // Used by HighlightedVersesScreen when the user taps a result: jump the
     // Reader to that verse and switch back to it, same as tapping a Studied
     // or Search result does.
     fun openHighlightedVerse(item: HighlightedVerseItem) {
+        pickedFrom(Detour.HIGHLIGHTS, _highlightsReturnAvailable, _highlightsSourceVerse, highlightsDetoursBelow)
         jumpToVerse(item.book, item.chapter, item.verse)
         // Same reasoning as navigateToCrossReference — you tapped this to
         // read the verse, blur mode would hide the very thing you came for.
         _isBlurModeEnabled.value = false
         selectTab(NavTab.READER)
+    }
+
+    // System back / HighlightedVersesScreen's own close button when fully
+    // exiting the tab (not the banner's Return button, which still goes to
+    // Highlights — see returnToHighlightedVerses) — restores wherever
+    // Reader actually was before this detour, same as
+    // backToSearchSourceVerse/backToStudiedSourceVerse — and both of those
+    // ways, as there, when opened again from the Reader's menu with the
+    // banner up, or with a detour before it.
+    fun backToHighlightsSourceVerse() {
+        finishReaderRestore()
+        if (_highlightsReturnAvailable.value) return
+        val source = _highlightsSourceVerse.value
+        val more = endDetour(Detour.HIGHLIGHTS, _highlightsReturnAvailable, _highlightsSourceVerse, highlightsDetoursBelow)
+        if (source != null) {
+            jumpToVerse(source.book, source.chapter, source.verse)
+            _isBlurModeEnabled.value = false
+        }
+        // Its filters stay for the Return of the detour before, while there's one.
+        if (!more) resetHighlightsPageWhenOffScreen()
+    }
+
+    // See returnToStudied's doc for why this restores currentBook/
+    // currentChapter — same isDetourActive()/persisted-resume-
+    // position bug, same fix. Doesn't consume _highlightsSourceVerse —
+    // backToHighlightsSourceVerse still needs it for a full exit later.
+    fun returnToHighlightedVerses() {
+        leaveReaderThenRestore(NavTab.HIGHLIGHTS) {
+            _highlightsReturnAvailable.value = false
+            _highlightsSourceVerse.value?.let { jumpToVerse(it.book, it.chapter, it.verse) }
+        }
+    }
+
+    // ---- Reading aloud ----
+
+    // The phone's own voice reading the Reader's chapter or Verse Scroll's cards: one reader for the whole
+    // app, kept going with the screen off by its service (see audio/ReadAloudService).
+    val readAloud: ReadAloud = ReadAloudHub.get(application)
+    val readAloudSettings: ReadAloudSettings = ReadAloudHub.settings(application)
+    val readAloudState: StateFlow<ReadAloudState> = readAloud.state
+
+    /**
+     * The Reader's chapter, read aloud from [fromVerse] to the chapter's end, or on past it as Read until
+     * says: a reading started (from the menu, a verse's sheet, the bar's Read here or Next chapter). In
+     * Telugu or both, the Reader's Telugu lines come on with it (see teluguForReading).
+     */
+    fun readChapterAloud(book: String, chapter: Int, fromVerse: Int) {
+        startChapterReading(book, chapter, fromVerse)
+        if (readAloud.state.value.active && readAloudSettings.language != ReadLanguage.ENGLISH) {
+            teluguForReadingVerse = fromVerse
+            _teluguForReading.value++
+        }
+    }
+
+    private fun startChapterReading(book: String, chapter: Int, fromVerse: Int) {
+        offerUndo(null)
+        offerNextChapter(null)
+        lateinit var reading: ChapterReading
+        reading = ChapterReading(
+            book, chapter, fromVerse,
+            until = { readAloudSettings.readUntil },
+            chapterAfter = ::chapterAfter,
+            // Read to its chapter's end, Next chapter is offered (read on to a book's end, or the Bible's, not).
+            onEnd = { finished ->
+                if (finished && readAloudSettings.readUntil == ReadUntil.CHAPTER) offerNextChapter(reading.book to reading.chapter)
+            }
+        ) { b, c ->
+            val verses = repository.getChapterVerses(b, c, includeTelugu = true)
+            // The bundled Telugu text for any verse the database doesn't have it for yet.
+            val telugu = if (verses.any { it.teluguText.isNullOrBlank() }) repository.getTeluguChapterVerses(b, c) else emptyMap()
+            val toRead = verses.map { v -> VerseToRead(v.book, v.chapter, v.number, v.text, v.teluguText?.takeIf { it.isNotBlank() } ?: telugu[v.number]) }
+            // A group printed together: its English verses, then its Telugu once.
+            if (_teluguTogether.value) withPrintedTogether(toRead, repository.printedTogether(b, c)) else toRead
+        }
+        readAloud.start(reading)
+    }
+
+    /**
+     * Whether the Reader is following its reading: the verse being read kept in view and the page not
+     * looked around, as the Reader last showed it (ReaderScreen keeps it up to date). While it is, the
+     * reading going on from the chapter the Reader's on turns the Reader with it, seen or not, so with the
+     * screen off or another page open it's on the chapter being read when it's next seen (backlog 50).
+     */
+    var readerFollowsReading = true
+
+    /** The chapter the reading went on from while the Reader, on it, was looked around: Follow turns to the reading. */
+    var readingLeftFrom: Pair<String, Int>? = null
+        private set
+
+    // The Reader's reading going into another chapter (on by itself, the earbuds, previous at a chapter's
+    // first verse): the Reader goes with it while it's followed; looked around, it stays where it is.
+    init {
+        viewModelScope.launch {
+            var last: Pair<String, Int>? = null
+            readAloud.state.collect { state ->
+                val now = state.verse?.takeIf { state.active && state.place == ReadingPlace.READER }?.let { it.book to it.chapter }
+                val before = last
+                last = now
+                if (now == before) return@collect
+                readingLeftFrom = null
+                if (now == null || before == null || before != _currentBook.value to _currentChapter.value) return@collect
+                if (readerFollowsReading) turnToReading() else readingLeftFrom = before
+            }
+        }
+    }
+
+    /** The Reader to the chapter its reading is in, as if it had been followed there. */
+    fun turnToReading() {
+        val verse = readAloud.state.value.verse?.takeIf { readAloud.state.value.place == ReadingPlace.READER } ?: return
+        readingLeftFrom = null
+        clearVerseFocus()
+        loadChapter(verse.book, verse.chapter)
+        // Seen or not, the place to come back to is the verse being read.
+        liveTopVerse = verse.verse
+        if (isPositionSettled()) savePositionToDisk(durable = false)
+    }
+
+    /** A sleep timer for the reading going on: it stops in [minutes] (see ReadAloud.sleepIn). */
+    fun sleepIn(minutes: Int) = readAloud.sleepIn(minutes)
+
+    /** A sleep timer that stops the Reader's reading at the end of the chapter it's in. */
+    fun sleepAtChapterEnd() = readAloud.sleepAtChapterEnd()
+
+    fun cancelSleep() = readAloud.cancelSleep()
+
+    /**
+     * A tap on a verse while the Reader's reading plays: read from that verse at once, in the same reading
+     * when it's the chapter being read, else that chapter from it. The verse it was on is offered back
+     * for a few seconds (readingMovedFrom).
+     */
+    fun readFromTap(book: String, chapter: Int, verse: Int) {
+        val was = readAloud.state.value.verse
+        moveReading(book, chapter, verse)
+        offerUndo(was?.takeUnless { it.book == book && it.chapter == chapter && it.verse == verse })
+    }
+
+    /** The bar's Undo: back to the verse the reading was on before a tap moved it. */
+    fun undoReadingMove() {
+        val back = _readingMovedFrom.value ?: return
+        offerUndo(null)
+        moveReading(back.book, back.chapter, back.verse)
+    }
+
+    private fun moveReading(book: String, chapter: Int, verse: Int) {
+        val reading = readAloud.session as? ChapterReading
+        if (reading != null && reading.book == book && reading.chapter == chapter) {
+            readAloud.moveTo(book, chapter, verse)
+        } else {
+            startChapterReading(book, chapter, verse)
+        }
+    }
+
+    // After a tap moved the reading: the verse it was on, for the bar's Undo, for a few seconds.
+    private val _readingMovedFrom = MutableStateFlow<VerseToRead?>(null)
+    val readingMovedFrom: StateFlow<VerseToRead?> = _readingMovedFrom.asStateFlow()
+    private var undoOffer: Job? = null
+
+    private fun offerUndo(verse: VerseToRead?) {
+        undoOffer?.cancel()
+        _readingMovedFrom.value = verse
+        if (verse != null) undoOffer = viewModelScope.launch {
+            delay(UNDO_OFFER_MS)
+            _readingMovedFrom.value = null
+        }
+    }
+
+    // A Reader reading come to its chapter's end: that chapter, for a few seconds, for the bar's Next chapter.
+    private val _chapterReadThrough = MutableStateFlow<Pair<String, Int>?>(null)
+    val chapterReadThrough: StateFlow<Pair<String, Int>?> = _chapterReadThrough.asStateFlow()
+    private var nextChapterOffer: Job? = null
+
+    private fun offerNextChapter(chapter: Pair<String, Int>?) {
+        nextChapterOffer?.cancel()
+        _chapterReadThrough.value = chapter
+        if (chapter != null) nextChapterOffer = viewModelScope.launch {
+            delay(NEXT_CHAPTER_OFFER_MS)
+            _chapterReadThrough.value = null
+        }
+    }
+
+    /** The bar's Next chapter, once a chapter's been read to its end: the chapter after it, opened and read from its start. */
+    fun readNextChapter() {
+        val (book, chapter) = _chapterReadThrough.value ?: return
+        offerNextChapter(null)
+        val (nextBook, nextChapter) = chapterAfter(book, chapter) ?: return
+        clearVerseFocus()
+        loadChapter(nextBook, nextChapter)
+        readChapterAloud(nextBook, nextChapter, 1)
+    }
+
+    /**
+     * Goes up each time the Reader's Telugu lines should come on for its reading: one started in Telugu
+     * or both, or switched to either while it reads. The Reader turns them on if they're off, keeping the
+     * verse being read where it is on screen, and notes it in teluguForReadingDone. Turned off by hand
+     * during a reading, they stay off until the next one starts (a tap that moves the reading isn't one).
+     */
+    private val _teluguForReading = MutableStateFlow(0)
+    val teluguForReading: StateFlow<Int> = _teluguForReading.asStateFlow()
+    var teluguForReadingDone = 0
+
+    /** The verse kept where it is as the Telugu lines come on: the one the reading starts from, or the one it's on. */
+    var teluguForReadingVerse: Int? = null
+        private set
+
+    /** The reading's notification, tapped: the Reader at the verse being read (a Verse Scroll reading's, the app as it was). */
+    fun openReadingFromNotification() {
+        val now = readAloud.state.value
+        val verse = now.verse?.takeIf { now.place == ReadingPlace.READER } ?: return
+        selectTab(NavTab.READER)
+        jumpToVerse(verse.book, verse.chapter, verse.verse, focusVerse = false)
+    }
+
+    fun pauseReading() = readAloud.pause()
+
+    /**
+     * A Greek or Hebrew word's speaker: says what its sounds-like spelling [soundsLike] shows
+     * (ah-GAH-pay), in the English voice. False when there's no English voice.
+     */
+    fun sayPronunciation(soundsLike: String): Boolean? = readAloud.sayWord(Pronunciation.spoken(soundsLike))
+
+    /** Whether there's an English voice to say a word with: null while its speech engine is starting. */
+    fun hasPronunciationVoice(): Boolean? = readAloud.englishReady()
+
+    fun resumeReading() = readAloud.resume()
+
+    fun stopReading() = readAloud.stop()
+
+    /** The reading bar's previous: the verse again, or (early in it) the one before. */
+    fun readPreviousVerse() = readAloud.skipToPrevious()
+
+    fun readNextVerse() = readAloud.skipToNext()
+
+    /** The reading bar's previous, held: the chapter from its first verse. */
+    fun readFromChapterStart() = readAloud.skipToStart()
+
+    /**
+     * The language button (Verse Scroll's top bar, the Reader's reading bar): English, Telugu, Both, round
+     * again, leaving out Telugu and Both without a Telugu voice or recording. Being read, the verse starts
+     * again in the new language at once. False when there's no other language to go to.
+     */
+    fun nextReadLanguage(): Boolean {
+        val now = readAloudSettings.language
+        val next = now.next(telugu = readAloud.canReadTelugu())
+        if (next == now) return false
+        readAloudSettings.updateLanguage(next)
+        if (readAloud.state.value.active) readAloud.restartVerse()
+        return true
+    }
+
+    override fun onCleared() {
+        // Verse Scroll's reading needs its feed, which goes with this; the Reader's chapter can read on.
+        if (readAloud.state.value.place == ReadingPlace.VERSE_SCROLL) readAloud.stop()
+        super.onCleared()
+    }
+
+    // ---- Verse Scroll ----
+
+    // The feed, its settings and today's count — kept here rather than in
+    // the screen so a trip to the Reader ("Read") and back lands on the
+    // same card.
+    val verseScroll = VerseScrollController(application, repository, viewModelScope, readAloud)
+
+    // The reading's language changed to Telugu or both while it reads: the Reader's Telugu lines, or
+    // Verse Scroll's Telugu, come on with it.
+    init {
+        viewModelScope.launch {
+            snapshotFlow { readAloudSettings.language }.drop(1).collect { language ->
+                if (language == ReadLanguage.ENGLISH) return@collect
+                when (readAloud.session?.place) {
+                    ReadingPlace.READER -> {
+                        teluguForReadingVerse = readAloud.state.value.verse?.verse
+                        _teluguForReading.value++
+                    }
+                    ReadingPlace.VERSE_SCROLL -> verseScroll.showTeluguForReading()
+                    null -> Unit
+                }
+            }
+        }
+    }
+
+    // Same detour pattern as Highlights/Studied above: "Read" on a Verse
+    // Scroll card opens that verse in the Reader with a "Return to Verse
+    // Scroll" banner, and Reader's own position from before is restored on
+    // the way back so a glance at a verse never becomes the saved place.
+    private val _verseScrollReturnAvailable = MutableStateFlow(false)
+    val verseScrollReturnAvailable: StateFlow<Boolean> = _verseScrollReturnAvailable.asStateFlow()
+
+    private val _verseScrollSourceVerse = MutableStateFlow<ReaderScrollAnchor?>(null)
+
+    // Where Verse Scroll's back goes: the Reader, or Search when it was opened with a search's results
+    // or a topic's verses ("Scroll these"), which are still there underneath.
+    private var verseScrollOrigin = NavTab.READER
+
+    /** From the Reader's menu or the widget: Verse Scroll in its chosen mode. */
+    fun openVerseScroll() {
+        verseScrollOrigin = NavTab.READER
+        verseScroll.useSavedSource()
+        selectTab(NavTab.VERSE_SCROLL)
+    }
+
+    /**
+     * "Scroll these" on Search's results or a Nave's topic: Verse Scroll through just those verses,
+     * shuffled. [title] names them ("“love”", "Faith"); [from] says where they came from; [matched],
+     * for a search's, what found each verse (by VerseRef.key), to show on its card and filter by,
+     * and [only] the words picked on Search, still picked there.
+     */
+    fun scrollVerses(
+        title: String,
+        from: String,
+        refs: List<VerseRef>,
+        matched: Map<String, List<MatchedWord>> = emptyMap(),
+        only: Set<MatchedWord> = emptySet()
+    ) {
+        if (refs.isEmpty()) return
+        verseScrollOrigin = NavTab.SEARCH
+        verseScroll.showFound(title, from, refs, matched, only)
+        selectTab(NavTab.VERSE_SCROLL)
+    }
+
+    // Left for good, its detour is over (the Reader already back where it was, see returnToVerseScroll),
+    // and the one before it, if from Verse Scroll too, shows its banner again. Opened again from the
+    // Reader's menu with the banner still up, it's left as it was.
+    fun closeVerseScroll() {
+        finishReaderRestore()
+        val origin = verseScrollOrigin
+        verseScrollOrigin = NavTab.READER
+        if (!_verseScrollReturnAvailable.value) {
+            endDetour(Detour.VERSE_SCROLL, _verseScrollReturnAvailable, _verseScrollSourceVerse, verseScrollDetoursBelow)
+        }
+        selectTab(origin)
+    }
+
+    fun readFromVerseScroll(book: String, chapter: Int, verse: Int) {
+        pickedFrom(Detour.VERSE_SCROLL, _verseScrollReturnAvailable, _verseScrollSourceVerse, verseScrollDetoursBelow)
+        jumpToVerse(book, chapter, verse)
+        // Same reasoning as openHighlightedVerse — blur would hide the very verse you came to read.
+        _isBlurModeEnabled.value = false
+        selectTab(NavTab.READER)
+    }
+
+    // The banner's Return button and system back alike — unlike Search's
+    // results list, there's nothing else to go back to.
+    fun returnToVerseScroll() {
+        leaveReaderThenRestore(NavTab.VERSE_SCROLL) {
+            val source = _verseScrollSourceVerse.value
+            _verseScrollSourceVerse.value = null
+            _verseScrollReturnAvailable.value = false
+            if (source != null) jumpToVerse(source.book, source.chapter, source.verse, focusVerse = false)
+        }
+    }
+
+    // Undo for removing a highlight in Verse Scroll — restores the exact
+    // items (every color it had), quick-note links included.
+    fun restoreHighlights(items: List<HighlightItem>) {
+        viewModelScope.launch { repository.restoreHighlights(items) }
     }
 
     // Interactive UI overlays & actions
@@ -237,6 +1072,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var hebrewLexiconLookupJob: Job? = null
 
+    // The word pages under the open one, the last the one just below it (see WordPage).
+    private val wordPagesBelow = ArrayList<WordPage>()
+
     // Scroll position within GreekWordScreen/HebrewWordScreen's definition
     // text, saved/restored across the trip to Reader and back the same way
     // Search/CrossReferenceScreen do (see _searchScrollIndex etc. below) —
@@ -258,7 +1096,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // Cross References page (see CrossReferenceScreen) — same
     // persisted-list-and-scroll-position pattern as Search (see
-    // _searchResults / _searchScrollIndex below): the list and source verse
+    // _searchOutcome / _searchScrollIndex below): the list and source verse
     // survive navigating to the Reader to follow a reference, so "return to
     // cross references" lands back on the same list instead of a fresh
     // lookup.
@@ -290,6 +1128,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _crossReferenceReturnAvailable = MutableStateFlow(false)
     val crossReferenceReturnAvailable: StateFlow<Boolean> = _crossReferenceReturnAvailable.asStateFlow()
 
+    // "targetBook:targetChapter:targetVerse" key of the last reference
+    // tapped — same idea and lifecycle as _searchLastTappedKey above, for
+    // CrossReferenceScreen's list instead of Search's.
+    private val _crossReferenceLastTappedKey = MutableStateFlow<String?>(null)
+    val crossReferenceLastTappedKey: StateFlow<String?> = _crossReferenceLastTappedKey.asStateFlow()
+
+    fun clearCrossReferenceLastTapped() {
+        _crossReferenceLastTappedKey.value = null
+    }
+
     // Verse-mention preview sheet — opened by tapping a linkified reference
     // inside note text (see data/VerseMentionLinkifier.kt) or a clickable
     // Scripture citation inside a Greek/Hebrew lexicon definition (see
@@ -315,8 +1163,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val verse: Int,
         val text: String?,
         val lexiconOriginTab: NavTab? = null,
-        val noteReturnItem: NoteItem? = null
-    )
+        val noteReturnItem: NoteItem? = null,
+        // The last verse, for a passage ("John 15:1–8"); its text with each verse's number.
+        val toVerse: Int = verse,
+        // Opened from the note being written: it can be put in it as a quote ([quote], the words alone).
+        val quotable: Boolean = false,
+        val quote: String? = null
+    ) {
+        val label: String get() = RefRange(book, chapter, verse, toVerse).label
+    }
 
     private val _verseMentionPreview = MutableStateFlow<VerseMentionPreview?>(null)
     val verseMentionPreview: StateFlow<VerseMentionPreview?> = _verseMentionPreview.asStateFlow()
@@ -326,20 +1181,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         chapter: Int,
         verse: Int,
         lexiconOriginTab: NavTab? = null,
-        noteReturnItem: NoteItem? = null
+        noteReturnItem: NoteItem? = null,
+        toVerse: Int = verse,
+        quotable: Boolean = false
     ) {
-        _verseMentionPreview.value = VerseMentionPreview(book, chapter, verse, null, lexiconOriginTab, noteReturnItem)
+        val last = maxOf(verse, toVerse)
+        _verseMentionPreview.value = VerseMentionPreview(book, chapter, verse, null, lexiconOriginTab, noteReturnItem, last, quotable)
         viewModelScope.launch {
-            val text = repository.getVerseText(book, chapter, verse)
+            // A whole chapter (verse 0): each of its verses.
+            val texts = repository.getVerseRange(book, chapter, maxOf(verse, 1), if (verse == 0) Int.MAX_VALUE else last)
+                .map { it.number to it.text }
+            val text = when {
+                texts.isEmpty() -> null
+                verse > 0 && last == verse -> texts.first().second
+                // A passage: each verse with its number, as the Reader shows them.
+                else -> texts.joinToString(" ") { (v, t) -> superscriptNumber(v) + "\u2009" + t }
+            }
             // bail if the sheet moved on to a different reference while
             // this was loading, or was dismissed — same guard as
             // Capacitor's guard against a stale ref completing after the
             // sheet has already moved on or been dismissed.
             val current = _verseMentionPreview.value
-            if (current != null && current.book == book && current.chapter == chapter && current.verse == verse) {
-                _verseMentionPreview.value = current.copy(text = text ?: "This verse's text isn't available offline right now.")
+            if (current != null && current.book == book && current.chapter == chapter && current.verse == verse && current.toVerse == last) {
+                _verseMentionPreview.value = current.copy(
+                    text = text ?: "This verse's text isn't available offline right now.",
+                    quote = texts.takeIf { it.isNotEmpty() }?.joinToString(" ") { it.second }
+                )
             }
         }
+    }
+
+    private fun superscriptNumber(n: Int): String = n.toString().map { "\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079"[it - '0'] }.joinToString("")
+
+    /** "Insert in note" on a verse's preview: its words put in the note being written, as a quote with the reference after. */
+    fun insertPreviewInNote() {
+        val preview = _verseMentionPreview.value ?: return
+        val words = preview.quote ?: return
+        _noteDraft.value?.body?.insertQuote("\u201c$words\u201d \u2014 ${preview.label}")
+        _verseMentionPreview.value = null
     }
 
     fun closeVerseMentionPreview() {
@@ -357,17 +1236,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val lexiconReturnTab: StateFlow<NavTab?> = _lexiconReturnTab.asStateFlow()
 
     fun setLexiconReturnTab(tab: NavTab) {
+        // A Return to the page still putting the Reader back would take this banner down as it did.
+        finishReaderRestore()
         _lexiconReturnTab.value = tab
+        _detours.update { it.picked(Detour.WORD) }
     }
 
+    // See returnToStudied's doc for why this restores currentBook/
+    // currentChapter — same isDetourActive()/persisted-resume-
+    // position bug (confirmed via the "Open in Reader from a lexicon
+    // citation" investigation's on-device logging: closing the app right
+    // after tapping Return persisted the *cited* chapter as the resume
+    // position instead of wherever the lexicon lookup actually started).
+    // Doesn't consume _lexiconBaseVerse — closeGreekWordPage/
+    // closeHebrewWordPage's jumpToLexiconBaseVerse still needs it for a
+    // full exit from the lexicon page later.
     fun returnToLexicon() {
         val tab = _lexiconReturnTab.value ?: return
-        _lexiconReturnTab.value = null
-        selectTab(tab)
-    }
-
-    fun dismissLexiconReturnBanner() {
-        _lexiconReturnTab.value = null
+        leaveReaderThenRestore(tab) {
+            _lexiconReturnTab.value = null
+            _lexiconBaseVerse.value?.let { jumpToVerse(it.book, it.chapter, it.number) }
+        }
     }
 
     // Which note (if any) a "return to note" banner in the Reader should
@@ -381,19 +1270,81 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _noteReturnItem = MutableStateFlow<NoteItem?>(null)
     val noteReturnItem: StateFlow<NoteItem?> = _noteReturnItem.asStateFlow()
 
+    // Where Reader actually was before the user ever went to the Notes tab
+    // — separate from _noteReturnItem above, which only tracks "which note
+    // to reopen" one step at a time. A verse-mention jump can nest several
+    // notes deep (note A's mention -> Reader -> back to note A -> back to
+    // notes list), and each of those steps disposes/remounts Reader — which
+    // would clobber a shared anchor like readerAnchor — so this is captured
+    // once (guarded, see captureReaderSourceVerseIfNeeded) the first time a
+    // note-mention jump happens, and only consumed when the Notes tab is
+    // exited entirely (see backToNotesSourceVerse), not by the individual
+    // note-mention "return to note" steps in between.
+    private val _notesSourceVerse = MutableStateFlow<ReaderScrollAnchor?>(null)
+
+    // Where the note of "Return to note" was being read — over Notes, the Reader or Verse Scroll — which
+    // is where its Return opens it again. Kept with the banner, as other notes can be read meanwhile.
+    private var noteReturnOrigin = NavTab.NOTES
+
+    // A note's verse opened from a verse another note's banner is up on: a detour of its own (backlog
+    // 65). What the one before it goes back to waits here, newest last, until this one is over.
+    private class NoteDetour(val note: NoteItem, val origin: NavTab, val source: ReaderScrollAnchor?)
+
     fun setNoteReturnItem(note: NoteItem) {
+        // A Return to the note still putting the Reader back would take this banner down as it did.
+        finishReaderRestore()
+        val before = _noteReturnItem.value
+        if (before != null) {
+            noteDetoursBelow += NoteDetour(before, noteReturnOrigin, _notesSourceVerse.value)
+            _notesSourceVerse.value = null
+        }
+        captureReaderSourceVerseIfNeeded(_notesSourceVerse)
         _noteReturnItem.value = note
+        noteReturnOrigin = _noteReaderOriginTab.value
+        _detours.update { if (before != null) it.began(Detour.NOTE) else it.picked(Detour.NOTE) }
     }
 
+    // The newest note detour over: the one before it, if any, back with its banner up.
+    private fun endNoteDetour() {
+        _detours.update { it.left(Detour.NOTE) }
+        val below = noteDetoursBelow.removeLastOrNull()
+        _noteReturnItem.value = below?.note
+        noteReturnOrigin = below?.origin ?: NavTab.NOTES
+        _notesSourceVerse.value = below?.source
+    }
+
+    // Called when the Notes tab is exited entirely — its own back arrow, or
+    // system back from the Notes list (not from within a note or its
+    // "return to note" banner, which keep working as before). Restores
+    // wherever Reader actually was before the user ever opened Notes, where
+    // the detour before it, if any, shows its banner. Opened again from the
+    // Reader's menu with a note's banner up (its Return takes it down):
+    // back to that verse, as it was.
+    fun backToNotesSourceVerse() {
+        finishReaderRestore()
+        if (_noteReturnItem.value != null) return
+        val source = _notesSourceVerse.value
+        endNoteDetour()
+        if (source != null) {
+            jumpToVerse(source.book, source.chapter, source.verse)
+            _isBlurModeEnabled.value = false
+        }
+    }
+
+    // See returnToStudied's doc for why this restores currentBook/
+    // currentChapter — same isDetourActive()/persisted-resume-
+    // position bug, same fix. Doesn't consume _notesSourceVerse —
+    // backToNotesSourceVerse still needs it for a full exit from Notes
+    // later (see its own doc for why a note-mention chain can nest several
+    // steps deep before that happens).
     fun returnToNote() {
         val note = _noteReturnItem.value ?: return
-        _noteReturnItem.value = null
-        openNoteReader(note)
-        selectTab(NavTab.NOTES)
-    }
-
-    fun dismissNoteReturnBanner() {
-        _noteReturnItem.value = null
+        val originTab = noteReturnOrigin
+        openNoteReader(note, originTab)
+        leaveReaderThenRestore(originTab) {
+            _noteReturnItem.value = null
+            _notesSourceVerse.value?.let { jumpToVerse(it.book, it.chapter, it.verse) }
+        }
     }
 
     private val _showBookPicker = MutableStateFlow(false)
@@ -402,27 +1353,122 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _showNoteEditor = MutableStateFlow(false)
     val showNoteEditor: StateFlow<Boolean> = _showNoteEditor.asStateFlow()
 
-    private val _noteToEdit = MutableStateFlow<NoteItem?>(null)
-    val noteToEdit: StateFlow<NoteItem?> = _noteToEdit.asStateFlow()
+    // The note being written (see NoteDraft): here rather than on its page, so turning the phone or
+    // going to the Reader to add a verse keeps it, undo and all. Null while no note is being written.
+    private val _noteDraft = MutableStateFlow<NoteDraft?>(null)
+    val noteDraft: StateFlow<NoteDraft?> = _noteDraft.asStateFlow()
 
     private val _noteToRead = MutableStateFlow<NoteItem?>(null)
     val noteToRead: StateFlow<NoteItem?> = _noteToRead.asStateFlow()
 
-    private val _showOnboarding = MutableStateFlow(repository.isFirstLaunch())
-    val showOnboarding: StateFlow<Boolean> = _showOnboarding.asStateFlow()
+    // Guided app tour — replaces the old static 4-slide AlertDialog with a
+    // real walkthrough that switches through the actual tabs (see
+    // ui/components/GuidedTourComponents.kt for the step content and
+    // overlay UI). CHOOSING is the upfront "curated or everything" prompt;
+    // starts there automatically on first launch, same trigger the old
+    // showOnboarding used.
+    private val _tourMode = MutableStateFlow(if (repository.isFirstLaunch()) TourMode.CHOOSING else TourMode.NONE)
+    val tourMode: StateFlow<TourMode> = _tourMode.asStateFlow()
+
+    private val _tourStepIndex = MutableStateFlow(0)
+    val tourStepIndex: StateFlow<Int> = _tourStepIndex.asStateFlow()
+
+    // Shown once, right after a CURATED tour ends, noting the full
+    // walkthrough is still available later — not shown after FULL, and not
+    // shown at all if the user skips out of the tour entirely (skipping
+    // isn't "I want the short version," it's "not now").
+    private val _tourJustFinishedCurated = MutableStateFlow(false)
+    val tourJustFinishedCurated: StateFlow<Boolean> = _tourJustFinishedCurated.asStateFlow()
+
+    /** Opens the upfront curated/everything choice — used by Settings'
+     *  "Show app tour" button to relaunch the tour on demand. */
+    fun startTour() {
+        _tourMode.value = TourMode.CHOOSING
+        _tourStepIndex.value = 0
+    }
+
+    fun chooseTourVariant(mode: TourMode) {
+        _tourMode.value = mode
+        _tourStepIndex.value = 0
+    }
+
+    fun setTourStepIndex(index: Int) {
+        _tourStepIndex.value = index
+    }
+
+    /** Ends the tour, whatever mode it was in — used for both "finished
+     *  the last step" and "tapped Skip"/dismissed the choice prompt. */
+    fun finishTour() {
+        val wasCurated = _tourMode.value == TourMode.CURATED
+        _tourMode.value = TourMode.NONE
+        repository.setFirstLaunchCompleted()
+        if (wasCurated) _tourJustFinishedCurated.value = true
+    }
+
+    fun dismissTourCuratedEndNote() {
+        _tourJustFinishedCurated.value = false
+    }
 
     // Search state
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
-    private val _searchResults = MutableStateFlow<List<Verse>>(emptyList())
-    val searchResults: StateFlow<List<Verse>> = _searchResults.asStateFlow()
+    // The current search's result: the verses found (those with the words themselves first, then
+    // the ones saying it in other words), what found each, and a spelling to try when nothing was
+    // found. See BibleRepository.searchBible.
+    private val _searchOutcome = MutableStateFlow(SearchOutcome())
+
+    // Where Search's results are narrowed to with its filter button: the whole Bible, a testament
+    // or a book. Kept from one search to the next until the search session ends.
+    private val _searchPlace = MutableStateFlow<BiblePlace>(BiblePlace.WholeBible)
+    val searchPlace: StateFlow<BiblePlace> = _searchPlace.asStateFlow()
+
+    fun setSearchPlace(place: BiblePlace) {
+        _searchPlace.value = place
+    }
+
+    // The word chips picked under the search box ("loveth", "KJV: charity", "Greek agapē"): only
+    // the verses they found. None at first, which is all of them; a new search starts with none.
+    private val _searchPicked = MutableStateFlow<Set<MatchedWord>>(emptySet())
+    val searchPicked: StateFlow<Set<MatchedWord>> = _searchPicked.asStateFlow()
+
+    fun toggleSearchWord(word: MatchedWord) {
+        val picked = _searchPicked.value
+        _searchPicked.value = if (word in picked) picked - word else picked + word
+    }
+
+    fun clearSearchWords() {
+        _searchPicked.value = emptySet()
+    }
+
+    /** The search's results over the whole Bible, with the words picked: what the filter's choices count. */
+    val searchOutcomeAll: StateFlow<SearchOutcome> = combine(_searchOutcome, _searchPicked) { outcome, picked -> outcome.foundBy(picked) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, SearchOutcome())
+
+    /** The results in the filter's place, whatever found them: what the word chips count, and Scroll these takes. */
+    val searchOutcomeInPlace: StateFlow<SearchOutcome> = combine(_searchOutcome, _searchPlace) { outcome, place -> outcome.within(place) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, SearchOutcome())
+
+    /** The results shown: those in the filter's place that the words picked found (see SearchFilters). */
+    val searchOutcome: StateFlow<SearchOutcome> = combine(searchOutcomeInPlace, _searchPicked) { outcome, picked -> outcome.foundBy(picked) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, SearchOutcome())
 
     private val _isSearching = MutableStateFlow(false)
     val isSearching: StateFlow<Boolean> = _isSearching.asStateFlow()
 
     private val _searchCaseSensitive = MutableStateFlow(false)
     val searchCaseSensitive: StateFlow<Boolean> = _searchCaseSensitive.asStateFlow()
+
+    // The Greek or Hebrew word page this search session started from ("Find every verse with
+    // this word"), which Search's back returns to instead of the Reader.
+    private val _searchFromWordPage = MutableStateFlow<NavTab?>(null)
+
+    // Nave's topics opened from Search, the one on screen last: a topic's "see" links open more on
+    // top, and back closes them one at a time. Kept through a trip to the Reader and back, like
+    // the results under them; gone with the search session.
+    private val _topicStack = MutableStateFlow<List<OpenTopic>>(emptyList())
+    val openTopic: StateFlow<OpenTopic?> =
+        _topicStack.map { it.lastOrNull() }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     // Scroll position of the search results list, saved/restored across tab
     // switches since SearchScreen is fully disposed (not just hidden) when
@@ -444,21 +1490,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _searchReturnAvailable = MutableStateFlow(false)
     val searchReturnAvailable: StateFlow<Boolean> = _searchReturnAvailable.asStateFlow()
 
-    // Timer state
-    private val _totalStudyTimeMs = MutableStateFlow(repository.getTotalStudyTimeMs())
-    val totalStudyTimeMs: StateFlow<Long> = _totalStudyTimeMs.asStateFlow()
+    // Where the user was actually reading before this search detour started
+    // — Reader's own position, kept separate from wherever a search result
+    // jump has since taken it. Mirrors _crossReferenceSourceVerse's role for
+    // cross-references: the banner's own Return button (returnToSearchResults)
+    // goes to the search results list, but system back means "take me back
+    // to where I was," same as it does for cross-references/lexicon — see
+    // backToSearchSourceVerse. Captured once per search "session" (only if
+    // not already set) so tapping a second result after already returning
+    // to the list once doesn't overwrite the *original* reading position
+    // with the first result's; cleared in endSearchSession, same lifetime
+    // as the rest of the search-detour state.
+    private val _searchSourceVerse = MutableStateFlow<ReaderScrollAnchor?>(null)
 
-    private var timerJob: Job? = null
+    // "book:chapter:verse" key of the last search result tapped — lets
+    // SearchScreen mark that card with an accent bar on return, so the
+    // user can spot which result they already visited without having to
+    // remember it themselves. Cleared once the user scrolls the list
+    // (SearchScreen's own scroll-watching effect) or ends the session.
+    private val _searchLastTappedKey = MutableStateFlow<String?>(null)
+    val searchLastTappedKey: StateFlow<String?> = _searchLastTappedKey.asStateFlow()
 
-    // Real consecutive-day streak (StudyStats.kt) rather than a flat
-    // "0 or 1" placeholder. completedAt is stored as epoch millis; StudyStats
-    // works in yyyy-MM-dd device-local day strings, so convert here at the
-    // one call site rather than changing the stored model.
+    fun clearSearchLastTapped() {
+        _searchLastTappedKey.value = null
+    }
+
+    // A note's date, yyyy-MM-dd in the device's own time zone (see todayDateString).
     private val studyDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-    val studySummary: StateFlow<StudySummary> =
-        repository.allCompletedVerses
-            .map { list -> StudyStats.summary(list.map { studyDateFormat.format(Date(it.completedAt)) }) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), StudySummary(0, 0, 0, 0))
 
     // Bible data import progress (KJV download + Telugu asset load) — see BibleDataInitializer.
     val importProgress = repository.dataInitializer.progress
@@ -474,25 +1532,72 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _ntTotalVerses = MutableStateFlow(0)
     val ntTotalVerses: StateFlow<Int> = _ntTotalVerses.asStateFlow()
 
+    // How many verses each chapter has, by book (Genesis: 31, 25, 24…), for the Studied page's
+    // progress per book and chapter. Read once the Bible data import finishes; empty until then.
+    private val _chapterVerseCounts = MutableStateFlow<Map<String, List<Int>>>(emptyMap())
+    val chapterVerseCounts: StateFlow<Map<String, List<Int>>> = _chapterVerseCounts.asStateFlow()
+
+    // True once the cold-start restore below has fully landed: chapter
+    // loaded (verses populated) and, if there was one, the saved verse
+    // applied to focusedVerseNumber. MainActivity holds the whole app's UI
+    // back (a blank frame, not any tab's content) until this flips —
+    // rather than mounting Reader immediately and racing several layers of
+    // seed/hide/reveal machinery to hide the gap, there's simply nothing
+    // mounted yet to show a wrong position in. Reader mounting only once
+    // everything is already resolved makes a cold start look, to
+    // ReaderScreen, exactly like any other in-app jump to an
+    // already-loaded chapter — which already works correctly.
+    private val _initialRestoreComplete = MutableStateFlow(false)
+    val initialRestoreComplete: StateFlow<Boolean> = _initialRestoreComplete.asStateFlow()
+
     init {
         val (savedBook, savedChap) = repository.getLastPosition()
-        _currentBook.value = savedBook
-        _currentChapter.value = savedChap
-        loadCurrentChapter()
-
-        // Study time should only accrue while the app is actually in the
-        // foreground — previously it started once here and never stopped,
-        // so it counted process-alive time (including backgrounded) rather
-        // than time spent reading. ProcessLifecycleOwner gives us one
-        // app-wide foreground/background signal without wiring per-Activity
-        // lifecycle callbacks through the ViewModel.
-        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onStart(owner: LifecycleOwner) = startStudyTimer()
-            override fun onStop(owner: LifecycleOwner) = stopStudyTimer()
-        })
-
+        // The app opened again while the Reader's reading goes on: the Reader on the verse being read.
+        val reading = readAloud.state.value.let { now -> now.verse?.takeIf { now.active && now.place == ReadingPlace.READER } }
+        _currentBook.value = reading?.book ?: savedBook
+        _currentChapter.value = reading?.chapter ?: savedChap
+        // Resume at the exact verse the app was showing when it last went
+        // to background (see saveLastReadPosition/the ProcessLifecycleOwner
+        // observer below), not just the top of the saved chapter. Unblurred/
+        // pinned-to-top — same as toggleTeluguInline's anchor restore — since
+        // this is a silent position restore, not a "look at this verse" jump.
+        //
+        // Deliberately set *after* loadCurrentChapterSuspend() finishes,
+        // not before — ReaderScreen's scroll-to-focus effect and its
+        // "did the user scroll away" watcher both key off focusedVerseNumber
+        // and verses together; setting focusedVerseNumber here before
+        // ReaderScreen has even composed once meant the watcher could start
+        // observing (with nothing landed yet, since verses was still empty)
+        // before the scroll effect ever got a chance to run, misreading the
+        // very first unscrolled frame as "the user scrolled away" and
+        // clearing the target before it was used — this only ever showed up
+        // on a genuine cold start (e.g. via the widget), since a normal
+        // in-app jump always has verses already loaded by the time it sets
+        // focusedVerseNumber on an already-mounted Reader. Sequencing it
+        // after the chapter's verses are actually in _verses makes this
+        // cold-start restore look like any other in-app jump to Reader,
+        // instead of a special pre-mount case.
+        val restoredVerse = reading?.verse ?: repository.getLastReadVerse()
         viewModelScope.launch {
-            repository.dataInitializer.ensureImported()
+            loadCurrentChapterSuspend()
+            restoredVerse?.let { verse -> setJumpTarget(verse, blur = false, pinToTop = true) }
+            _initialRestoreComplete.value = true
+            // What the first page doesn't need, once it's had a moment to be drawn.
+            delay(AFTER_FIRST_PAGE_MS)
+            ReadAloudHub.recordings(appContext).wake()
+            if (_teluguTogether.value) repository.readPrintedTogether()
+        }
+
+        // Runs as WorkManager foreground work (see BibleDataImportWorker)
+        // instead of a plain coroutine here, so the one-time download
+        // actually survives the app being backgrounded. enqueue() is safe
+        // to call on every launch (KEEP policy — a finished or in-progress
+        // run is left alone); awaitCompletion() below just waits for
+        // whatever that run is to reach a terminal state, then does the
+        // same on-screen refresh the old direct ensureImported() call did.
+        BibleDataImportWorker.enqueue(appContext)
+        viewModelScope.launch {
+            BibleDataImportWorker.awaitCompletion(appContext)
             // Once the import finishes, refresh whatever chapter is on screen
             // so it picks up Room data (Telugu text, etc.) instead of
             // whatever the live-fetch fallback returned while it was running.
@@ -502,49 +1607,220 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val ntBooks = BIBLE_BOOKS.drop(BIBLE_BOOKS.indexOf("Matthew"))
             _otTotalVerses.value = repository.getVerseCountForBooks(otBooks)
             _ntTotalVerses.value = repository.getVerseCountForBooks(ntBooks)
+            _chapterVerseCounts.value = repository.getChapterVerseCounts()
+            // Notes saved before the verses named in a note counted as its verses (backlog 49).
+            repository.addNamedVerses()
         }
     }
 
     fun retryBibleDataImport() {
+        BibleDataImportWorker.enqueueRetry(appContext)
         viewModelScope.launch {
-            repository.dataInitializer.retry()
+            BibleDataImportWorker.awaitCompletion(appContext)
             loadCurrentChapter()
         }
     }
 
-    private fun startStudyTimer() {
-        timerJob?.cancel()
-        timerJob = viewModelScope.launch {
-            while (true) {
-                delay(5000)
-                repository.addStudyTimeMs(5000)
-                _totalStudyTimeMs.value = repository.getTotalStudyTimeMs()
+    // Settings' "Re-check Greek/Hebrew data" — see
+    // BibleDataImportWorker.enqueueGreekHebrewReimport's doc for why this
+    // is separate from retryBibleDataImport above (that one only helps a
+    // step that never finished; this handles one that finished against a
+    // now-stale upstream snapshot). Reloads the current chapter afterward
+    // so any newly-imported words for the verse on screen show up
+    // immediately, same as retryBibleDataImport does.
+    fun reimportGreekAndHebrewData() {
+        BibleDataImportWorker.enqueueGreekHebrewReimport(appContext)
+        viewModelScope.launch {
+            BibleDataImportWorker.awaitCompletion(appContext)
+            loadCurrentChapter()
+        }
+    }
+
+    fun selectTab(tab: NavTab) {
+        finishReaderRestore()
+        // Verse Scroll's cards read aloud pause once they're off screen (not when the app is: they read on),
+        // to be played on back there.
+        if (_activeTab.value == NavTab.VERSE_SCROLL && tab != NavTab.VERSE_SCROLL) verseScroll.leaveReading()
+        _activeTab.value = if (tab == NavTab.GREEK_WORD || tab == NavTab.HEBREW_WORD) wordPageTab(tab) else tab
+    }
+
+    // In-memory-only "where was I reading" anchor — separate from
+    // repository.saveLastPosition (book/chapter, persisted to disk for
+    // cold app launch): this is verse-level and only needs to survive
+    // ReaderScreen being disposed and remounted within the same live app
+    // session, e.g. visiting Highlighted Verses/Notes/Search/etc. and
+    // pressing back without having tapped anything there. ReaderScreen
+    // saves it (see its own DisposableEffect) with the top-visible verse
+    // right before it's torn down, and consults it once on a fresh mount
+    // when there's no explicit focusedVerseNumber jump target — otherwise
+    // that mount had nothing to go on but "scroll to the top of the
+    // chapter," which is the exact behavior this fixes.
+    private val _readerAnchor = MutableStateFlow<ReaderScrollAnchor?>(null)
+    val readerAnchor: StateFlow<ReaderScrollAnchor?> = _readerAnchor.asStateFlow()
+
+    fun saveReaderAnchor(book: String, chapter: Int, verse: Int?) {
+        _readerAnchor.value = if (verse != null) ReaderScrollAnchor(book, chapter, verse) else null
+    }
+
+    // Consumed (cleared) once used so a coincidental later revisit to the
+    // same chapter within the same session doesn't keep re-applying a
+    // stale anchor from a much earlier visit.
+    fun consumeReaderAnchor() {
+        _readerAnchor.value = null
+    }
+
+    // Continuously-updated "what verse is at the top of the Reader viewport
+    // right now" — read once, synchronously, when the app actually
+    // backgrounds (see persistCurrentReadingPosition/MainActivity's onStop)
+    // to persist an exact resume position to disk (saveLastReadPosition).
+    // Deliberately separate from readerAnchor above: that one is only
+    // snapshotted at tab-switch-away time and gets consumed/cleared on use,
+    // which is exactly wrong here — backgrounding the app while still on
+    // the Reader tab never triggers a tab switch, so readerAnchor would
+    // often be stale or null at the moment it's needed. A plain field (not
+    // a StateFlow) is enough since nothing needs to observe this reactively.
+    private var liveTopVerse: Int? = null
+
+    // When the current book/chapter was last (re)entered — reset every time
+    // loadChapter runs, regardless of detour state. Used only to measure
+    // "how long has the user been sitting in this chapter" for
+    // isPositionSettled below; irrelevant outside a detour, since saves
+    // aren't gated on it then.
+    private var chapterEnteredAtMillis: Long = System.currentTimeMillis()
+
+    // Debounced disk-only save fired on every scroll update, independent of
+    // any single lifecycle callback getting a chance to run — a safety net
+    // alongside the onStop-triggered durable save (persistCurrentReadingPosition
+    // below), for cases where onStop itself either races a fast process kill
+    // or doesn't fire at all (some OEM "swipe away" implementations skip
+    // Activity lifecycle callbacks entirely). Cancel-and-relaunch means only
+    // the last scroll position in any given window actually hits disk.
+    private var positionSaveJob: Job? = null
+
+    fun reportLiveTopVerse(book: String, chapter: Int, verse: Int?) {
+        if (book == _currentBook.value && chapter == _currentChapter.value) {
+            liveTopVerse = verse
+            positionSaveJob?.cancel()
+            positionSaveJob = viewModelScope.launch {
+                delay(POSITION_SAVE_DEBOUNCE_MS)
+                // Gated the same way persistCurrentReadingPosition is (see
+                // isPositionSettled's doc) — otherwise this debounced save,
+                // which has no reason of its own to know about detours,
+                // would silently overwrite the saved position with a
+                // search/cross-reference/etc. jump the user only glanced at.
+                if (isPositionSettled()) savePositionToDisk(durable = false)
             }
         }
     }
 
-    private fun stopStudyTimer() {
-        timerJob?.cancel()
-        timerJob = null
+    // True while a "return to X" banner is showing (cross-reference/search/
+    // lexicon/note/highlights/studied) — the user has jumped away from
+    // where they were reading but hasn't decided yet whether to stay here
+    // or go back. See loadChapter/the ProcessLifecycleOwner onStop
+    // observer's docs for why this gates what counts as the "genuine"
+    // reading position for resume/widget purposes: a search/cross-
+    // reference/etc. detour a few taps deep shouldn't silently become
+    // "where you were reading" just because you looked at it, only once
+    // you've actually settled there (dismissed the banner via its own
+    // close button rather than tapping Return) or backed all the way out.
+    private fun isDetourActive(): Boolean =
+        _crossReferenceReturnAvailable.value ||
+            _searchReturnAvailable.value ||
+            _lexiconReturnTab.value != null ||
+            _noteReturnItem.value != null ||
+            _highlightsReturnAvailable.value ||
+            _studiedReturnAvailable.value ||
+            _verseScrollReturnAvailable.value ||
+            // A detour waiting below another, its banner to come back: the Reader is on its way still.
+            crossReferenceDetoursBelow.isNotEmpty() ||
+            searchDetoursBelow.isNotEmpty() ||
+            wordPagesBelow.any { it.returnTab != null } ||
+            noteDetoursBelow.isNotEmpty() ||
+            highlightsDetoursBelow.isNotEmpty() ||
+            studiedDetoursBelow.isNotEmpty() ||
+            verseScrollDetoursBelow.isNotEmpty()
+
+    // What actually gates every position save (durable onStop save,
+    // debounced scroll save, and per-chapter-navigation save alike) — not
+    // just isDetourActive() by itself. A "return to X" banner is
+    // deliberately sticky now (see the scroll-away watcher in
+    // ReaderScreen — it no longer auto-clears on scroll, so browsing
+    // multiple search/cross-reference/etc. results doesn't kill the
+    // banner), which means isDetourActive() alone could stay true for as
+    // long as the user keeps reading, silently blocking their real
+    // position from ever being saved even after they've clearly settled
+    // into this chapter. DETOUR_SETTLE_MS is the escape hatch: once the
+    // user has been sitting in the current chapter that long, treat it as
+    // genuinely settled and allow saves through regardless of whether the
+    // banner itself has been dismissed.
+    private fun isPositionSettled(): Boolean =
+        !isDetourActive() || (System.currentTimeMillis() - chapterEnteredAtMillis >= DETOUR_SETTLE_MS)
+
+    // Persists an exact resume position, not just book/chapter
+    // (saveLastPosition already covers that on every chapter navigation) —
+    // liveTopVerse is kept live by ReaderScreen's own scroll-reporting
+    // effect (see reportLiveTopVerse) the whole time the app is in the
+    // foreground, so whatever it holds here is genuinely "where the user
+    // was looking" the moment this is called, not stale.
+    //
+    // Called from MainActivity's own Activity-level onStop, not the
+    // ProcessLifecycleOwner observer above — that one is debounced by
+    // ~700ms (correct for study-time tracking, wrong here), so backgrounding
+    // the app and immediately reopening it via the widget could otherwise
+    // race the save and land back on whatever was saved before (or nothing,
+    // on a first run), overwriting the exact verse with the top of the
+    // chapter. Activity.onStop fires synchronously the moment this Activity
+    // loses the foreground, closing that window.
+    //
+    // Skipped while a detour banner is showing and the user hasn't been
+    // sitting in this chapter long enough yet to count as settled (see
+    // isPositionSettled's doc) — backgrounding mid-detour, before the user
+    // has decided to stay or go back, must leave whatever was already saved
+    // untouched rather than silently overwriting it with a position the
+    // user hasn't settled on. Once settled, goes through even with the
+    // banner still technically up.
+    fun persistCurrentReadingPosition() {
+        if (isPositionSettled()) {
+            // durable=true: this is the one guaranteed moment before Android
+            // may kill the process, so it blocks briefly on a synchronous
+            // write rather than risking apply()'s queued write losing the
+            // race (see saveLastReadPosition's own doc). The debounced path
+            // in reportLiveTopVerse above deliberately stays non-durable —
+            // this is the only call site that needs the stronger guarantee.
+            positionSaveJob?.cancel()
+            savePositionToDisk(durable = true)
+            refreshContinueReadingWidget()
+        }
     }
 
-    fun selectTab(tab: NavTab) {
-        _activeTab.value = tab
+    private fun savePositionToDisk(durable: Boolean) {
+        repository.saveLastReadPosition(_currentBook.value, _currentChapter.value, liveTopVerse, durable = durable)
     }
 
     fun loadChapter(book: String, chapter: Int) {
         _currentBook.value = book
         _currentChapter.value = chapter
-        repository.saveLastPosition(book, chapter)
+        // Restarts the "how long has the user been sitting here" clock
+        // isPositionSettled uses — a fresh chapter (detour or not) always
+        // starts at 0 elapsed, same as before this existed.
+        chapterEnteredAtMillis = System.currentTimeMillis()
+        // Only persist/refresh the widget for a genuine reading position —
+        // swiping chapters or picking one from the Book/Chapter picker
+        // (neither sets a detour flag) still does immediately, same as
+        // before; a search/cross-reference/etc. jump (which does) skips
+        // this until the user settles there — see isPositionSettled's doc.
+        if (isPositionSettled()) {
+            repository.saveLastPosition(book, chapter)
+            refreshContinueReadingWidget()
+        }
         loadCurrentChapter()
-        refreshContinueReadingWidget()
     }
 
     // The home screen widget's "Continue reading" row reads last_book/
     // last_chapter out of SharedPreferences (see saveLastPosition above)
     // each time Android calls its provideGlance(), but nothing was ever
     // asking Android to call that *now* — the manifest's updatePeriodMillis
-    // (see verse_of_day_widget_info.xml) is a 24-hour periodic refresh, so
+    // (see continue_reading_widget_info.xml) is a 24-hour periodic refresh, so
     // without this the widget only picked up a new chapter on its own
     // schedule, sometimes closer to a day later than "next time you switch
     // chapters." updateAll() asks Glance to re-run provideGlance()
@@ -563,7 +1839,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun refreshContinueReadingWidget() {
         viewModelScope.launch(Dispatchers.Default) {
             try {
-                com.example.mybible.widget.VerseOfDayWidget().updateAll(appContext)
                 com.example.mybible.widget.ContinueReadingWidget().updateAll(appContext)
                 Log.d(
                     "ContinueReadingWidget",
@@ -594,9 +1869,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // a chapter to review it — pass focusVerse = false there so the whole
     // chapter reads normally instead of blurring around one cell.
     fun jumpToVerse(book: String, chapter: Int, verse: Int, focusVerse: Boolean = true) {
-        _focusedVerseNumber.value = verse
-        _focusedVerseBlurEnabled.value = focusVerse
-        _focusedVersePinToTop.value = false
+        finishReaderRestore()
+        setJumpTarget(verse, blur = focusVerse, pinToTop = false)
         loadChapter(book, chapter)
     }
 
@@ -608,17 +1882,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         repository.getVerseText(book, chapter, verse)
 
     private fun loadCurrentChapter() {
-        viewModelScope.launch {
-            _isLoading.value = true
-            _selectedVerse.value = null
+        viewModelScope.launch { loadCurrentChapterSuspend() }
+    }
 
-            val bookName = _currentBook.value
-            val chap = _currentChapter.value
-            val result = repository.getChapterVerses(bookName, chap, includeTelugu = _showTeluguInline.value)
-            _verses.value = result
-            _verseNumbersWithXrefs.value = repository.getCrossReferenceVerseNumbers(bookName, chap)
-            _isLoading.value = false
-        }
+    // Suspend variant of loadCurrentChapter(), for callers that need to
+    // sequence something to run only after this chapter's verses have
+    // actually landed in _verses — see init{}'s use of it below. Every
+    // other call site still just fires loadCurrentChapter() and moves on.
+    private suspend fun loadCurrentChapterSuspend() {
+        _isLoading.value = true
+        _selectedVerse.value = null
+
+        val bookName = _currentBook.value
+        val chap = _currentChapter.value
+        val result = repository.getChapterVerses(bookName, chap, includeTelugu = _showTeluguInline.value)
+        _verses.value = result
+        _verseNumbersWithXrefs.value = repository.getCrossReferenceVerseNumbers(bookName, chap)
+        _quotationSides.value = repository.quotedVerses(bookName, chap)
+        _isLoading.value = false
     }
 
     // Swiping chapters is plain forward/backward reading, not a "jump to a
@@ -630,16 +1911,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // old verse instead of the top, with it spotlighted and the rest blurred.
     fun nextChapter() {
         clearVerseFocus()
-        val totalChapters = BOOK_CHAPTER_COUNTS[_currentBook.value] ?: 1
-        if (_currentChapter.value < totalChapters) {
-            loadChapter(_currentBook.value, _currentChapter.value + 1)
-        } else {
-            val bookIndex = BIBLE_BOOKS.indexOf(_currentBook.value)
-            if (bookIndex != -1 && bookIndex < BIBLE_BOOKS.lastIndex) {
-                val nextBook = BIBLE_BOOKS[bookIndex + 1]
-                loadChapter(nextBook, 1)
-            }
-        }
+        chapterAfter(_currentBook.value, _currentChapter.value)?.let { (book, chapter) -> loadChapter(book, chapter) }
+    }
+
+    // The chapter after [book] [chapter]: the book's next, or the next book's first; none after Revelation 22.
+    private fun chapterAfter(book: String, chapter: Int): Pair<String, Int>? {
+        val totalChapters = BOOK_CHAPTER_COUNTS[book] ?: 1
+        if (chapter < totalChapters) return book to chapter + 1
+        val bookIndex = BIBLE_BOOKS.indexOf(book)
+        return if (bookIndex != -1 && bookIndex < BIBLE_BOOKS.lastIndex) BIBLE_BOOKS[bookIndex + 1] to 1 else null
     }
 
     fun prevChapter() {
@@ -680,13 +1960,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // kind of scroll jump (the verse that was pinned at the top drifts
     // toward the middle) and compounds on every subsequent toggle, since
     // each one re-anchors off the now-wrong top verse.
-    fun toggleTeluguInline(anchorVerse: Int? = null) {
+    //
+    // With [keepFocus], anchorVerse is instead the verse in focus (one
+    // jumped to, or Blur Mode's centre verse): it lands centred again and
+    // stays the focused verse, its spotlight ([blur]) kept if it still had
+    // one — before, the toggle made the *top* verse the focused one, so the
+    // verse being looked at lost its focus and moved.
+    //
+    // [offsetPx] puts the anchor that far below the top instead (pinned, not centred): reading aloud
+    // turning the lines on keeps the verse being read where it was.
+    fun toggleTeluguInline(anchorVerse: Int? = null, keepFocus: Boolean = false, blur: Boolean = false, offsetPx: Int = 0) {
         _showTeluguInline.value = !_showTeluguInline.value
-        if (anchorVerse != null) {
-            _focusedVerseNumber.value = anchorVerse
-            _focusedVerseBlurEnabled.value = false
-            _focusedVersePinToTop.value = true
-        }
+        if (anchorVerse != null) setJumpTarget(anchorVerse, blur = blur, pinToTop = !keepFocus, offsetPx = offsetPx)
         loadCurrentChapter()
     }
 
@@ -697,13 +1982,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // new data to re-fetch, just a height change per verse to restore
     // position across (setting focusedVerseNumber still re-triggers
     // ReaderScreen's scroll-restore effect on its own).
-    fun toggleInterlinear(anchorVerse: Int? = null) {
+    fun toggleInterlinear(anchorVerse: Int? = null, keepFocus: Boolean = false, blur: Boolean = false) {
         _showInterlinear.value = !_showInterlinear.value
-        if (anchorVerse != null) {
-            _focusedVerseNumber.value = anchorVerse
-            _focusedVerseBlurEnabled.value = false
-            _focusedVersePinToTop.value = true
-        }
+        if (anchorVerse != null) setJumpTarget(anchorVerse, blur = blur, pinToTop = !keepFocus)
     }
 
     fun toggleBlurMode() {
@@ -727,14 +2008,54 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // an Activity — that's requested by MainActivity, which calls this only
     // once permission is granted (or immediately, on older Android where no
     // such permission exists).
-    private val _remindersEnabled = MutableStateFlow(
-        com.example.mybible.reminders.ReminderScheduler.isEnabled(appContext)
-    )
+    private val _remindersEnabled = MutableStateFlow(ReminderScheduler.isEnabled(appContext))
     val remindersEnabled: StateFlow<Boolean> = _remindersEnabled.asStateFlow()
 
     fun setRemindersEnabled(enabled: Boolean) {
-        com.example.mybible.reminders.ReminderScheduler.setEnabled(appContext, enabled)
+        ReminderScheduler.setEnabled(appContext, enabled)
         _remindersEnabled.value = enabled
+    }
+
+    // Frequency, active-hours window, and which message themes rotate —
+    // all previously hardcoded (every 3 hours, 6am-9pm, all 6 themes).
+    // ReminderScheduler/ReminderMessages own the actual persistence and
+    // alarm-rescheduling; these StateFlows just mirror that for Settings'
+    // UI, same pattern as remindersEnabled above.
+    private val _reminderFrequency = MutableStateFlow(ReminderScheduler.getFrequency(appContext))
+    val reminderFrequency: StateFlow<ReminderFrequency> = _reminderFrequency.asStateFlow()
+
+    fun setReminderFrequency(frequency: ReminderFrequency) {
+        ReminderScheduler.setFrequency(appContext, frequency)
+        _reminderFrequency.value = frequency
+    }
+
+    // Minutes-since-midnight, null until the user has actually picked a
+    // value — no silent 6am-9pm default (see ReminderScheduler.getStartMinutes's
+    // doc). End is re-synced after every start change since setStartMinutes
+    // may have cleared a now-too-close end time server-side.
+    private val _reminderStartMinutes = MutableStateFlow(ReminderScheduler.getStartMinutes(appContext))
+    val reminderStartMinutes: StateFlow<Int?> = _reminderStartMinutes.asStateFlow()
+
+    private val _reminderEndMinutes = MutableStateFlow(ReminderScheduler.getEndMinutes(appContext))
+    val reminderEndMinutes: StateFlow<Int?> = _reminderEndMinutes.asStateFlow()
+
+    fun setReminderStartMinutes(startMinutes: Int) {
+        ReminderScheduler.setStartMinutes(appContext, startMinutes)
+        _reminderStartMinutes.value = startMinutes
+        _reminderEndMinutes.value = ReminderScheduler.getEndMinutes(appContext)
+    }
+
+    fun setReminderEndMinutes(endMinutes: Int) {
+        ReminderScheduler.setEndMinutes(appContext, endMinutes)
+        _reminderEndMinutes.value = endMinutes
+    }
+
+    private val _reminderEnabledThemes = MutableStateFlow(ReminderScheduler.getEnabledThemes(appContext))
+    val reminderEnabledThemes: StateFlow<Set<ReminderTheme>> = _reminderEnabledThemes.asStateFlow()
+
+    fun setReminderThemeEnabled(theme: ReminderTheme, enabled: Boolean) {
+        ReminderScheduler.setThemeEnabled(appContext, theme, enabled)
+        _reminderEnabledThemes.value = ReminderScheduler.getEnabledThemes(appContext)
     }
 
     fun adjustFontSize(deltaSp: Int) {
@@ -784,10 +2105,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // "return to cross references" banner (rather than dismissing/clearing
     // the list, which now stays intact for that return trip) and jumps.
     fun navigateToCrossReference(targetBook: String, targetChapter: Int, targetVerse: Int) {
+        // A Return to the list still putting the Reader back would take this banner down as it did.
+        finishReaderRestore()
+        keepCrossReferences()
         _crossReferenceReturnAvailable.value = true
-        _focusedVerseNumber.value = targetVerse
-        _focusedVerseBlurEnabled.value = true
-        _focusedVersePinToTop.value = false
+        _detours.update { it.picked(Detour.CROSS_REFERENCES) }
+        _crossReferenceLastTappedKey.value = "$targetBook:$targetChapter:$targetVerse"
+        setJumpTarget(targetVerse, blur = true, pinToTop = false)
         // Blur mode (privacy blur, the pill toggle) would defeat the whole
         // point of following a cross-reference — you followed it to read
         // the target verse, not stare at an obscured one.
@@ -814,10 +2138,86 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _focusedVersePinToTop.value = false
     }
 
-    fun openEnglishWordLookup(word: String) {
+    // Clears every "return to X" detour flag (cross-reference/search/
+    // lexicon/note/highlights/studied) plus any leftover verse focus. Two
+    // callers: entry points that arrive at Reader from *outside* the app
+    // (the home screen widget), and ReaderScreen's own "scrolled away from
+    // the landed verse" watcher — the latter is what makes this the
+    // *general* answer to "the user has settled here," not just a widget-
+    // specific cleanup: without it, a detour flag set by jumping in from
+    // Highlighted Verses/Studied/Search/Cross-Ref/Lexicon/Notes stayed
+    // stuck true for the rest of the session unless the user happened to
+    // tap that banner's own Return/dismiss button, silently blocking every
+    // isDetourActive()-gated position save (including the widget's exact-
+    // verse resume) from then on.
+    //
+    // Without this: these flags are plain in-memory state, so backgrounding
+    // the app mid-detour (e.g. having followed a cross-reference, then
+    // pressing Home instead of formally closing the banner) leaves them
+    // set indefinitely — the process is still alive, nothing clears them.
+    // Reopening later via a widget tap (which jumps straight to a chapter,
+    // or just re-selects the Reader tab, neither of which touched these
+    // flags before) then hit a surprising bug: the very first system back
+    // press was silently hijacked by that stale detour — e.g. a leftover
+    // crossReferenceReturnAvailable spotlight-jumping back to whatever
+    // verse the old cross-reference session started from, which could
+    // easily be a different verse in the very same chapter the widget had
+    // just opened, reading as "back just replayed the same chapter" —
+    // before a second back press finally exited normally.
+    // clearFocus = false is used only by the widget's "Continue Reading"
+    // entry point: init already seeded focusedVerseNumber/pinToTop this
+    // same cold start from the persisted exact resume verse (see
+    // saveLastReadPosition), and clearing it right back out here would
+    // silently drop that seed, landing on the top of the chapter instead
+    // of the saved verse — the exact bug this parameter exists to avoid.
+    fun clearStaleReaderDetours(clearFocus: Boolean = true) {
+        _crossReferenceReturnAvailable.value = false
+        _searchReturnAvailable.value = false
+        _lexiconReturnTab.value = null
+        wordPagesBelow.clear()
+        _noteReturnItem.value = null
+        _highlightsReturnAvailable.value = false
+        _studiedReturnAvailable.value = false
+        _verseScrollReturnAvailable.value = false
+        _verseScrollSourceVerse.value = null
+        // And the trail of them, with the ones waiting below others.
+        _detours.value = DetourTrail()
+        crossReferenceDetoursBelow.clear()
+        searchDetoursBelow.clear()
+        noteDetoursBelow.clear()
+        highlightsDetoursBelow.clear()
+        studiedDetoursBelow.clear()
+        verseScrollDetoursBelow.clear()
+        readerRestore = null
+        readerRestoreJob?.cancel()
+        readerRestoreJob = null
+        // Also clear the source-verse-to-restore-on-exit tracking for
+        // search/highlights/studied/notes — otherwise a stale one left over
+        // from before backgrounding (see this function's own doc) would
+        // never get overwritten (openSearchResult/openHighlightedVerse/
+        // markStudiedNavigation/setNoteReturnItem only capture a *new* one
+        // when the existing slot is empty), silently restoring the wrong
+        // chapter the next time that tab's detour is fully exited.
+        _searchSourceVerse.value = null
+        _highlightsSourceVerse.value = null
+        _studiedSourceVerse.value = null
+        _notesSourceVerse.value = null
+        // Same for the Highlighted Verses page's filters, kept only for a
+        // Return to the list that can't happen now.
+        resetHighlightsPageWhenOffScreen()
+        if (clearFocus) clearVerseFocus()
+    }
+
+    // baseVerse mirrors selectGreekWord/selectHebrewWord's own parameter —
+    // the verse this lookup was opened from, recorded into the same
+    // _lexiconBaseVerse used to save a source verse alongside a saved word
+    // (see toggleSaveCurrentEnglishWord) and to jump back to it (see
+    // openReaderForSavedWord). Null for callers with no verse context.
+    fun openEnglishWordLookup(word: String, baseVerse: Verse? = null) {
         val cleanWord = word.lowercase().replace(Regex("[^a-z]"), "")
         if (cleanWord.isEmpty()) return
         _selectedEnglishWord.value = cleanWord
+        if (baseVerse != null) _lexiconBaseVerse.value = baseVerse
         viewModelScope.launch {
             _isLoadingDictionary.value = true
             val entry = repository.lookupEnglishWord(cleanWord)
@@ -830,6 +2230,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _selectedEnglishWord.value = null
         _dictionaryEntry.value = null
         _isLoadingDictionary.value = false
+    }
+
+    // Bookmark toggle for the Save button on the English dictionary sheet
+    // — see BibleRepository.toggleSavedWord's doc. Concatenates every
+    // part-of-speech's definitions into one plain-text block since
+    // SavedWordItem only has a single definition field (English lookups
+    // never had the Greek/Hebrew lexicon's single "definition" string to
+    // begin with — meanings is the closest equivalent).
+    fun toggleSaveCurrentEnglishWord() {
+        val word = _selectedEnglishWord.value ?: return
+        val entry = _dictionaryEntry.value
+        val definition = entry?.meanings.orEmpty().joinToString("\n\n") { meaning ->
+            val body = meaning.definitions.joinToString("\n") { "• $it" }
+            if (meaning.partOfSpeech.isNotBlank()) "${meaning.partOfSpeech}\n$body" else body
+        }
+        val baseVerse = _lexiconBaseVerse.value
+        viewModelScope.launch {
+            repository.toggleSavedWord(
+                SavedWordItem(
+                    language = SavedWordLanguage.ENGLISH,
+                    word = word,
+                    definition = definition,
+                    sourceBook = baseVerse?.book.orEmpty(),
+                    sourceChapter = baseVerse?.chapter ?: 0,
+                    sourceVerse = baseVerse?.number ?: 0
+                )
+            )
+        }
     }
 
     fun setSelectedVerse(verse: Verse?) {
@@ -848,12 +2276,271 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // Stored as a full Verse (not just a verse number): a citation tapped
     // inside the definition can jump the Reader to a different book/
     // chapter entirely (see openVerseMentionPreview's "Open in Reader"),
-    // so by the time either closeGreekWordPage/closeHebrewWordPage or
-    // backToLexiconOriginVerse runs, currentBook/currentChapter no longer
-    // necessarily match the chapter this word was originally tapped in —
+    // so by the time closeGreekWordPage/closeHebrewWordPage runs,
+    // currentBook/currentChapter no longer necessarily match the chapter this word was originally tapped in —
     // a bare verse number would silently resolve against the wrong
     // chapter's verse list.
     private val _lexiconBaseVerse = MutableStateFlow<Verse?>(null)
+
+    // Whether the currently-open Greek/Hebrew word page was reached from
+    // Saved Words (openLexiconForSavedWord) rather than Reader — its own
+    // back button needs to undo that detour and land back on Saved Words,
+    // not jump into Reader, the same "system back means take me back to
+    // where I actually was" rule every other detour in this app already
+    // follows (search, cross-references, notes, etc. — see the DETOUR_
+    // SETTLE_MS doc up top). Shared by both languages since only one of
+    // GreekWordScreen/HebrewWordScreen is ever open at a time.
+    private val _lexiconOpenedFromSavedWords = MutableStateFlow(false)
+
+    // Whether the open word page was opened from another's linked words (see openLinkedWord): its
+    // back goes back to that page, which waits below it.
+    private var lexiconOpenedFromWordPage = false
+
+    // What the open Greek or Hebrew word page's "Find every verse with this word" will find: its
+    // verses, and the other Testament's with the word in its language. Null while it's worked
+    // out, or when Search can't find the word.
+    private val _wordSearchPreview = MutableStateFlow<WordSearchPreview?>(null)
+    val wordSearchPreview: StateFlow<WordSearchPreview?> = _wordSearchPreview.asStateFlow()
+    private var wordSearchPreviewJob: Job? = null
+
+    // How the open word page's word is used: its meaning in the verse it was tapped in among its
+    // others, the King James words for it and the books it's in most (see WordStudy).
+    private val _wordStudy = MutableStateFlow<WordStudy?>(null)
+    val wordStudy: StateFlow<WordStudy?> = _wordStudy.asStateFlow()
+
+    // A Greek or Hebrew word page another one was opened over, from a detour off it: a word tapped
+    // in a verse its definition cites, or in its search's results. Everything it showed is kept,
+    // so going back to it finds it as it was, and so is the Reader's "Return to … word" to it.
+    private class WordPage(
+        val greek: GreekWord?,
+        val hebrew: HebrewWord?,
+        val lexiconResult: LexiconLookupResult?,
+        val scrollPosition: Int,
+        val baseVerse: Verse?,
+        val openedFromSavedWords: Boolean,
+        val openedFromWordPage: Boolean,
+        // Dropped when a link changes, to be worked out again when the page is back (see changeOpenWordLink).
+        var searchPreview: WordSearchPreview?,
+        var study: WordStudy?,
+        val returnTab: NavTab?
+    ) {
+        val tab: NavTab get() = if (greek != null) NavTab.GREEK_WORD else NavTab.HEBREW_WORD
+    }
+
+    // Before another word's page opens: the open one goes below it. One word page is open at a time.
+    private fun coverOpenWordPage() {
+        val greek = _selectedGreekWord.value
+        val hebrew = _selectedHebrewWord.value
+        if (greek == null && hebrew == null) return
+        wordPagesBelow += WordPage(
+            greek = greek,
+            hebrew = if (greek == null) hebrew else null,
+            lexiconResult = if (greek != null) _lexiconResult.value else _hebrewLexiconResult.value,
+            scrollPosition = if (greek != null) _greekWordScrollPosition.value else _hebrewWordScrollPosition.value,
+            baseVerse = _lexiconBaseVerse.value,
+            openedFromSavedWords = _lexiconOpenedFromSavedWords.value,
+            openedFromWordPage = lexiconOpenedFromWordPage,
+            searchPreview = _wordSearchPreview.value,
+            study = _wordStudy.value,
+            returnTab = _lexiconReturnTab.value
+        )
+        _selectedGreekWord.value = null
+        _selectedHebrewWord.value = null
+        _lexiconBaseVerse.value = null
+        // Its "Return to … word", if up, waits with it (see rearmWordPageBelow): the new page has none yet.
+        _lexiconReturnTab.value = null
+    }
+
+    // The word page [tab] shows: the open one, else the one below it, opened again as it was; the
+    // Reader when there's neither, rather than an empty page.
+    private fun wordPageTab(tab: NavTab): NavTab {
+        val open = if (tab == NavTab.GREEK_WORD) _selectedGreekWord.value else _selectedHebrewWord.value
+        if (open != null) return tab
+        if (_selectedGreekWord.value != null || _selectedHebrewWord.value != null) return NavTab.READER
+        val page = wordPagesBelow.removeLastOrNull() ?: return NavTab.READER
+        lexiconLookupJob?.cancel()
+        hebrewLexiconLookupJob?.cancel()
+        wordSearchPreviewJob?.cancel()
+        _selectedGreekWord.value = page.greek
+        _selectedHebrewWord.value = page.hebrew
+        if (page.greek != null) {
+            _lexiconResult.value = page.lexiconResult
+            _isLoadingLexicon.value = false
+            _greekWordScrollPosition.value = page.scrollPosition
+            if (page.lexiconResult == null) loadGreekLexicon(page.greek)
+        }
+        if (page.hebrew != null) {
+            _hebrewLexiconResult.value = page.lexiconResult
+            _isLoadingHebrewLexicon.value = false
+            _hebrewWordScrollPosition.value = page.scrollPosition
+            if (page.lexiconResult == null) loadHebrewLexicon(page.hebrew)
+        }
+        _lexiconBaseVerse.value = page.baseVerse
+        _lexiconOpenedFromSavedWords.value = page.openedFromSavedWords
+        lexiconOpenedFromWordPage = page.openedFromWordPage
+        _wordSearchPreview.value = page.searchPreview
+        _wordStudy.value = page.study
+        // Covered before its search data came in, or a link changed since: worked out again.
+        if (page.searchPreview == null || page.study == null) {
+            loadWordSearchPreview(page.greek?.strongs ?: page.hebrew?.strongs, page.baseVerse, page.openedFromWordPage)
+        }
+        return page.tab
+    }
+
+    // A word page just closed, or was backed out of: the one below it, if there is one, can be
+    // gone back to again by the Reader's "Return to … word" it had, or by the search it was in.
+    // Those that can't any more are dropped.
+    private fun rearmWordPageBelow() {
+        while (true) {
+            val below = wordPagesBelow.lastOrNull() ?: return
+            if (below.returnTab != null) {
+                _lexiconReturnTab.value = below.returnTab
+                return
+            }
+            if (_searchFromWordPage.value == below.tab) return
+            wordPagesBelow.removeAt(wordPagesBelow.lastIndex)
+            _detours.update { it.left(Detour.WORD) }
+        }
+    }
+
+    private fun loadGreekLexicon(word: GreekWord) {
+        _isLoadingLexicon.value = true
+        lexiconLookupJob = viewModelScope.launch {
+            val result = repository.getLexiconEntry(word.strongs)
+            _lexiconResult.value = result
+            _isLoadingLexicon.value = false
+        }
+    }
+
+    private fun loadHebrewLexicon(word: HebrewWord) {
+        _isLoadingHebrewLexicon.value = true
+        hebrewLexiconLookupJob = viewModelScope.launch {
+            val result = repository.getHebrewLexiconEntry(word.strongs)
+            _hebrewLexiconResult.value = result
+            _isLoadingHebrewLexicon.value = false
+        }
+    }
+
+    private fun loadWordSearchPreview(strongs: String?, verse: Verse?, fromWordPage: Boolean = false) {
+        wordSearchPreviewJob?.cancel()
+        _wordSearchPreview.value = null
+        _wordStudy.value = null
+        if (strongs.isNullOrBlank()) return
+        wordSearchPreviewJob = viewModelScope.launch {
+            _wordSearchPreview.value = repository.wordSearchPreview(strongs)
+            _wordStudy.value = studyOf(strongs, verse, fromWordPage)
+        }
+    }
+
+    // A word page's word study. One opened from a linked word wasn't tapped in a verse: the word as a
+    // whole, not the sense its number has (H2617A) or one in the verse its page was opened from.
+    private suspend fun studyOf(strongs: String, verse: Verse?, fromWordPage: Boolean): WordStudy? =
+        if (fromWordPage) repository.wordStudy(linkNumber(strongs) ?: strongs, null) else repository.wordStudy(strongs, verse)
+
+    /**
+     * The word page's "Find every verse with this word": a new search for the word by its Strong's
+     * number, in both Testaments, whose back arrow returns to the page. From the page's word
+     * study, the search is narrowed to one book ([place]), or to one meaning: its word chips
+     * picked, those of the others ([offChips], see WordUse) left to pick too.
+     */
+    fun findEveryVerseWithWord(query: String, place: BiblePlace = BiblePlace.WholeBible, offChips: Set<String> = emptySet()) {
+        val wordPage = _activeTab.value.takeIf { it == NavTab.GREEK_WORD || it == NavTab.HEBREW_WORD } ?: return
+        // Not the search before, if one was open under the Reader's "Return to search results", nor its
+        // detours.
+        _searchReturnAvailable.value = false
+        searchDetoursBelow.clear()
+        _detours.update { it.without(Detour.SEARCH) }
+        endSearchSession()
+        _searchPlace.value = place
+        _searchFromWordPage.value = wordPage
+        _searchQuery.value = query
+        addToSearchHistory(query)
+        // Results to read, not a keyboard.
+        _suppressNextSearchAutofocus.value = true
+        searchJob = viewModelScope.launch {
+            if (offChips.isNotEmpty()) {
+                _isSearching.value = true
+                // What the meaning's verses were found by, without the others: the words to pick.
+                val meaning = repository.searchBible(query, disabledSources = offChips)
+                _searchPicked.value = meaning.hits.flatMapTo(HashSet()) { it.matched }
+            }
+            performSearch(query)
+        }
+        selectTab(NavTab.SEARCH)
+    }
+
+    // ---- Your links between Greek and Hebrew words (see WordLink) ----
+
+    /**
+     * Opens the page of [word], a word linked to the open page's (חֶסֶד on eleos's page), over it:
+     * its back comes back to this page, as it was.
+     */
+    fun openLinkedWord(word: LinkedWord) {
+        val base = _lexiconBaseVerse.value
+        // By its main sense's number, as a word tapped in the Reader is, for its lexicon entry.
+        if (word.number.startsWith("G")) {
+            selectGreekWord(
+                GreekWord(greek = word.word, transliteration = word.transliteration, englishGloss = word.meaning, strongs = word.senseKey),
+                baseVerse = base,
+                openedFromWordPage = true
+            )
+        } else {
+            selectHebrewWord(
+                HebrewWord(hebrew = word.word, transliteration = word.transliteration, englishGloss = word.meaning, strongs = word.senseKey),
+                baseVerse = base,
+                openedFromWordPage = true
+            )
+        }
+    }
+
+    // A word page opened from another's linked words: back is to that page, as it was.
+    private fun backToWordPageBelow(): Boolean {
+        if (!lexiconOpenedFromWordPage) return false
+        val below = wordPagesBelow.lastOrNull() ?: return false
+        lexiconOpenedFromWordPage = false
+        selectGreekWord(null)
+        selectHebrewWord(null)
+        selectTab(below.tab)
+        return true
+    }
+
+    /**
+     * The Greek words, or Hebrew ones when [hebrew], that [query] names (by letters, transliteration,
+     * Strong's number or meaning), for linking one to the open word page's word.
+     */
+    suspend fun wordsToLink(query: String, hebrew: Boolean): List<OriginalWordCard> = repository.wordsToLink(query, hebrew)
+
+    /** Links the open word page's word to the word of the other language numbered [other] (H2617). */
+    fun linkOpenWord(other: String) = changeOpenWordLink(other, link = true)
+
+    /** Removes your link between the open word page's word and the word numbered [other]. */
+    fun unlinkOpenWord(other: String) = changeOpenWordLink(other, link = false)
+
+    private fun changeOpenWordLink(other: String, link: Boolean) {
+        val strongs = _selectedGreekWord.value?.strongs ?: _selectedHebrewWord.value?.strongs ?: return
+        val number = linkNumber(strongs) ?: return
+        val (greek, hebrew) = if (number.startsWith("G")) number to other else other to number
+        viewModelScope.launch {
+            if (link) repository.addWordLink(greek, hebrew) else repository.removeWordLink(greek, hebrew)
+            // The pages under this one show their links and searches again when they're back.
+            wordPagesBelow.forEach { it.searchPreview = null; it.study = null }
+            refreshWordSearchPreview()
+        }
+    }
+
+    // The open word page's links and what its search finds, again, without blanking them meanwhile.
+    private fun refreshWordSearchPreview() {
+        val strongs = _selectedGreekWord.value?.strongs ?: _selectedHebrewWord.value?.strongs ?: return
+        val verse = _lexiconBaseVerse.value
+        val fromWordPage = lexiconOpenedFromWordPage
+        wordSearchPreviewJob?.cancel()
+        wordSearchPreviewJob = viewModelScope.launch {
+            val preview = repository.wordSearchPreview(strongs)
+            val study = studyOf(strongs, verse, fromWordPage)
+            _wordSearchPreview.value = preview
+            _wordStudy.value = study
+        }
+    }
 
     // Opens GreekWordScreen for this word — same "land on a full page,
     // fetch lazily" shape as CrossReferenceScreen/openCrossReferences.
@@ -861,65 +2548,160 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // (used internally by closeGreekWordPage(), and safe to leave as a
     // dedicated no-op path for any future non-navigating "just clear it"
     // caller); baseVerse is only meaningful on that real-selection path.
-    fun selectGreekWord(greekWord: GreekWord?, baseVerse: Verse? = null) {
+    fun selectGreekWord(
+        greekWord: GreekWord?,
+        baseVerse: Verse? = null,
+        openedFromSavedWords: Boolean = false,
+        openedFromWordPage: Boolean = false
+    ) {
+        // A word tapped on a detour from another word's page: that page waits below this one.
+        if (greekWord != null) coverOpenWordPage()
         _selectedGreekWord.value = greekWord
         lexiconLookupJob?.cancel()
         _lexiconResult.value = null
         _isLoadingLexicon.value = false
         if (greekWord == null) return
         if (baseVerse != null) _lexiconBaseVerse.value = baseVerse
+        _lexiconOpenedFromSavedWords.value = openedFromSavedWords
+        lexiconOpenedFromWordPage = openedFromWordPage
 
         _greekWordScrollPosition.value = 0
-        _isLoadingLexicon.value = true
-        lexiconLookupJob = viewModelScope.launch {
-            val result = repository.getLexiconEntry(greekWord.strongs)
-            _lexiconResult.value = result
-            _isLoadingLexicon.value = false
-        }
+        loadGreekLexicon(greekWord)
+        loadWordSearchPreview(greekWord.strongs, baseVerse, openedFromWordPage)
+        // Each word page a step of the trail, closed (or its banner dismissed) to go back from it.
+        _detours.update { it.began(Detour.WORD) }
         selectTab(NavTab.GREEK_WORD)
     }
 
     // GreekWordScreen's own back button — mirrors endCrossReferenceSession()
-    // + selectTab(READER), plus focusing the base verse (see
-    // jumpToLexiconBaseVerse).
+    // + selectTab(READER) when opened from Reader (the common case), or
+    // reopens Saved Words without touching Reader at all when that's where
+    // this detour started (see _lexiconOpenedFromSavedWords's doc) — Search
+    // is hardcoded as the tab underneath since Saved Words is only ever
+    // reachable from there today.
     fun closeGreekWordPage() {
+        // A Return to the page still putting the Reader back does that first.
+        finishReaderRestore()
+        _detours.update { it.left(Detour.WORD) }
+        if (backToWordPageBelow()) return
         selectGreekWord(null)
-        jumpToLexiconBaseVerse()
-        selectTab(NavTab.READER)
+        if (_lexiconOpenedFromSavedWords.value) {
+            _lexiconOpenedFromSavedWords.value = false
+            openSavedWordsScreen()
+            // Search is only reactivated here as the tab underneath Saved
+            // Words (see this function's doc) — same "don't steal the
+            // keyboard from a screen the user isn't actually looking at"
+            // reasoning as returnToSearchResults().
+            _suppressNextSearchAutofocus.value = true
+            selectTab(NavTab.SEARCH)
+        } else {
+            jumpToLexiconBaseVerse()
+            selectTab(NavTab.READER)
+        }
+        rearmWordPageBelow()
     }
 
-    fun selectHebrewWord(hebrewWord: HebrewWord?, baseVerse: Verse? = null) {
+    // Bookmark toggle for GreekWordScreen's Save action — see
+    // BibleRepository.toggleSavedWord's doc. sourceBook/Chapter/Verse come
+    // from _lexiconBaseVerse (the verse this lookup was opened from), the
+    // same anchor closeGreekWordPage uses to jump back.
+    fun toggleSaveCurrentGreekWord() {
+        val word = _selectedGreekWord.value ?: return
+        val foundEntry = (_lexiconResult.value as? LexiconLookupResult.Found)?.entry
+        val baseVerse = _lexiconBaseVerse.value
+        viewModelScope.launch {
+            repository.toggleSavedWord(
+                SavedWordItem(
+                    language = SavedWordLanguage.GREEK,
+                    word = word.greek,
+                    transliteration = word.transliteration,
+                    gloss = word.englishGloss.ifBlank { foundEntry?.gloss.orEmpty() },
+                    definition = foundEntry?.definition.orEmpty(),
+                    morphology = word.morphology,
+                    strongs = word.strongs,
+                    sourceBook = baseVerse?.book.orEmpty(),
+                    sourceChapter = baseVerse?.chapter ?: 0,
+                    sourceVerse = baseVerse?.number ?: 0
+                )
+            )
+        }
+    }
+
+    fun selectHebrewWord(
+        hebrewWord: HebrewWord?,
+        baseVerse: Verse? = null,
+        openedFromSavedWords: Boolean = false,
+        openedFromWordPage: Boolean = false
+    ) {
+        // See selectGreekWord.
+        if (hebrewWord != null) coverOpenWordPage()
         _selectedHebrewWord.value = hebrewWord
         hebrewLexiconLookupJob?.cancel()
         _hebrewLexiconResult.value = null
         _isLoadingHebrewLexicon.value = false
         if (hebrewWord == null) return
         if (baseVerse != null) _lexiconBaseVerse.value = baseVerse
+        _lexiconOpenedFromSavedWords.value = openedFromSavedWords
+        lexiconOpenedFromWordPage = openedFromWordPage
 
         _hebrewWordScrollPosition.value = 0
-        _isLoadingHebrewLexicon.value = true
-        hebrewLexiconLookupJob = viewModelScope.launch {
-            val result = repository.getHebrewLexiconEntry(hebrewWord.strongs)
-            _hebrewLexiconResult.value = result
-            _isLoadingHebrewLexicon.value = false
-        }
+        loadHebrewLexicon(hebrewWord)
+        loadWordSearchPreview(hebrewWord.strongs, baseVerse, openedFromWordPage)
+        // See selectGreekWord.
+        _detours.update { it.began(Detour.WORD) }
         selectTab(NavTab.HEBREW_WORD)
     }
 
-    fun closeHebrewWordPage() {
-        selectHebrewWord(null)
-        jumpToLexiconBaseVerse()
-        selectTab(NavTab.READER)
+    // Bookmark toggle for HebrewWordScreen's Save action — mirrors
+    // toggleSaveCurrentGreekWord above.
+    fun toggleSaveCurrentHebrewWord() {
+        val word = _selectedHebrewWord.value ?: return
+        val foundEntry = (_hebrewLexiconResult.value as? LexiconLookupResult.Found)?.entry
+        val baseVerse = _lexiconBaseVerse.value
+        viewModelScope.launch {
+            repository.toggleSavedWord(
+                SavedWordItem(
+                    language = SavedWordLanguage.HEBREW,
+                    word = word.hebrew,
+                    transliteration = word.transliteration,
+                    gloss = word.englishGloss.ifBlank { foundEntry?.gloss.orEmpty() },
+                    definition = foundEntry?.definition.orEmpty(),
+                    morphology = word.morphology,
+                    strongs = word.strongs,
+                    sourceBook = baseVerse?.book.orEmpty(),
+                    sourceChapter = baseVerse?.chapter ?: 0,
+                    sourceVerse = baseVerse?.number ?: 0
+                )
+            )
+        }
     }
 
-    // Shared by closeGreekWordPage/closeHebrewWordPage and
-    // backToLexiconOriginVerse below: spotlight-jump back to the verse the
-    // lookup was opened from — across book/chapter if a followed citation
-    // moved the Reader elsewhere (see _lexiconBaseVerse's doc) — via the
-    // same real "jump to verse X" path used by cross-reference/search
-    // jumps (see jumpToVerse's doc), rather than just poking
-    // focusedVerseNumber. A no-op if somehow no base verse was recorded,
-    // rather than forcing a jump to nothing.
+    // Mirrors closeGreekWordPage's origin-aware branch above.
+    fun closeHebrewWordPage() {
+        finishReaderRestore()
+        _detours.update { it.left(Detour.WORD) }
+        if (backToWordPageBelow()) return
+        selectHebrewWord(null)
+        if (_lexiconOpenedFromSavedWords.value) {
+            _lexiconOpenedFromSavedWords.value = false
+            openSavedWordsScreen()
+            // See closeGreekWordPage's matching comment.
+            _suppressNextSearchAutofocus.value = true
+            selectTab(NavTab.SEARCH)
+        } else {
+            jumpToLexiconBaseVerse()
+            selectTab(NavTab.READER)
+        }
+        rearmWordPageBelow()
+    }
+
+    // Shared by closeGreekWordPage/closeHebrewWordPage: spotlight-jump back
+    // to the verse the lookup was opened from — across book/chapter if a
+    // followed citation moved the Reader elsewhere (see _lexiconBaseVerse's
+    // doc) — via the same real "jump to verse X" path used by
+    // cross-reference/search jumps (see jumpToVerse's doc), rather than just
+    // poking focusedVerseNumber. A no-op if somehow no base verse was
+    // recorded, rather than forcing a jump to nothing.
     private fun jumpToLexiconBaseVerse() {
         val base = _lexiconBaseVerse.value
         _lexiconBaseVerse.value = null
@@ -929,30 +2711,67 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // System back while Reader shows the "Return to Greek/Hebrew word"
-    // banner — undoes the whole lexicon detour and lands back on the verse
-    // the word lookup was originally opened from, rather than the lexicon
-    // definition page (which is what the banner's own Return button does —
-    // see returnToLexicon()). That's system back's conventional meaning
-    // ("take me back to where I was"), distinct from the button's
-    // deliberate "let me pick another reference from here" — see
-    // MainActivity's back-handling comment for the parallel
-    // cross-reference case. Also clears whichever word was selected so a
-    // stray later tab switch into Greek/Hebrew word doesn't resurrect a
-    // stale definition.
-    fun backToLexiconOriginVerse() {
-        _lexiconReturnTab.value = null
-        selectGreekWord(null)
-        selectHebrewWord(null)
-        jumpToLexiconBaseVerse()
-    }
+    // Which screen Cross References was opened from: Reader (a verse's
+    // cross-reference marker) or Verse Scroll (its links button). Leaving
+    // the page goes back there.
+    private var crossReferenceOrigin = NavTab.READER
+
+    // Reader's own position when Cross References was opened from somewhere
+    // else — the source verse then isn't a place the Reader ever was, so
+    // the detour restores this instead (see returnToCrossReferences).
+    private val _crossReferenceReaderAnchor = MutableStateFlow<ReaderScrollAnchor?>(null)
+
+    // Ends the session once a closed page is off screen (see
+    // closeCrossReferences). Following a reference on the page before then
+    // keeps the session instead (see keepCrossReferences); anything else
+    // that needs what's below it ends it then and there (see
+    // settleCrossReferences).
+    private var crossReferenceSessionEndJob: Job? = null
+
+    // The open list's lookup, dropped if the list is left before it's in.
+    private var crossReferenceListJob: Job? = null
+
+    // A list opened from a verse a list's banner is up on — one reached by
+    // following a reference, its own references opened (backlog 65): a
+    // detour of its own. The list before it waits here, newest last, as it
+    // was, to be back with its banner once this one is over (see
+    // endCrossReferenceSession) — so Back goes back through every list
+    // followed, not just the last.
+    private class CrossReferenceDetour(
+        val list: List<CrossReferenceItem>?,
+        val source: Verse?,
+        val origin: NavTab,
+        val readerAnchor: ReaderScrollAnchor?,
+        val scrollIndex: Int,
+        val scrollOffset: Int,
+        val lastTapped: String?
+    )
 
     // Opens CrossReferenceScreen for this verse — same shape as a search:
     // fetch the list, land on the page. Remember the verse the xrefs were
     // opened *from*, independent of _selectedVerse — the dagger marker
     // (onCrossReferenceMarkerClick) opens xrefs without ever selecting the
     // verse.
-    fun openCrossReferences(verse: Verse) {
+    fun openCrossReferences(verse: Verse, origin: NavTab = NavTab.READER) {
+        finishReaderRestore()
+        settleCrossReferences()
+        if (_crossReferenceReturnAvailable.value) {
+            crossReferenceDetoursBelow += CrossReferenceDetour(
+                list = _crossReferenceList.value,
+                source = _crossReferenceSourceVerse.value,
+                origin = crossReferenceOrigin,
+                readerAnchor = _crossReferenceReaderAnchor.value,
+                scrollIndex = _crossReferenceScrollIndex.value,
+                scrollOffset = _crossReferenceScrollOffset.value,
+                lastTapped = _crossReferenceLastTappedKey.value
+            )
+            // This list's own banner is up once a reference is followed from it.
+            _crossReferenceReturnAvailable.value = false
+        }
+        _detours.update { it.began(Detour.CROSS_REFERENCES) }
+        crossReferenceOrigin = origin
+        _crossReferenceReaderAnchor.value = null
+        if (origin != NavTab.READER) captureReaderSourceVerseIfNeeded(_crossReferenceReaderAnchor)
         _crossReferenceSourceVerse.value = verse
         // Reset to "loading" (null) rather than leaving a previous verse's
         // list on screen — otherwise re-opening for a different verse
@@ -961,7 +2780,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _crossReferenceList.value = null
         _crossReferenceScrollIndex.value = 0
         _crossReferenceScrollOffset.value = 0
-        viewModelScope.launch {
+        _crossReferenceLastTappedKey.value = null
+        crossReferenceListJob?.cancel()
+        crossReferenceListJob = viewModelScope.launch {
             _crossReferenceList.value = repository.getCrossReferences(verse.book, verse.chapter, verse.number)
         }
         selectTab(NavTab.CROSS_REFERENCES)
@@ -969,50 +2790,79 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // Hops back to CrossReferenceScreen from the Reader's "Return to cross
     // references" banner — same scroll position, same list. Mirrors
-    // returnToSearchResults(). This is the banner's own Return button;
-    // system back does something different — see
-    // backToCrossReferenceSourceVerse below.
+    // returnToSearchResults(). The banner's Return button, and system back
+    // (backlog 65: the list first, then the verse it was opened from).
+    // See returnToStudied's doc (MainViewModel.kt) for why this restores
+    // currentBook/currentChapter — same isDetourActive()/persisted-
+    // resume-position bug, same fix. Doesn't consume _crossReferenceSourceVerse
+    // — endCrossReferenceSession still needs it for a full exit from the
+    // cross-reference session later.
     fun returnToCrossReferences() {
-        _crossReferenceReturnAvailable.value = false
-        selectTab(NavTab.CROSS_REFERENCES)
-    }
-
-    // System back while Reader shows the "Return to cross references"
-    // banner — undoes the whole cross-reference detour and lands back on
-    // the verse reading started from (e.g. Romans 2:3), rather than the
-    // cross-reference list (Romans 11:2's references), which is what the
-    // banner's own Return button goes to. That's system back's
-    // conventional meaning ("take me back to where I was"), distinct from
-    // the button's deliberate "let me pick another reference from here."
-    // Ends the session too, same as dismissCrossReferenceReturnBanner():
-    // there's no list left to come back to once you've backed out past it.
-    fun backToCrossReferenceSourceVerse() {
-        val source = _crossReferenceSourceVerse.value
-        _crossReferenceReturnAvailable.value = false
-        endCrossReferenceSession()
-        if (source != null) {
-            jumpToVerse(source.book, source.chapter, source.number)
-            _isBlurModeEnabled.value = false
+        settleCrossReferences()
+        leaveReaderThenRestore(NavTab.CROSS_REFERENCES) {
+            _crossReferenceReturnAvailable.value = false
+            val anchor = _crossReferenceReaderAnchor.value
+            if (anchor != null) jumpToVerse(anchor.book, anchor.chapter, anchor.verse, focusVerse = false)
+            else _crossReferenceSourceVerse.value?.let { jumpToVerse(it.book, it.chapter, it.number) }
         }
     }
 
-    // "Cancel" on the banner — end the session (mirrors
-    // dismissSearchReturnBanner()/endSearchSession()) rather than just
-    // hiding the banner and leaving a stale list around for next time.
-    fun dismissCrossReferenceReturnBanner() {
-        _crossReferenceReturnAvailable.value = false
+    // The page's own back arrow, and system back on it: back to whichever
+    // screen opened it, where the list before it, if this one was opened
+    // from a verse reached by that one, shows its banner again — up as the
+    // Reader comes back, its list put back once this page is gone. With no
+    // list before it, no banner is left behind to a list that's gone. The
+    // session ends only once the page is off screen (tab changes are
+    // animated) — ended first, it emptied the page while it was still
+    // fading out.
+    fun closeCrossReferences() {
+        // Its page already going: the one tap is enough.
+        if (crossReferenceSessionEndJob != null) return
+        selectTab(crossReferenceOrigin)
+        _detours.update { it.left(Detour.CROSS_REFERENCES) }
+        _crossReferenceReturnAvailable.value = crossReferenceDetoursBelow.isNotEmpty()
+        crossReferenceSessionEndJob = viewModelScope.launch {
+            delay(TAB_CHANGE_MS)
+            crossReferenceSessionEndJob = null
+            endCrossReferenceSession()
+        }
+    }
+
+    // A closed list's page still going (see closeCrossReferences): its
+    // session ended now, the list before it back, for something done with that.
+    private fun settleCrossReferences() {
+        val job = crossReferenceSessionEndJob ?: return
+        job.cancel()
+        crossReferenceSessionEndJob = null
         endCrossReferenceSession()
     }
 
-    // Ends the whole cross-reference session: list, source verse, scroll
-    // position, everything reset. Called when the user explicitly leaves
-    // CrossReferenceScreen via its own back button, or dismisses the
-    // "Return to cross references" banner.
-    fun endCrossReferenceSession() {
-        _crossReferenceList.value = null
-        _crossReferenceSourceVerse.value = null
-        _crossReferenceScrollIndex.value = 0
-        _crossReferenceScrollOffset.value = 0
+    // A reference followed on a closed list's page as it goes: that list
+    // stays after all.
+    private fun keepCrossReferences() {
+        val job = crossReferenceSessionEndJob ?: return
+        job.cancel()
+        crossReferenceSessionEndJob = null
+        _detours.update { it.began(Detour.CROSS_REFERENCES) }
+    }
+
+    // Ends the newest cross-reference session: list, source verse, scroll
+    // position, everything reset — or, when its list was opened from a
+    // verse reached by following another's, that one put back as it was,
+    // banner up. Called once the user has left CrossReferenceScreen
+    // (closeCrossReferences), or by a banner's Cancel (dismissDetours).
+    private fun endCrossReferenceSession() {
+        crossReferenceListJob?.cancel()
+        crossReferenceListJob = null
+        val below = crossReferenceDetoursBelow.removeLastOrNull()
+        crossReferenceOrigin = below?.origin ?: NavTab.READER
+        _crossReferenceReaderAnchor.value = below?.readerAnchor
+        _crossReferenceList.value = below?.list
+        _crossReferenceSourceVerse.value = below?.source
+        _crossReferenceScrollIndex.value = below?.scrollIndex ?: 0
+        _crossReferenceScrollOffset.value = below?.scrollOffset ?: 0
+        _crossReferenceLastTappedKey.value = below?.lastTapped
+        _crossReferenceReturnAvailable.value = below != null
     }
 
     fun toggleCompletedVerse(book: String, chapter: Int, verse: Int) {
@@ -1021,62 +2871,178 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // Used by the Studied screen's multi-select mode (long-press to enter,
-    // tap to select, then remove) — removes rather than toggles, since a
-    // bulk action should never re-add an already-removed verse.
-    fun removeCompletedVerses(items: List<CompletedVerseItem>) {
+    /**
+     * A change that can be taken back, while its message shows: to what's studied (a verse
+     * unmarked by a long-press, a chapter marked or unmarked, everything cleared), or a note
+     * deleted. [id] tells one from the next.
+     */
+    class ChangeUndo(val id: Long, val message: String, internal val undo: suspend () -> Unit)
+
+    private val _changeUndo = MutableStateFlow<ChangeUndo?>(null)
+    val changeUndo: StateFlow<ChangeUndo?> = _changeUndo.asStateFlow()
+    private var changeUndoCount = 0L
+
+    private fun offerChangeUndo(message: String, undo: suspend () -> Unit) {
+        _changeUndo.value = ChangeUndo(++changeUndoCount, message, undo)
+    }
+
+    fun undoChange(id: Long) {
+        val change = _changeUndo.value?.takeIf { it.id == id } ?: return
+        _changeUndo.value = null
+        viewModelScope.launch { change.undo() }
+    }
+
+    fun dismissChangeUndo(id: Long) {
+        if (_changeUndo.value?.id == id) _changeUndo.value = null
+    }
+
+    /** The end of a chapter's "Mark … studied": the verses of it not yet studied, marked. */
+    fun markChapterStudied(book: String, chapter: Int) {
         viewModelScope.launch {
-            items.forEach { repository.removeCompletedVerse(it.book, it.chapter, it.verse) }
+            val verses = (1..repository.getVerseCount(book, chapter)).toList()
+            val added = repository.markCompletedVerses(book, chapter, verses)
+            if (added.isNotEmpty()) offerChangeUndo("Marked $book $chapter studied") { repository.unmarkCompletedVerses(added) }
         }
     }
 
-    fun setHighlightColor(book: String, chapter: Int, verse: Int, colorHex: String) {
+    /** Every studied verse of the chapter, unmarked. */
+    fun unmarkChapterStudied(book: String, chapter: Int) {
         viewModelScope.launch {
-            if (colorHex.isEmpty()) {
-                repository.removeHighlight(book, chapter, verse)
-            } else {
-                repository.setHighlight(book, chapter, verse, colorHex)
+            val removed = repository.unmarkCompletedChapter(book, chapter)
+            if (removed.isNotEmpty()) offerChangeUndo("Unmarked $book $chapter") { repository.restoreCompletedVerses(removed) }
+        }
+    }
+
+    /** The Studied page's "Start over": no verse studied any more. */
+    fun clearAllStudied() {
+        viewModelScope.launch {
+            val removed = repository.clearAllCompletedVerses()
+            if (removed.isNotEmpty()) {
+                val count = if (removed.size == 1) "1 studied verse" else "${StudiedProgress.count(removed.size)} studied verses"
+                offerChangeUndo("Cleared $count") { repository.restoreCompletedVerses(removed) }
             }
+        }
+    }
+
+    // A verse can be highlighted in up to three colors (see
+    // data/Highlights.kt). A swatch on the verse toolbar puts its color on
+    // or takes it off; the toolbar deliberately stays open — a fresh color
+    // can optionally be followed by a quick note (see addHighlightQuickNote)
+    // right in the same toolbar, without a separate detour into the full
+    // Note Editor. Dismisses the same way any other verse-selection state
+    // already does: the toolbar's own Close button, or tapping the verse
+    // again.
+    fun toggleHighlightColor(book: String, chapter: Int, verse: Int, colorHex: String) {
+        viewModelScope.launch { repository.toggleHighlightColor(book, chapter, verse, colorHex) }
+    }
+
+    fun addHighlightColor(book: String, chapter: Int, verse: Int, colorHex: String) {
+        viewModelScope.launch { repository.addHighlightColor(book, chapter, verse, colorHex) }
+    }
+
+    fun removeHighlightColor(book: String, chapter: Int, verse: Int, colorHex: String) {
+        viewModelScope.launch { repository.removeHighlightColor(book, chapter, verse, colorHex) }
+    }
+
+    // Clear: every color off the verse, and the toolbar closes.
+    fun clearHighlight(book: String, chapter: Int, verse: Int) {
+        viewModelScope.launch {
+            repository.removeHighlight(book, chapter, verse)
             _selectedVerse.value = null
         }
     }
 
-    // ---- Highlight color management (labeled colors, "option b" preset
-    // palette instead of a free-form picker — see model/HighlightColors.kt) ----
-
-    private val _showManageHighlightColors = MutableStateFlow(false)
-    val showManageHighlightColors: StateFlow<Boolean> = _showManageHighlightColors.asStateFlow()
-
-    fun setShowManageHighlightColors(show: Boolean) {
-        _showManageHighlightColors.value = show
+    // "Add a quick note" row on the verse action toolbar, shown once a
+    // highlight is active and the verse has no notes yet — creates a real
+    // NoteItem (tagged with the highlight color's own label, linked to this
+    // verse) rather than a separate, duplicate content store, and links it
+    // back via HighlightItem.noteId so the Highlighted Verses browser can
+    // show a preview of it. Kept out of the full Note Editor screen
+    // deliberately: this is meant to stay a one-line "why did I mark this"
+    // comment, not a detour into title/tags/full editor for what's usually
+    // a single sentence.
+    fun addHighlightQuickNote(
+        book: String,
+        chapter: Int,
+        verse: Int,
+        verseText: String,
+        colorHex: String,
+        colorLabel: String,
+        noteText: String
+    ) {
+        val trimmed = noteText.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val noteId = System.currentTimeMillis()
+            repository.saveNote(
+                id = noteId,
+                title = "",
+                text = trimmed,
+                noteDate = "",
+                refs = listOf(NoteReference(book, chapter, verse, verseText)),
+                tags = listOf("Highlighted Verse", colorLabel)
+            )
+            // The note belongs to that one color of the verse's highlight.
+            repository.addHighlightColor(book, chapter, verse, colorHex, noteId = noteId)
+        }
     }
 
-    fun addHighlightColor(label: String, colorHex: String) {
-        viewModelScope.launch { repository.addHighlightColor(label, colorHex) }
-    }
-
+    // Rename a highlight color's label — the one piece of the old "Manage
+    // Highlight Colors" flow kept after the rest (add/delete/enable-disable)
+    // was removed in favor of the fixed palette; see model/HighlightColors.kt.
     fun renameHighlightColor(colorHex: String, newLabel: String) {
         viewModelScope.launch { repository.renameHighlightColor(colorHex, newLabel) }
     }
 
-    fun setHighlightColorEnabled(colorHex: String, enabled: Boolean) {
-        viewModelScope.launch { repository.setHighlightColorEnabled(colorHex, enabled) }
-    }
+    // Which tab NoteReaderScreen was opened from — the Notes tab (tapping a
+    // note card there) or straight from Reader (the verse action toolbar's
+    // "View notes", when a verse has exactly one existing note and there's
+    // no need to detour through the Notes list at all). returnToNote()
+    // needs this: following a verse mention out of a note that was opened
+    // the second way, then coming back, previously always switched to the
+    // Notes tab regardless — dropping the user somewhere they'd never
+    // actually visited instead of back on Reader where they started.
+    private val _noteReaderOriginTab = MutableStateFlow(NavTab.NOTES)
 
-    fun recolorHighlightColor(oldHex: String, newHex: String) {
-        viewModelScope.launch { repository.recolorHighlightColor(oldHex, newHex) }
-    }
-
-    fun deleteHighlightColor(colorHex: String) {
-        viewModelScope.launch { repository.deleteHighlightColor(colorHex) }
-    }
-
-    fun openNoteReader(note: NoteItem) {
+    fun openNoteReader(note: NoteItem, originTab: NavTab = NavTab.NOTES) {
+        _noteReaderOriginTab.value = originTab
         _noteToRead.value = note
     }
 
     fun closeNoteReader() {
         _noteToRead.value = null
+    }
+
+    /**
+     * The note page's own back (its arrow, the phone's Back, or Edit): the page closed. Over the Reader
+     * or Verse Scroll, come back to by "Return to note", that's where its detour started, so it's over
+     * (backlog 65): the Reader is back on the verse it went back to, and the detour before it, if any,
+     * shows its banner. Over Notes, it's over once Notes is left (see backToNotesSourceVerse).
+     */
+    fun leaveNoteReader() {
+        finishReaderRestore()
+        val detourOver = _noteToRead.value != null && _noteReaderOriginTab.value != NavTab.NOTES &&
+            _noteReturnItem.value == null && _notesSourceVerse.value != null
+        closeNoteReader()
+        if (detourOver) endNoteDetour()
+    }
+
+    // A widget shortcut lands on its own destination, so the pages that
+    // slide up over the tabs close first: a note being written or read, Tags,
+    // Saved Words, the book picker, a word or verse-mention preview. Left open
+    // from before the app went to the background, they covered the very tab
+    // the shortcut had just opened. A note being written is saved as it is
+    // (closing it saves it, as Back does), with any verses picked for it so
+    // far if + Verse had it picking in the Reader.
+    fun closePagesOverTabs() {
+        if (_readerPickMode.value != ReaderPickMode.NONE) finishPicking()
+        if (_noteDraft.value != null) closeNoteEditor()
+        closeNoteReader()
+        closeTagsScreen()
+        closeSavedWordsScreen()
+        setShowBookPicker(false)
+        dismissEnglishWordSheet()
+        closeVerseMentionPreview()
     }
 
     // Opens the editor directly for a single known verse (from the verse
@@ -1088,26 +3054,117 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // goes through startNotePicking() below, matching Capacitor's
     // startNewNoteFromScratch().
     fun openNoteEditor(note: NoteItem? = null, defaultVerse: Verse? = null) {
-        if (note != null) {
-            _noteToEdit.value = note
-        } else if (defaultVerse != null) {
-            _noteToEdit.value = NoteItem(
+        val item = note ?: defaultVerse?.let { v ->
+            NoteItem(
                 id = 0,
-                book = defaultVerse.book,
-                chapter = defaultVerse.chapter,
-                verse = defaultVerse.number,
-                verseText = defaultVerse.text,
                 text = "",
-                refs = listOf(NoteReference(defaultVerse.book, defaultVerse.chapter, defaultVerse.number, defaultVerse.text)),
+                noteDate = todayDateString(),
+                refs = listOf(NoteReference(v.book, v.chapter, v.number, v.text)),
                 tags = emptyList()
             )
-        }
+        } ?: return
+        startDraft(item)
         _showNoteEditor.value = true
     }
 
+    // How long after a change stops a note being written is saved.
+    private val noteAutosaveMs = 800L
+    private val draftSaving = Mutex()
+    private var draftWatch: Job? = null
+
+    // A note opened to write in, saved a moment after each change to it stops.
+    private fun startDraft(item: NoteItem) {
+        val draft = NoteDraft(item)
+        _noteDraft.value = draft
+        draftWatch?.cancel()
+        draftWatch = viewModelScope.launch {
+            snapshotFlow { draft.key() }.drop(1).collectLatest {
+                delay(noteAutosaveMs)
+                saveDraft(draft)
+            }
+        }
+    }
+
+    // Saves what's written, unless it's nothing or nothing's changed since the last save. A new note
+    // gets its id the first time, kept for every save after.
+    private suspend fun saveDraft(draft: NoteDraft) = draftSaving.withLock {
+        if (draft.isEmpty()) return@withLock
+        val key = draft.key()
+        if (key == draft.savedKey) return@withLock
+        val body = draft.body.note
+        val refs = draft.refs.map { repository.resolveNoteReference(it) }
+        draft.id = repository.saveNote(
+            id = draft.id,
+            title = draft.title,
+            text = body.plainText(),
+            noteDate = draft.date,
+            refs = refs,
+            tags = draft.tags,
+            richText = body.toDocument().toJson()
+        )
+        draft.savedKey = key
+    }
+
+    /**
+     * Back from the note being written: it's saved and the page closes. Emptied, a note there before
+     * goes (with Undo), and one started now just isn't kept.
+     */
     fun closeNoteEditor() {
         _showNoteEditor.value = false
-        _noteToEdit.value = null
+        val draft = _noteDraft.value ?: return
+        endDraft()
+        viewModelScope.launch {
+            if (!draft.isEmpty()) {
+                saveDraft(draft)
+                return@launch
+            }
+            val removed = draftSaving.withLock { if (draft.id > 0) repository.deleteNote(draft.id) else null } ?: return@launch
+            if (!draft.isNew) offerChangeUndo("Empty note deleted") { repository.restoreNote(removed) }
+        }
+    }
+
+    private fun endDraft() {
+        draftWatch?.cancel()
+        draftWatch = null
+        _noteDraft.value = null
+        _selectedVerse.value = null
+    }
+
+    /** The menu's Discard changes: the note back as it was opened; one started now, not kept. */
+    fun discardNoteDraft() {
+        _showNoteEditor.value = false
+        val draft = _noteDraft.value ?: return
+        endDraft()
+        viewModelScope.launch {
+            draftSaving.withLock {
+                if (draft.isNew) {
+                    if (draft.id > 0) repository.deleteNote(draft.id)
+                } else {
+                    repository.restoreNote(draft.original)
+                }
+            }
+        }
+    }
+
+    /** The menu's Delete note: saved as it stands first, so Undo brings back the latest. */
+    fun deleteNoteDraft() {
+        _showNoteEditor.value = false
+        val draft = _noteDraft.value ?: return
+        endDraft()
+        viewModelScope.launch {
+            if (!draft.isEmpty()) saveDraft(draft)
+            val removed = draftSaving.withLock { if (draft.id > 0) repository.deleteNote(draft.id) else null } ?: return@launch
+            val name = removed.title.ifBlank { "Note" }
+            offerChangeUndo("Deleted \u201c${name.take(40)}\u201d") { repository.restoreNote(removed) }
+        }
+    }
+
+    /** A tick box on the note page ticked or unticked: the note saved with it. */
+    fun toggleNoteCheck(note: NoteItem, para: Int) {
+        viewModelScope.launch {
+            val body = NoteEditing.toggleChecked(NoteDraft.bodyOf(note), para)
+            repository.saveNote(note.id, note.title, body.plainText(), note.noteDate, note.refs, note.tags, body.toDocument().toJson())
+        }
     }
 
     // ---- Reader "picking mode" — the banner overlay that lets the user tap
@@ -1123,7 +3180,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val pickBannerMessage: StateFlow<String> = _pickBannerMessage.asStateFlow()
 
     // Verses tapped so far in the current note-picking session. Held
-    // separately from _noteToEdit so Cancel can discard them without
+    // separately from the note being written so Cancel can discard them without
     // touching a draft that's being resumed (see pickModeResumesEditor).
     private val _pickedNoteRefs = MutableStateFlow<List<NoteReference>>(emptyList())
     val pickedNoteRefs: StateFlow<List<NoteReference>> = _pickedNoteRefs.asStateFlow()
@@ -1157,33 +3214,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // Notes tab "+" — brand-new note, nothing picked yet, editor not shown
-    // until Done. Matches startNewNoteFromScratch().
-    fun startNotePicking() {
-        pickBannerResetJob?.cancel()
-        pickModeResumesEditor = false
-        _pickedNoteRefs.value = emptyList()
-        _showNoteEditor.value = false
-        _noteToEdit.value = null
-        _pickBannerMessage.value = "Tap verses to add — or tap Done to write without one"
-        _readerPickMode.value = ReaderPickMode.NOTE_PICK
-        // Picking requires reading verse text to know what you're tapping —
-        // blur mode would make that impossible.
-        _isBlurModeEnabled.value = false
-        clearVerseFocus()
-        selectTab(NavTab.READER)
+    /** Notes tab "+": a new note, open to write in, dated today; verses are added from inside it (+ Verse). */
+    fun startNewNote() {
+        openNoteEditor(NoteItem(id = 0, noteDate = todayDateString()))
     }
 
-    // "+ Add another verse" inside an in-progress draft. `draft` is the
-    // editor's current unsaved state (title/text/date/tags/refs as typed so
-    // far) — held onto so it can be restored once picking finishes. Matches
-    // the neAddRef click handler, which hides the editor without clearing
-    // draftNote.
-    fun addAnotherVerseToDraft(draft: NoteItem) {
+    // "+ Verse" on the note being written: the page steps aside for the Reader to pick verses in,
+    // the note kept as it is (and saved now, in case the app's closed meanwhile), and comes back
+    // with them added.
+    fun addVerseToDraft() {
+        val draft = _noteDraft.value ?: return
+        viewModelScope.launch { saveDraft(draft) }
         pickBannerResetJob?.cancel()
         pickModeResumesEditor = true
         _pickedNoteRefs.value = emptyList()
-        _noteToEdit.value = draft
         _showNoteEditor.value = false
         _pickBannerMessage.value = "Adding to note \u2014 tap a verse"
         _readerPickMode.value = ReaderPickMode.NOTE_PICK
@@ -1220,13 +3264,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val wasCompleted = completedVerses.value.any {
             it.book == verse.book && it.chapter == verse.chapter && it.verse == verse.number
         }
-        toggleCompletedVerse(verse.book, verse.chapter, verse.number)
         if (wasCompleted) {
             // Long-pressed an already-completed verse — nothing left
             // selected this session, so close immediately like a
-            // single-verse quick-toggle.
+            // single-verse quick-toggle, and say what happened, with an undo.
             _readerPickMode.value = ReaderPickMode.NONE
+            viewModelScope.launch {
+                val removed = repository.toggleCompletedVerse(verse.book, verse.chapter, verse.number) ?: return@launch
+                offerChangeUndo("Unmarked ${verse.book} ${verse.chapter}:${verse.number}") {
+                    repository.restoreCompletedVerses(listOf(removed))
+                }
+            }
         } else {
+            toggleCompletedVerse(verse.book, verse.chapter, verse.number)
             studyPickSessionVerses.add(key)
         }
     }
@@ -1236,13 +3286,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         when (_readerPickMode.value) {
             ReaderPickMode.NOTE_PICK -> {
                 val alreadyOnDraft = pickModeResumesEditor &&
-                    (_noteToEdit.value?.refs?.any { it.book == verse.book && it.chapter == verse.chapter && it.verse == verse.number } == true)
+                    (_noteDraft.value?.refs?.any { it.book == verse.book && it.chapter == verse.chapter && it.verse == verse.number } == true)
                 val alreadyPicked = _pickedNoteRefs.value.any {
                     it.book == verse.book && it.chapter == verse.chapter && it.verse == verse.number
                 }
                 val label = "${verse.book} ${verse.chapter}:${verse.number}"
-                val revertTo = if (pickModeResumesEditor) "Adding to note \u2014 tap a verse"
-                    else "Tap verses to add \u2014 or tap Done to write without one"
+                val revertTo = notePickHint()
                 when {
                     alreadyPicked -> {
                         // Tapped again this session — unselect it.
@@ -1255,10 +3304,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         // Already part of the draft from before this picking
                         // session (e.g. resumed via "+ Add another verse") —
                         // tapping it again removes it from the draft too.
-                        _noteToEdit.value = _noteToEdit.value?.let { draft ->
-                            draft.copy(refs = draft.refs.filterNot {
+                        _noteDraft.value?.let { draft ->
+                            draft.refs = draft.refs.filterNot {
                                 it.book == verse.book && it.chapter == verse.chapter && it.verse == verse.number
-                            })
+                            }
                         }
                         setPickBanner("Removed $label", revertTo)
                     }
@@ -1292,6 +3341,153 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // ---- A group printed together acts as one (backlog 56): [verses] are its verses, or one verse ----
+
+    private fun rangeLabel(verses: List<Verse>): String {
+        val first = verses.first()
+        return "${first.book} ${first.chapter}:${first.number}" + if (verses.size > 1) "\u2013${verses.last().number}" else ""
+    }
+
+    private fun isStudied(v: Verse) = completedVerses.value.any { it.book == v.book && it.chapter == v.chapter && it.verse == v.number }
+
+    /** A color on all of [verses], or off them all if it's on the first. */
+    fun toggleHighlightColorOn(verses: List<Verse>, colorHex: String) {
+        val first = verses.firstOrNull() ?: return
+        if (verses.size == 1) return toggleHighlightColor(first.book, first.chapter, first.number, colorHex)
+        viewModelScope.launch {
+            val on = highlights.first().onVerse(first.book, first.chapter, first.number).any { it.colorHex.equals(colorHex, ignoreCase = true) }
+            for (v in verses) {
+                if (on) repository.removeHighlightColor(v.book, v.chapter, v.number, colorHex)
+                else repository.addHighlightColor(v.book, v.chapter, v.number, colorHex)
+            }
+        }
+    }
+
+    /** Every color off all of [verses], and the toolbar closes. */
+    fun clearHighlights(verses: List<Verse>) {
+        viewModelScope.launch {
+            for (v in verses) repository.removeHighlight(v.book, v.chapter, v.number)
+            _selectedVerse.value = null
+        }
+    }
+
+    /** A quick note on all of [verses], one note for them all, with their color. */
+    fun addHighlightQuickNote(verses: List<Verse>, colorHex: String, colorLabel: String, noteText: String) {
+        val first = verses.firstOrNull() ?: return
+        if (verses.size == 1) return addHighlightQuickNote(first.book, first.chapter, first.number, first.text, colorHex, colorLabel, noteText)
+        val trimmed = noteText.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val noteId = System.currentTimeMillis()
+            repository.saveNote(
+                id = noteId,
+                title = "",
+                text = trimmed,
+                noteDate = "",
+                refs = verses.map { NoteReference(it.book, it.chapter, it.number, it.text) },
+                tags = listOf("Highlighted Verse", colorLabel)
+            )
+            for (v in verses) repository.addHighlightColor(v.book, v.chapter, v.number, colorHex, noteId = noteId)
+        }
+    }
+
+    /** A new note on all of [verses]. */
+    fun openNoteEditor(defaultVerses: List<Verse>) {
+        if (defaultVerses.size <= 1) return openNoteEditor(defaultVerse = defaultVerses.firstOrNull())
+        startDraft(
+            NoteItem(
+                id = 0,
+                text = "",
+                noteDate = todayDateString(),
+                refs = defaultVerses.map { NoteReference(it.book, it.chapter, it.number, it.text) },
+                tags = emptyList()
+            )
+        )
+        _showNoteEditor.value = true
+    }
+
+    /** A long press on a group: all its verses marked studied, or, if the first was, all unmarked (with an undo). */
+    fun startStudyPickingFromLongPress(verses: List<Verse>) {
+        if (verses.size <= 1) return verses.firstOrNull()?.let { startStudyPickingFromLongPress(it) } ?: Unit
+        _readerPickMode.value = ReaderPickMode.STUDY_PICK
+        _pickBannerMessage.value = "Tap verses to mark studied \u2014 tap again to unmark"
+        _isBlurModeEnabled.value = false
+        studyPickSessionVerses.clear()
+        clearVerseFocus()
+        if (isStudied(verses.first())) {
+            _readerPickMode.value = ReaderPickMode.NONE
+            val label = rangeLabel(verses)
+            viewModelScope.launch {
+                val removed = verses.filter(::isStudied).mapNotNull { repository.toggleCompletedVerse(it.book, it.chapter, it.number) }
+                if (removed.isNotEmpty()) offerChangeUndo("Unmarked $label") { repository.restoreCompletedVerses(removed) }
+            }
+        } else {
+            for (v in verses) {
+                if (!isStudied(v)) toggleCompletedVerse(v.book, v.chapter, v.number)
+                studyPickSessionVerses.add(Triple(v.book, v.chapter, v.number))
+            }
+        }
+    }
+
+    /** A tap on a group while picking verses: all its verses added (or marked), or taken off if the first was. */
+    fun onPickModeVersesTap(verses: List<Verse>) {
+        if (verses.size <= 1) return verses.firstOrNull()?.let { onPickModeVerseTap(it) } ?: Unit
+        fun NoteReference.isOneOf() = verses.any { it.book == book && it.chapter == chapter && it.number == verse }
+        when (_readerPickMode.value) {
+            ReaderPickMode.NOTE_PICK -> {
+                val draftRefs = if (pickModeResumesEditor) _noteDraft.value?.refs.orEmpty() else emptyList()
+                fun has(v: Verse) = (_pickedNoteRefs.value + draftRefs).any { it.book == v.book && it.chapter == v.chapter && it.verse == v.number }
+                val label = rangeLabel(verses)
+                val revertTo = notePickHint()
+                if (has(verses.first())) {
+                    _pickedNoteRefs.value = _pickedNoteRefs.value.filterNot { it.isOneOf() }
+                    if (pickModeResumesEditor) _noteDraft.value?.let { draft -> draft.refs = draft.refs.filterNot { it.isOneOf() } }
+                    setPickBanner("Removed $label", revertTo)
+                } else {
+                    _pickedNoteRefs.value = _pickedNoteRefs.value +
+                        verses.filterNot(::has).map { NoteReference(it.book, it.chapter, it.number, it.text) }
+                    setPickBanner("Added $label", revertTo)
+                }
+            }
+            ReaderPickMode.STUDY_PICK -> {
+                val wasStudied = isStudied(verses.first())
+                for (v in verses) {
+                    if (isStudied(v) == wasStudied) toggleCompletedVerse(v.book, v.chapter, v.number)
+                    val key = Triple(v.book, v.chapter, v.number)
+                    if (wasStudied) studyPickSessionVerses.remove(key) else studyPickSessionVerses.add(key)
+                }
+                if (wasStudied && studyPickSessionVerses.isEmpty()) _readerPickMode.value = ReaderPickMode.NONE
+            }
+            ReaderPickMode.NONE -> Unit
+        }
+    }
+
+    private fun notePickHint() = if (pickModeResumesEditor) "Adding to note \u2014 tap a verse"
+        else "Tap verses to add \u2014 or tap Done to write without one"
+
+    /** The banner's Whole chapter: the chapter on the page added to the note as one passage ("John 3"), or taken off. */
+    fun pickWholeChapter() {
+        if (_readerPickMode.value != ReaderPickMode.NOTE_PICK) return
+        val book = _currentBook.value
+        val chapter = _currentChapter.value
+        fun isIt(r: NoteReference) = r.book == book && r.chapter == chapter && r.verse == 0
+        val draft = _noteDraft.value
+        when {
+            _pickedNoteRefs.value.any(::isIt) -> {
+                _pickedNoteRefs.value = _pickedNoteRefs.value.filterNot(::isIt)
+                setPickBanner("Removed $book $chapter", notePickHint())
+            }
+            pickModeResumesEditor && draft != null && draft.refs.any(::isIt) -> {
+                draft.refs = draft.refs.filterNot(::isIt)
+                setPickBanner("Removed $book $chapter", notePickHint())
+            }
+            else -> {
+                _pickedNoteRefs.value = _pickedNoteRefs.value + NoteReference(book, chapter, 0)
+                setPickBanner("Added $book $chapter", notePickHint())
+            }
+        }
+    }
+
     // "Done" — for note-picking, commits picked refs and (re)opens the
     // editor. For study-picking, just closes the banner.
     fun finishPicking() {
@@ -1302,25 +3498,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (mode != ReaderPickMode.NOTE_PICK) return
 
         val picked = _pickedNoteRefs.value
-        if (pickModeResumesEditor) {
-            val current = _noteToEdit.value
-            if (current != null) {
-                val merged = current.refs + picked.filter { p ->
-                    current.refs.none { it.book == p.book && it.chapter == p.chapter && it.verse == p.verse }
-                }
-                _noteToEdit.value = current.copy(refs = merged)
+        _noteDraft.value?.let { draft ->
+            draft.refs = draft.refs + picked.filter { p ->
+                draft.refs.none { it.book == p.book && it.chapter == p.chapter && it.verse == p.verse }
             }
-        } else {
-            _noteToEdit.value = NoteItem(
-                id = 0,
-                text = "",
-                title = "",
-                noteDate = todayDateString(),
-                refs = picked,
-                tags = emptyList()
-            )
+            _showNoteEditor.value = true
         }
-        _showNoteEditor.value = true
         pickModeResumesEditor = false
         _pickedNoteRefs.value = emptyList()
     }
@@ -1342,46 +3525,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun todayDateString(): String = studyDateFormat.format(Date())
 
-    fun saveNote(title: String, text: String, noteDate: String, refs: List<NoteReference>, tags: List<String>) {
-        val note = _noteToEdit.value ?: return
-        viewModelScope.launch {
-            val resolvedRefs = refs.map { ref -> repository.resolveNoteReference(ref) }
-            repository.saveNote(
-                id = note.id,
-                title = title,
-                text = text,
-                noteDate = noteDate,
-                refs = resolvedRefs,
-                tags = tags
-            )
-            closeNoteEditor()
-            _selectedVerse.value = null
-        }
-    }
-
-    fun saveNote(text: String, tags: List<String>) {
-        val note = _noteToEdit.value ?: return
-        saveNote(note.title, text, note.noteDate, note.refs.ifEmpty {
-            listOf(NoteReference(note.book, note.chapter, note.verse, note.verseText))
-        }, tags)
-    }
-
-    fun parseNoteReference(input: String): NoteReference? {
-        val match = Regex("^\\s*(.+?)\\s+(\\d+)\\s*:\\s*(\\d+)\\s*$").matchEntire(input) ?: return null
-        val book = resolveBookName(match.groupValues[1]) ?: return null
-        val chapter = match.groupValues[2].toIntOrNull() ?: return null
-        val verse = match.groupValues[3].toIntOrNull() ?: return null
-        return NoteReference(book, chapter, verse, "")
-    }
-
-    suspend fun resolveNoteReferenceText(ref: NoteReference): NoteReference {
-        val text = repository.getVerseText(ref.book, ref.chapter, ref.verse) ?: ""
-        return ref.copy(verseText = text)
-    }
-
+    /** Deletes the note, with Undo to bring it back as it was. */
     fun deleteNote(noteId: Long) {
         viewModelScope.launch {
-            repository.deleteNote(noteId)
+            val removed = repository.deleteNote(noteId) ?: return@launch
+            val name = removed.title.ifBlank { "Note" }
+            offerChangeUndo("Deleted \u201c${name.take(40)}\u201d") { repository.restoreNote(removed) }
         }
     }
 
@@ -1402,44 +3551,191 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun openTagsScreen() { _showTagsScreen.value = true }
     fun closeTagsScreen() { _showTagsScreen.value = false }
 
-    // Set when a tag row on the Tags screen is tapped; Notes reads this
-    // once (via LaunchedEffect) to preset its tag filter, then clears it —
-    // a one-shot handoff rather than persistent shared filter state.
-    private val _pendingNoteTagFilter = MutableStateFlow<String?>(null)
-    val pendingNoteTagFilter: StateFlow<String?> = _pendingNoteTagFilter.asStateFlow()
-
+    // A tag row on the Tags screen tapped: back to Notes, showing the notes with that tag.
     fun openNotesFilteredByTag(tagName: String) {
-        _pendingNoteTagFilter.value = tagName
+        setNotesQuery(_notesQuery.value.copy(tags = listOf(tagName), allTags = false))
         _showTagsScreen.value = false
     }
 
-    fun clearPendingNoteTagFilter() { _pendingNoteTagFilter.value = null }
+    // ── Saved Words screen ──────────────────────────────────────────────
+    // Full page pushed over Search (opened from its top-bar bookmark icon),
+    // same "overlay above the active tab" shape as Tags above — back
+    // returns to Search, not Reader.
+    private val _showSavedWordsScreen = MutableStateFlow(false)
+    val showSavedWordsScreen: StateFlow<Boolean> = _showSavedWordsScreen.asStateFlow()
+
+    // Segmented language filter (English/Greek/Hebrew) — held here rather
+    // than as SavedWordsScreen's own remember state because the screen is
+    // fully disposed (not just hidden) every time it closes to open a
+    // tapped word's lexicon/dictionary entry (openLexiconForSavedWord), the
+    // same disposal SearchScreen's own doc describes. A remember-scoped
+    // filter would silently reset to English on every such round trip —
+    // e.g. tap a Greek word, back out of its lexicon page, and land back
+    // on the English tab despite never touching the filter.
+    private val _savedWordsLanguageFilter = MutableStateFlow(SavedWordLanguage.ENGLISH)
+    val savedWordsLanguageFilter: StateFlow<SavedWordLanguage> = _savedWordsLanguageFilter.asStateFlow()
+
+    fun setSavedWordsLanguageFilter(language: SavedWordLanguage) {
+        _savedWordsLanguageFilter.value = language
+    }
+
+    fun openSavedWordsScreen() { _showSavedWordsScreen.value = true }
+    fun closeSavedWordsScreen() { _showSavedWordsScreen.value = false }
+
+    fun deleteSavedWord(id: Long) { viewModelScope.launch { repository.deleteSavedWord(id) } }
+
+    // "id.toString()" key of the last Saved Words row tapped — lets
+    // SavedWordsScreen mark that row with an accent bar on return, same
+    // idea and lifecycle as _searchLastTappedKey/_crossReferenceLastTappedKey.
+    // Cleared once the user scrolls the list (SavedWordsScreen's own
+    // scroll-watching effect).
+    private val _savedWordsLastTappedKey = MutableStateFlow<String?>(null)
+    val savedWordsLastTappedKey: StateFlow<String?> = _savedWordsLastTappedKey.asStateFlow()
+
+    fun clearSavedWordsLastTapped() {
+        _savedWordsLastTappedKey.value = null
+    }
+
+    // Tapping a Saved Words row reopens its full lexicon/dictionary entry
+    // rather than just jumping to the verse — "Open in Reader" below is
+    // the separate, explicit action for that. Greek/Hebrew are full-page
+    // NavTab screens layered under the Saved Words overlay, so opening one
+    // closes the overlay first (otherwise it would render behind it,
+    // invisible); the English sheet is a bottom sheet independent of both
+    // the active tab and this overlay, so it can show right on top of
+    // Saved Words without closing anything. Greek/Hebrew are opened with
+    // openedFromSavedWords = true so their own back button returns here
+    // (see _lexiconOpenedFromSavedWords's doc) instead of detouring into
+    // Reader — the whole point of ignoring a detour is that browsing a
+    // saved word's definition doesn't touch where you were actually
+    // reading, the same way every other "return to X" flow in this app
+    // already respects its own origin.
+    fun openLexiconForSavedWord(item: SavedWordItem) {
+        val sourceVerse = if (item.sourceBook.isNotBlank()) {
+            Verse(book = item.sourceBook, chapter = item.sourceChapter, number = item.sourceVerse, text = "")
+        } else null
+        _savedWordsLastTappedKey.value = item.id.toString()
+        when (item.language) {
+            SavedWordLanguage.GREEK -> {
+                closeSavedWordsScreen()
+                selectGreekWord(
+                    GreekWord(
+                        greek = item.word,
+                        transliteration = item.transliteration,
+                        englishGloss = item.gloss,
+                        strongs = item.strongs,
+                        morphology = item.morphology
+                    ),
+                    baseVerse = sourceVerse,
+                    openedFromSavedWords = true
+                )
+            }
+            SavedWordLanguage.HEBREW -> {
+                closeSavedWordsScreen()
+                selectHebrewWord(
+                    HebrewWord(
+                        hebrew = item.word,
+                        transliteration = item.transliteration,
+                        englishGloss = item.gloss,
+                        strongs = item.strongs,
+                        morphology = item.morphology
+                    ),
+                    baseVerse = sourceVerse,
+                    openedFromSavedWords = true
+                )
+            }
+            SavedWordLanguage.ENGLISH -> openEnglishWordLookup(item.word, baseVerse = sourceVerse)
+        }
+    }
+
+    // 3-dot menu's "Open in Reader" — jumps straight to the verse a saved
+    // word came from, bypassing its lexicon/dictionary entry entirely.
+    // No-op if this word has no recorded source verse (the menu item
+    // itself is disabled in that case — see SavedWordsScreen).
+    fun openReaderForSavedWord(item: SavedWordItem) {
+        if (item.sourceBook.isBlank()) return
+        closeSavedWordsScreen()
+        jumpToVerse(item.sourceBook, item.sourceChapter, item.sourceVerse)
+        selectTab(NavTab.READER)
+    }
 
     fun setShowBookPicker(show: Boolean) {
         _showBookPicker.value = show
     }
 
-    fun dismissOnboarding() {
-        _showOnboarding.value = false
-        repository.setFirstLaunchCompleted()
-    }
-
     private var searchJob: Job? = null
 
     fun onSearchQueryChanged(query: String) {
+        // The field reports moving the cursor too, with the same text: nothing to search again,
+        // and the words picked stay picked.
+        if (query == _searchQuery.value) return
         _searchQuery.value = query
+        _searchPicked.value = emptySet()
         runSearch()
     }
 
     fun setSearchCaseSensitive(enabled: Boolean) {
         _searchCaseSensitive.value = enabled
+        // Its words found by other things (as typed, not "loveth"): none picked.
+        _searchPicked.value = emptySet()
         runSearch()
+    }
+
+    // Search's index takes a moment to build the first time; start it as the page opens rather
+    // than on the first search.
+    fun prepareSearch() {
+        viewModelScope.launch { repository.prepareSearch() }
+    }
+
+    // lines, label: only those lines of the topic, the ones a search named ("Paul": Intercession's
+    // four that name him), for its page "Intercession › Paul" (see TopicCard.lines).
+    fun openTopic(topicId: Int, section: Int? = null, lines: List<Int> = emptyList(), label: String? = null) {
+        // A link to another heading of the topic on screen ("see King, above") goes there; from a
+        // page of some of its lines, "All of Intercession" opens all of it.
+        val top = _topicStack.value.lastOrNull()?.page
+        if (lines.isEmpty() && top?.topicId == topicId && top.lines == null) {
+            if (section != null) updateTopTopic { it.copy(expanded = it.expanded + section, focusSection = section) }
+            return
+        }
+        viewModelScope.launch {
+            val page = repository.topicPage(topicId, lines, label) ?: return@launch
+            val sections = page.items.filterIsInstance<TopicItem.Section>().map { it.index }
+            // Sections under no heading have nothing to unfold them with; a page of some lines, all open.
+            val expanded = if (page.lines != null || page.referenceCount <= TOPIC_UNFOLDED_MAX) sections.toSet()
+            else sections.filter { it < 0 }.toSet() + listOfNotNull(section)
+            _topicStack.value = _topicStack.value + OpenTopic(page, expanded, focusSection = section)
+        }
+    }
+
+    fun closeTopic() {
+        _topicStack.value = _topicStack.value.dropLast(1)
+        // Back on the results under it, not in the search box with the keyboard up.
+        if (_topicStack.value.isEmpty()) _suppressNextSearchAutofocus.value = true
+    }
+
+    fun toggleTopicSection(index: Int) = updateTopTopic { topic ->
+        topic.copy(expanded = if (index in topic.expanded) topic.expanded - index else topic.expanded + index)
+    }
+
+    fun consumeTopicFocus() = updateTopTopic { it.copy(focusSection = null) }
+
+    // By topic, not "the one on top": a page saves its place as it goes, which may be after a
+    // link has opened another topic over it, or back has closed it.
+    fun saveTopicScrollPosition(topicId: Int, index: Int, offset: Int) {
+        val stack = _topicStack.value
+        val at = stack.indexOfLast { it.page.topicId == topicId }
+        if (at < 0) return
+        _topicStack.value = stack.toMutableList().also { it[at] = it[at].copy(scrollIndex = index, scrollOffset = offset) }
+    }
+
+    private fun updateTopTopic(change: (OpenTopic) -> OpenTopic) {
+        val stack = _topicStack.value
+        if (stack.isNotEmpty()) _topicStack.value = stack.dropLast(1) + change(stack.last())
     }
 
     private suspend fun performSearch(query: String) {
         _isSearching.value = true
-        val results = repository.searchBible(query, caseSensitive = _searchCaseSensitive.value)
-        _searchResults.value = results
+        _searchOutcome.value = repository.searchBible(query, caseSensitive = _searchCaseSensitive.value)
         _isSearching.value = false
     }
 
@@ -1448,7 +3744,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val query = _searchQuery.value
         if (query.trim().length < 2) {
             _isSearching.value = false
-            _searchResults.value = emptyList()
+            _searchOutcome.value = SearchOutcome()
             return
         }
         searchJob = viewModelScope.launch {
@@ -1495,7 +3791,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun clearSearchInput() {
         searchJob?.cancel()
         _searchQuery.value = ""
-        _searchResults.value = emptyList()
+        _searchOutcome.value = SearchOutcome()
+        _searchPicked.value = emptySet()
         _isSearching.value = false
     }
 
@@ -1510,8 +3807,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun endSearchSession() {
         searchJob?.cancel()
         _searchQuery.value = ""
-        _searchResults.value = emptyList()
+        _searchOutcome.value = SearchOutcome()
+        _searchPicked.value = emptySet()
+        _searchPlace.value = BiblePlace.WholeBible
+        _searchFromWordPage.value = null
+        _topicStack.value = emptyList()
         _isSearching.value = false
+        _searchLastTappedKey.value = null
+        _searchSourceVerse.value = null
     }
 
     // Tapping a recent-search suggestion re-runs that exact search and
@@ -1520,6 +3823,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun searchFromHistory(query: String) {
         searchJob?.cancel()
         _searchQuery.value = query
+        _searchPicked.value = emptySet()
         addToSearchHistory(query)
         viewModelScope.launch { performSearch(query) }
     }
@@ -1530,7 +3834,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // their results — same scroll position, same query — or dismiss it to
     // just keep reading.
     fun openSearchResult(verse: Verse) {
-        _searchReturnAvailable.value = true
+        // The verse the search goes back to: where the Reader was (readerAnchor, saved by ReaderScreen's
+        // own teardown effect when leaving for the Search tab, has the exact verse if it's still fresh
+        // for this book/chapter; else the chapter's top verse — the point is restoring the right
+        // chapter, not necessarily the exact scroll pixel). See pickedFrom.
+        pickedFrom(Detour.SEARCH, _searchReturnAvailable, _searchSourceVerse, searchDetoursBelow)
+        _searchLastTappedKey.value = "${verse.book}:${verse.chapter}:${verse.number}"
         _isBlurModeEnabled.value = false
         jumpToVerse(verse.book, verse.chapter, verse.number)
         selectTab(NavTab.READER)
@@ -1549,19 +3858,62 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _suppressNextSearchAutofocus.value = false
     }
 
+    // See returnToStudied's doc (MainViewModel.kt) for why this restores
+    // currentBook/currentChapter — same isDetourActive()/persisted-
+    // resume-position bug, same fix. Doesn't consume _searchSourceVerse —
+    // the system-back "undo the whole search detour" path still needs it
+    // for a full exit from Search later.
     fun returnToSearchResults() {
-        _searchReturnAvailable.value = false
         _suppressNextSearchAutofocus.value = true
-        selectTab(NavTab.SEARCH)
+        leaveReaderThenRestore(NavTab.SEARCH) {
+            _searchReturnAvailable.value = false
+            _searchSourceVerse.value?.let { jumpToVerse(it.book, it.chapter, it.verse) }
+        }
     }
 
-    // "Cancel" on the banner — the user is choosing NOT to resume that
-    // search, so end the session (see endSearchSession) rather than just
-    // hiding the banner and leaving stale text sitting in Search for next
-    // time.
-    fun dismissSearchReturnBanner() {
-        _searchReturnAvailable.value = false
-        endSearchSession()
+    /**
+     * Search's back arrow and system back: back to the Greek or Hebrew word page the search came
+     * from, or else to the Reader, where it was before the search (see backToSearchSourceVerse).
+     * Opened again from the Reader's menu with a result's banner still up (its Return takes it
+     * down), back to that verse, as it was.
+     */
+    fun leaveSearch() {
+        finishReaderRestore()
+        if (_searchReturnAvailable.value) {
+            selectTab(NavTab.READER)
+            return
+        }
+        val wordPage = _searchFromWordPage.value
+        // The word page once no detour from these results waits below this one (they go back to the verse
+        // they were opened again from first).
+        if (wordPage != null && searchDetoursBelow.isEmpty()) {
+            endSearchDetour()
+            selectTab(wordPage)
+        } else {
+            backToSearchSourceVerse()
+            selectTab(NavTab.READER)
+        }
+    }
+
+    // Leaving Search for the Reader — undoes the search detour and lands
+    // back on the verse reading started from (e.g. Romans 4), where the
+    // detour before it, if any, shows its banner (backlog 65). Ends the
+    // session too, same reasoning as a banner's Cancel (dismissDetours):
+    // there's no list left to come back to once you've backed out past it —
+    // unless the detour before it was from these same results, opened again.
+    fun backToSearchSourceVerse() {
+        val source = _searchSourceVerse.value
+        endSearchDetour()
+        if (source != null) {
+            jumpToVerse(source.book, source.chapter, source.verse)
+            _isBlurModeEnabled.value = false
+        }
+    }
+
+    // The newest search detour over: the one before it, from the same results, back with its banner;
+    // else the search over.
+    private fun endSearchDetour() {
+        if (!endDetour(Detour.SEARCH, _searchReturnAvailable, _searchSourceVerse, searchDetoursBelow)) endSearchSession()
     }
 
     // ---- Backup / Restore (local file + Google Drive) ----
@@ -1661,7 +4013,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _backupStatusMessage.value = "Restored: ${result.notesAdded} new notes, " +
                     "${result.notesUpdated} updated, ${result.highlightsAdded} new highlights, " +
                     "${result.completedAdded} new completed verses, ${result.tagsAdded} new tags, " +
-                    "${result.colorsAdded} new colors"
+                    "${result.savedWordsAdded} new saved words, ${result.wordLinksAdded} new word links, " +
+                    "${result.colorsRelabeled} colors relabeled"
             } catch (e: Exception) {
                 _backupStatusMessage.value = "Couldn't read that backup file"
             }
@@ -1750,7 +4103,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         _lastDriveRestoreAt.value = now
                         _backupStatusMessage.value = "Restored from Drive: ${importResult.notesAdded} new notes, " +
                             "${importResult.notesUpdated} updated, ${importResult.highlightsAdded} new highlights, " +
-                            "${importResult.colorsAdded} new colors"
+                            "${importResult.savedWordsAdded} new saved words, ${importResult.wordLinksAdded} new word links, " +
+                            "${importResult.colorsRelabeled} colors relabeled"
                     } catch (e: Exception) {
                         _backupStatusMessage.value = "Couldn't read the Drive backup"
                     }

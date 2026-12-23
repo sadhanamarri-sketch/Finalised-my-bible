@@ -1,5 +1,6 @@
 package com.example.mybible.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,15 +21,21 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mybible.model.ThemeMode
+import com.example.mybible.ui.theme.FrauncesFontFamily
+import com.example.mybible.ui.theme.WorkSansFontFamily
+
+/** [book]'s place in the Bible, Genesis first; a name it doesn't know goes after Revelation. */
+fun bibleBookIndex(book: String): Int = BIBLE_BOOKS.indexOf(book).let { if (it < 0) BIBLE_BOOKS.size else it }
 
 val BIBLE_BOOKS = listOf(
     "Genesis", "Exodus", "Leviticus", "Numbers", "Deuteronomy", "Joshua", "Judges", "Ruth",
@@ -81,11 +88,11 @@ fun BackTopBar(
     Column(modifier = modifier) {
         TopAppBar(
             title = {
-                // Serif, not the default Material sans — every other
-                // "title" in the app (note titles, DsToggleRow labels, the
-                // Reader's verse-ref chip) reads in the same serif family;
-                // this was the one holdout still in plain Material type.
-                Text(text = title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Serif)
+                // Fraunces — the app's display face for headers/titles,
+                // bundled (see AppFonts.kt) instead of the generic
+                // FontFamily.Serif alias this used to read, which drifted
+                // by device/OEM.
+                Text(text = title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, fontFamily = FrauncesFontFamily)
             },
             navigationIcon = {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("back_to_reader")) {
@@ -121,7 +128,11 @@ fun PickModeBanner(
     message: String,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
-    doneLabel: String = "Done"
+    doneLabel: String = "Done",
+    // A second button before Done ("Whole chapter"), filled while [extraOn].
+    extraLabel: String? = null,
+    extraOn: Boolean = false,
+    onExtra: () -> Unit = {}
 ) {
     Surface(
         color = MaterialTheme.colorScheme.primary,
@@ -141,6 +152,23 @@ fun PickModeBanner(
                 color = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.weight(1f).padding(end = 12.dp)
             )
+            if (extraLabel != null) {
+                val onPrimary = MaterialTheme.colorScheme.onPrimary
+                OutlinedButton(
+                    onClick = onExtra,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, onPrimary.copy(alpha = 0.6f)),
+                    colors = if (extraOn) {
+                        ButtonDefaults.outlinedButtonColors(containerColor = onPrimary, contentColor = MaterialTheme.colorScheme.primary)
+                    } else {
+                        ButtonDefaults.outlinedButtonColors(contentColor = onPrimary)
+                    },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier.height(32.dp).semantics { selected = extraOn }
+                ) {
+                    Text(extraLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(Modifier.width(8.dp))
+            }
             OutlinedButton(
                 onClick = onDone,
                 border = androidx.compose.foundation.BorderStroke(
@@ -186,6 +214,26 @@ fun BookChapterPickerSheet(
     var selectedBookName by remember { mutableStateOf<String?>(null) }
     var selectedChapter by remember { mutableStateOf<Int?>(null) }
     val listState = rememberLazyListState()
+
+    // This sheet is a plain boolean-flag overlay on top of Reader (see
+    // MainActivity's showBookPicker), not a NavTab — so unlike a tab
+    // switch, nothing else in the app catches system back while it's
+    // open. Without this handler, back fell through to the OS default
+    // and exited/backgrounded the app entirely, mid-picker, instead of
+    // closing it or stepping back a level — this screen is one of the
+    // most frequently opened in the app, so that was an easy bug to hit.
+    // Steps out one level at a time (verse -> chapter -> book list),
+    // matching the "‹ All books"/"‹ bookName" links each step already
+    // has, and only calls onDismiss (closing the whole sheet) once
+    // already at the top level.
+    BackHandler {
+        when {
+            selectedChapter != null -> selectedChapter = null
+            selectedBookName != null -> selectedBookName = null
+            else -> onDismiss()
+        }
+    }
+
     // Genesis..Malachi are the 39 Old Testament books; Matthew is the first
     // New Testament book — same OT_COUNT boundary Capacitor uses.
     val otCount = remember { BIBLE_BOOKS.indexOf("Matthew") }
@@ -229,6 +277,7 @@ fun BookChapterPickerSheet(
                         else -> "Books"
                     },
                     fontSize = 17.sp,
+                    fontFamily = FrauncesFontFamily,
                     fontWeight = FontWeight.Normal,
                     color = MaterialTheme.colorScheme.onBackground
                 )
@@ -236,7 +285,7 @@ fun BookChapterPickerSheet(
                     onClick = onDismiss,
                     modifier = Modifier.testTag("picker_close")
                 ) {
-                    Text("Close", fontSize = 14.5.sp, color = MaterialTheme.colorScheme.primary)
+                    Text("Close", fontSize = 14.5.sp, fontFamily = WorkSansFontFamily, letterSpacing = 0.sp, color = MaterialTheme.colorScheme.primary)
                 }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -285,6 +334,8 @@ internal fun BookListStep(
         Text(
             text = "${BOOK_CHAPTER_COUNTS[book] ?: 1} ch",
             fontSize = 13.5.sp,
+            fontFamily = WorkSansFontFamily,
+            letterSpacing = 0.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
@@ -322,6 +373,8 @@ internal fun BookListStep(
                 Text(
                     text = book,
                     fontSize = 17.sp,
+                    fontFamily = WorkSansFontFamily,
+                    letterSpacing = 0.sp,
                     fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground
                 )
@@ -337,6 +390,7 @@ private fun BookListGroupBanner(text: String, color: Color) {
     Text(
         text = text.uppercase(),
         fontSize = 10.sp,
+        fontFamily = FrauncesFontFamily,
         letterSpacing = 2.sp,
         color = color,
         modifier = Modifier.padding(top = 18.dp, bottom = 6.dp)
@@ -344,9 +398,9 @@ private fun BookListGroupBanner(text: String, color: Color) {
 }
 
 // `chapters` defaults to the book's full 1..N range (BookChapterPickerSheet's
-// use case). The Studied browser passes a filtered subset (only chapters
-// containing a studied verse) and can override `cellBackground`/`cellContent`
-// to shade/badge each box without needing a second copy of the grid.
+// use case). The Studied browser shows every chapter too, and overrides
+// `cellBackground`/`cellContent` to shade/badge each box by how much of it is
+// studied, without needing a second copy of the grid.
 @Composable
 internal fun ChapterGridStep(
     bookName: String,
@@ -358,9 +412,13 @@ internal fun ChapterGridStep(
         Text(
             text = "$chap",
             fontSize = 15.5.sp,
+            fontFamily = WorkSansFontFamily,
+            letterSpacing = 0.sp,
             color = MaterialTheme.colorScheme.onBackground
         )
-    }
+    },
+    // Above the grid, under "All books": the Studied browser's progress and legend.
+    header: @Composable () -> Unit = {}
 ) {
     Column(
         modifier = Modifier
@@ -370,12 +428,15 @@ internal fun ChapterGridStep(
         Text(
             text = "\u2039 All books",
             fontSize = 14.5.sp,
+            fontFamily = WorkSansFontFamily,
+            letterSpacing = 0.sp,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier
                 .clickable(onClick = onBack)
                 .padding(vertical = 10.dp, horizontal = 4.dp)
                 .testTag("picker_back_to_books")
         )
+        header()
         LazyVerticalGrid(
             columns = GridCells.Fixed(6),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -430,6 +491,8 @@ internal fun VerseGridStep(
         Text(
             text = "$verse",
             fontSize = 15.5.sp,
+            fontFamily = WorkSansFontFamily,
+            letterSpacing = 0.sp,
             color = MaterialTheme.colorScheme.onBackground
         )
     }
@@ -451,6 +514,8 @@ internal fun VerseGridStep(
         Text(
             text = "\u2039 $bookName",
             fontSize = 14.5.sp,
+            fontFamily = WorkSansFontFamily,
+            letterSpacing = 0.sp,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier
                 .clickable(onClick = onBack)
@@ -461,6 +526,8 @@ internal fun VerseGridStep(
             Text(
                 text = "Start of chapter",
                 fontSize = 17.sp,
+                fontFamily = WorkSansFontFamily,
+                letterSpacing = 0.sp,
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -474,12 +541,16 @@ internal fun VerseGridStep(
             null -> Text(
                 text = "Loading verses\u2026",
                 fontSize = 14.sp,
+                fontFamily = WorkSansFontFamily,
+                letterSpacing = 0.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp)
             )
             0 -> Text(
                 text = "Verse numbers need this chapter downloaded first \u2014 tap Start of chapter above.",
                 fontSize = 14.sp,
+                fontFamily = WorkSansFontFamily,
+                letterSpacing = 0.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp)
             )

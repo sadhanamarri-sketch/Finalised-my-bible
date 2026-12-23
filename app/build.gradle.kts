@@ -98,6 +98,10 @@ android {
             // the release install on the launcher/app switcher, in addition
             // to the two already having different applicationIds above.
             resValue("string", "app_name", "My Bible (Dev)")
+            // As fast as a release: Android runs a debuggable app without compiling it ahead or using the
+            // libraries' baseline profiles, so it was slow to open and to scroll. (To attach a debugger,
+            // set this to true.)
+            isDebuggable = false
         }
         release {
             isMinifyEnabled = false
@@ -120,6 +124,14 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    // The narrated recordings' verse timings (data/audio_timing, made by tools/audio_timing) go in as
+    // assets: audio_timing/kjv.json and audio_timing/telugu.json. Everything under data/ ships in the app.
+    sourceSets {
+        getByName("main") {
+            assets.srcDir(rootProject.file("data"))
+        }
     }
 }
 
@@ -165,6 +177,11 @@ dependencies {
     // directly over HttpURLConnection, which is all three endpoints
     // (list/create/update against the appDataFolder) actually need.
     implementation("com.google.android.gms:play-services-auth:21.2.0")
+
+    // Plays the narrated recordings kept on the phone (audio/RecordingPlayer): a verse's stretch of a
+    // file and no more, from MP3s and M4As alike. 1.6 at least: 1.5's speed changer could hang at the end
+    // of a stretch played slower than 1x, never letting it end.
+    implementation("androidx.media3:media3-exoplayer:1.6.1")
 
     testImplementation("junit:junit:4.13.2")
 }
