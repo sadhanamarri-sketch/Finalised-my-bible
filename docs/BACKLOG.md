@@ -1949,8 +1949,11 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     stays paused. Still playing: the settings and the reading settings (to hear a change), the choice of
     verses, and the screen off or another app in front. This takes the place of 63. To try on the phone.
 
-70. **Noted 23 Dec.** **A replay button in Verse Scroll.** "replay button in verse scroll... show me a preview where it
+70. **Done 23 Dec.** **A replay button in Verse Scroll.** "replay button in verse scroll... show me a preview where it
     will be placed" *Proposed (a preview sent, two places):* A, a small round button at the right end of the
     progress bar, the bar a little shorter, there while a card is read or paused and once it's been read
     (suggested); B, a fifth button in the bottom row, always there. A tap reads the card again from its
-    first verse, in the same language and speed, the sleep timer running on. Waiting for a choice.
+    first verse, in the same language and speed, the sleep timer running on.
+    *Built:* "A but just a smaller size": the circle is 28dp (42 in the preview), with a 44dp touch area. It
+    shows while the card is read or paused, and stays once it's been read, until another card is. To try on
+    the phone.

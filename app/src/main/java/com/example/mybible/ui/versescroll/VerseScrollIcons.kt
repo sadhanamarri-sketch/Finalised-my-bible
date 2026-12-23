@@ -74,5 +74,6 @@ internal object VerseScrollIcons {
         "M4 7h9M17 7h3M4 17h3M11 17h9", circle(15f, 7f, 2f), circle(9f, 17f, 2f)
     )
     val Return = lineIcon("Return", 2f, "M9 14l-5-5 5-5", "M4 9h10a6 6 0 0 1 0 12h-3")
+    val Replay = lineIcon("Replay", 2.2f, "M5 12a7 7 0 1 0 2.2-5.1", "M7.6 3.2L7 7.1l3.9.5")
     val Close = lineIcon("Close", 2f, "M6 6l12 12M18 6L6 18")
 }

@@ -421,6 +421,36 @@ private fun BarButton(
     }
 }
 
+/**
+ * Reads the card again from its start: a small round button at the right end of its progress bar, there
+ * while the card is read and once it has been. Its touch area is larger than it looks.
+ */
+@Composable
+internal fun BoxScope.ReplayButton(colors: VsColors, scenes: Boolean, onClick: () -> Unit) {
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .padding(end = 8.dp, bottom = 104.dp + bottom)
+            .size(44.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "Read this card again" }
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(chipBackground(colors, scenes))
+                .border(1.dp, chipBorder(colors, scenes), CircleShape)
+        ) {
+            Icon(VerseScrollIcons.Replay, contentDescription = null, tint = colors.ink, modifier = Modifier.size(15.dp))
+        }
+    }
+}
+
 @Composable
 internal fun BoxScope.VersesTodayCounter(count: Int, colors: VsColors) {
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()

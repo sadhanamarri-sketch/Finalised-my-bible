@@ -116,7 +116,7 @@ private class BarLayout(card: VerseFeedCard, language: ReadLanguage, now: VerseP
 }
 
 /**
- * The card's progress bar while it's read aloud, at its foot: a thin grey line, as a short video's, that
+ * The card's progress bar while it's read aloud, at its foot, beside [ReplayButton]: a thin grey line, as a short video's, that
  * fills as the verse is read, gliding between what the reading says of how far it's got, and to the end
  * of a verse's stretch as it's done. A tap or a drag moves the reading there, a recording from that
  * moment, the phone's voice from the word there. Held, it thickens, as a reel's does, and shows a thumb
@@ -177,7 +177,7 @@ internal fun BoxScope.CardProgress(
     Canvas(
         modifier = Modifier
             .align(Alignment.BottomCenter)
-            .padding(start = 16.dp, end = 16.dp, bottom = 112.dp + bottom)
+            .padding(start = 16.dp, end = 56.dp, bottom = 112.dp + bottom)
             .fillMaxWidth()
             .height(28.dp)
             .semantics {

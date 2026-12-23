@@ -582,6 +582,10 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
                         onVerse = { verse -> verseCard.content.ref.let { viewModel.readAloud.moveTo(it.book, it.chapter, verse) } }
                     )
                 }
+                // Read to its end, too, when it's most wanted.
+                if (readAloudState.place == ReadingPlace.VERSE_SCROLL && controller.canReplay(verseCard)) {
+                    ReplayButton(if (scenes) colors.onScene() else colors, scenes) { controller.replay() }
+                }
                 VerseScrollBottomBar(
                     colors = colors,
                     scenes = scenes,

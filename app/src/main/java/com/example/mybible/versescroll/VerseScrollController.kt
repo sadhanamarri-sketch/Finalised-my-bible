@@ -540,6 +540,17 @@ class VerseScrollController(
     /** Whether [card] is the one being read aloud (playing or paused): its progress bar shows. */
     fun reads(card: VerseFeedCard): Boolean = reading?.let { readAloud.session === it && it.uid == card.uid } == true
 
+    /** Whether [card] can be replayed: it's the one being read, or the last one read to its end. */
+    fun canReplay(card: VerseFeedCard): Boolean = reading?.let { readAloud.holds(it) && it.uid == card.uid } == true
+
+    /** The replay button: the card on screen read again from its first verse, the sleep timer running on. */
+    fun replay() {
+        if (cards.getOrNull(currentIndex) !is VerseFeedCard) return
+        speakerOn = true
+        showTeluguForReading()
+        readCard(currentIndex)
+    }
+
     /** Off to the Reader or another tab: the cards' reading pauses where it is, and waits for a tap back here. */
     fun leaveReading() {
         speakerOn = false

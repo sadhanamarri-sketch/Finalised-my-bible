@@ -544,6 +544,17 @@ class ReadAloudTest {
         assertEquals(false, reader.state.value.active)
         reader.start(Card(john3[1]))
         assertEquals(30, reader.state.value.sleep?.minutes)
+        // The same card read again, partway through it and once it's done: from its start, the timer going on.
+        val again = Card(john3[1])
+        reader.start(again)
+        speaker.listener?.onDone(speaker.said.last().id)
+        assertEquals(true, reader.holds(again))
+        val said = speaker.said.size
+        reader.start(Card(john3[1]))
+        reader.start(Card(john3[1]))
+        assertEquals(said + 2, speaker.said.size)
+        assertEquals(speaker.said[said - 1].text, speaker.said.last().text)
+        assertEquals(30, reader.state.value.sleep?.minutes)
         // Set between cards; and off to another tab, it goes with the reading.
         val third = Card(john3[0])
         reader.start(third)
