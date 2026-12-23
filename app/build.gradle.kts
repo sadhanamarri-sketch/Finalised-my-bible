@@ -98,6 +98,10 @@ android {
             // the release install on the launcher/app switcher, in addition
             // to the two already having different applicationIds above.
             resValue("string", "app_name", "My Bible (Dev)")
+            // As fast as a release: Android runs a debuggable app without compiling it ahead or using the
+            // libraries' baseline profiles, so it was slow to open and to scroll. (To attach a debugger,
+            // set this to true.)
+            isDebuggable = false
         }
         release {
             isMinifyEnabled = false

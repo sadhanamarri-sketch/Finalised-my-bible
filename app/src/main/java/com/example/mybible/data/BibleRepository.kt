@@ -177,6 +177,11 @@ class BibleRepository(private val context: Context) {
         }
     }
 
+    /** Reads them ahead of the first time the Telugu's shown, which would wait for it. */
+    suspend fun readPrintedTogether() {
+        withContext(Dispatchers.IO) { printedTogetherData.size }
+    }
+
     /** The verses of [book] [chapter] the Telugu Bible prints together, in order. */
     fun printedTogether(book: String, chapter: Int): List<PrintedTogether> = printedTogetherData[book]?.get(chapter).orEmpty()
 

@@ -1957,3 +1957,15 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     *Built:* "A but just a smaller size": the circle is 28dp (42 in the preview), with a 44dp touch area. It
     shows while the card is read or paused, and stays once it's been read, until another card is. To try on
     the phone.
+
+71. **Done 23 Dec.** **Bug — the Dev app is slow to open, next to the release.** "app is damn slow to load .... compared to
+    previous release apk.. is it because it's a build apk?"
+    *Found, by reading the code (no phone here to time it on):* mostly, most likely, yes: the Dev build was
+    debuggable, which Android runs without compiling ahead or using the libraries' baseline profiles. And one
+    thing new since #108: with recording folders chosen, their timings (most of a megabyte each) were read as
+    the app opened, alongside its first chapter.
+    *Built:* the Dev build isn't debuggable any more (same app, signature and data; `isDebuggable` in
+    app/build.gradle.kts, true to attach a debugger), and its package carries the baseline profiles. The
+    recordings' timings are read once the first page is up (half a second after), or in 4 seconds with no page.
+    Also, the list of verses printed together is read then too, not as the Telugu is first turned on, on the
+    main thread. To time on the phone; the first opening or two after an install can still be slower.

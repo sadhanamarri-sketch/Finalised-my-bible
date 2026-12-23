@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -20,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -116,11 +118,21 @@ class Recordings(context: Context, private val scope: CoroutineScope) : Recorded
 
     private fun edition(telugu: Boolean) = editions.getValue(telugu)
 
+    // The app's first page is up (see wake).
+    private val awake = CompletableDeferred<Unit>()
+
     init {
-        // What was found before, off the main thread.
+        // What was found before, off the main thread, and not before the app's first page is up: reading the
+        // timings (most of a megabyte a recording) held it up. Without a page (the service alone), soon anyway.
         scope.launch(Dispatchers.IO) {
+            withTimeoutOrNull(WAKE_WITHIN_MS) { awake.await() }
             for (edition in editions.values) restore(edition)
         }
+    }
+
+    /** The app's first page is up: what was found in the folders before is read now. */
+    fun wake() {
+        awake.complete(Unit)
     }
 
     /** The folder picked for a language's recording (its access kept from now on): looked over at once. */
@@ -353,6 +365,8 @@ class Recordings(context: Context, private val scope: CoroutineScope) : Recorded
     }
 
     private suspend fun restore(edition: Edition) {
+        // A folder picked already: that one's looked over instead.
+        if (edition.folder != null) return
         val result = try {
             if (!edition.saved.exists()) return
             json.decodeFromString(Saved.serializer(), edition.saved.readText())
@@ -414,6 +428,9 @@ class Recordings(context: Context, private val scope: CoroutineScope) : Recorded
     private fun kindOf(name: String): MediaKind = MediaKind.entries.firstOrNull { it.name == name } ?: MediaKind.OTHER
 
     private companion object {
+        // How long the app's first page is waited for.
+        const val WAKE_WITHIN_MS = 4_000L
+
         // How far a file's length may be from the one timed, in seconds: a frame or two either way, and
         // the odd tag; a different recording of a chapter is seconds out at least.
         const val LENGTH_TOLERANCE = 1.0

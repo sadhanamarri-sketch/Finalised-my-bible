@@ -132,6 +132,9 @@ private const val TAB_CHANGE_MS = 400L
 private const val UNDO_OFFER_MS = 5_000L
 private const val NEXT_CHAPTER_OFFER_MS = 8_000L
 
+// How long the app's first page has to itself before the rest is read.
+private const val AFTER_FIRST_PAGE_MS = 500L
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = BibleRepository(application)
@@ -1579,6 +1582,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             loadCurrentChapterSuspend()
             restoredVerse?.let { verse -> setJumpTarget(verse, blur = false, pinToTop = true) }
             _initialRestoreComplete.value = true
+            // What the first page doesn't need, once it's had a moment to be drawn.
+            delay(AFTER_FIRST_PAGE_MS)
+            ReadAloudHub.recordings(appContext).wake()
+            if (_teluguTogether.value) repository.readPrintedTogether()
         }
 
         // Runs as WorkManager foreground work (see BibleDataImportWorker)
