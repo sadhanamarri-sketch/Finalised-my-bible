@@ -7,6 +7,8 @@ import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.mybible.BiblePlace
+import com.example.mybible.TypedPlace
+import com.example.mybible.typedPlace
 import com.example.mybible.HighlightedVerseItem
 import com.example.mybible.HighlightsFilter
 import com.example.mybible.StudiedProgress
@@ -1419,12 +1421,62 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _searchOutcome = MutableStateFlow(SearchOutcome())
 
     // Where Search's results are narrowed to with its filter button: the whole Bible, a testament
-    // or a book. Kept from one search to the next until the search session ends.
+    // or a book, or a chapter of one. Kept from one search to the next until the search session ends.
     private val _searchPlace = MutableStateFlow<BiblePlace>(BiblePlace.WholeBible)
     val searchPlace: StateFlow<BiblePlace> = _searchPlace.asStateFlow()
 
     fun setSearchPlace(place: BiblePlace) {
         _searchPlace.value = place
+    }
+
+    // The place typed in the search ("love in psalms"), once the filter's been set to it; where the
+    // filter was before; and one typed that was taken off (✕): its search is for all its words, as typed.
+    private var typedPlaceSet: TypedPlace? = null
+    private var placeBeforeTyped: BiblePlace = BiblePlace.WholeBible
+    private var typedPlaceOff: TypedPlace? = null
+
+    // What was searched for: the search as typed, without its place ("love").
+    private val _searchedFor = MutableStateFlow("")
+    val searchedFor: StateFlow<String> = _searchedFor.asStateFlow()
+
+    /** The ✕ on the filter's label: the whole Bible, and, when the place was typed, all the words as typed. */
+    fun clearSearchPlace() {
+        val typed = typedPlaceSet
+        val asTyped = typed != null && _searchPlace.value == typed.place
+        _searchPlace.value = BiblePlace.WholeBible
+        if (!asTyped) return
+        typedPlaceOff = typed
+        typedPlaceSet = null
+        _searchPicked.value = emptySet()
+        runSearch()
+    }
+
+    // The place typed in [query], unless it was taken off.
+    private fun placeTypedIn(query: String): TypedPlace? {
+        val typed = typedPlace(query)
+        if (typed != typedPlaceOff) typedPlaceOff = null
+        return typed?.takeIf { it != typedPlaceOff }
+    }
+
+    // The filter follows the place typed: set to it, and back to where it was once it's not typed any
+    // more. One picked in the filter since stays.
+    private fun followTypedPlace(typed: TypedPlace?) {
+        val before = typedPlaceSet
+        if (typed?.place != before?.place) {
+            if (typed != null) {
+                if (before == null) placeBeforeTyped = _searchPlace.value
+                _searchPlace.value = typed.place
+            } else if (_searchPlace.value == before?.place) {
+                _searchPlace.value = placeBeforeTyped
+            }
+        }
+        typedPlaceSet = typed
+    }
+
+    /** Another search in place of the words searched for ("Did you mean"), where a place was typed with them, there. */
+    fun searchInstead(words: String) {
+        val typed = typedPlaceSet
+        searchFromHistory(if (typed == null) words else words + _searchQuery.value.trim().removePrefix(typed.words))
     }
 
     // The word chips picked under the search box ("loveth", "KJV: charity", "Greek agapē"): only
@@ -3735,7 +3787,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun performSearch(query: String) {
         _isSearching.value = true
-        _searchOutcome.value = repository.searchBible(query, caseSensitive = _searchCaseSensitive.value)
+        val typed = placeTypedIn(query)
+        val words = typed?.words ?: query
+        val outcome = repository.searchBible(words, caseSensitive = _searchCaseSensitive.value)
+        followTypedPlace(typed)
+        _searchedFor.value = words.trim()
+        _searchOutcome.value = outcome
         _isSearching.value = false
     }
 
@@ -3745,6 +3802,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (query.trim().length < 2) {
             _isSearching.value = false
             _searchOutcome.value = SearchOutcome()
+            followTypedPlace(null)
             return
         }
         searchJob = viewModelScope.launch {
@@ -3794,6 +3852,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _searchOutcome.value = SearchOutcome()
         _searchPicked.value = emptySet()
         _isSearching.value = false
+        followTypedPlace(null)
+        typedPlaceOff = null
     }
 
     // Ends the whole search session: field, results, everything reset.
@@ -3810,6 +3870,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _searchOutcome.value = SearchOutcome()
         _searchPicked.value = emptySet()
         _searchPlace.value = BiblePlace.WholeBible
+        typedPlaceSet = null
+        typedPlaceOff = null
         _searchFromWordPage.value = null
         _topicStack.value = emptyList()
         _isSearching.value = false
@@ -3824,8 +3886,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         searchJob?.cancel()
         _searchQuery.value = query
         _searchPicked.value = emptySet()
+        typedPlaceOff = null
         addToSearchHistory(query)
-        viewModelScope.launch { performSearch(query) }
+        searchJob = viewModelScope.launch { performSearch(query) }
     }
 
     // Used by the search results list: navigating to a result is a fresh

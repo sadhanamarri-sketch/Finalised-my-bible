@@ -54,6 +54,11 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mybible.BiblePlace
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import com.example.mybible.bookName
+import com.example.mybible.versesByChapter
+import com.example.mybible.ui.components.BOOK_CHAPTER_COUNTS
 import com.example.mybible.FilterSummary
 import com.example.mybible.SheetChip
 import com.example.mybible.label
@@ -101,6 +106,7 @@ private fun SearchPage(
     modifier: Modifier
 ) {
     val searchQuery by viewModel.searchQuery.collectAsState()
+    val searchedFor by viewModel.searchedFor.collectAsState()
     val outcome by viewModel.searchOutcome.collectAsState()
     val isSearching by viewModel.isSearching.collectAsState()
     val caseSensitive by viewModel.searchCaseSensitive.collectAsState()
@@ -314,7 +320,7 @@ private fun SearchPage(
             FilterSummary(
                 text = place.label(readerBook, 0),
                 onOpen = { showFilterSheet = true },
-                onClear = { viewModel.setSearchPlace(BiblePlace.WholeBible) },
+                onClear = viewModel::clearSearchPlace,
                 modifier = Modifier.padding(top = 10.dp)
             )
         }
@@ -427,7 +433,7 @@ private fun SearchPage(
                     val hits = outcomeInPlace.hits
                     val refs = hits.map { VerseRef(it.verse.book, it.verse.chapter, it.verse.number) }
                     viewModel.scrollVerses(
-                        title = scrollTitle(searchQuery.trim(), outcome),
+                        title = scrollTitle(searchedFor, outcome),
                         from = "Search",
                         refs = refs,
                         matched = refs.zip(hits) { ref, hit -> ref.key to hit.matched }.toMap(),
@@ -491,13 +497,13 @@ private fun SearchPage(
                 }
                 outcome.suggestion?.let { suggestion ->
                     item(key = "suggestion") {
-                        DidYouMean(suggestion, onClick = { viewModel.searchFromHistory(suggestion) })
+                        DidYouMean(suggestion, onClick = { viewModel.searchInstead(suggestion) })
                     }
                 }
                 if (outcome.hits.isEmpty() && outcome.suggestion == null) {
                     item(key = "none") {
                         if (outcomeAll.hits.isEmpty() && outcomeAll.eachWord.isNotEmpty()) {
-                            EachWord(outcomeAll.eachWord, themeMode, onSearch = { viewModel.searchFromHistory(it) })
+                            EachWord(outcomeAll.eachWord, themeMode, onSearch = { viewModel.searchInstead(it) })
                         } else {
                             Text(
                                 text = when {
@@ -657,57 +663,92 @@ private fun SearchFilterSheet(
                 }
             }
 
-            NeSectionLabel("Show")
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                // The book being read, when the results have it, then any other book they have.
-                val reading = BiblePlace.Book(readerBook).takeIf { choice -> byBook.any { it.first == readerBook } || place == choice }
-                listOfNotNull(BiblePlace.WholeBible, BiblePlace.OldTestament, BiblePlace.NewTestament, reading).forEach { choice ->
-                    SheetChip(
-                        text = choice.label(readerBook, 0),
-                        count = count(choice),
-                        selected = place == choice,
-                        themeMode = themeMode,
-                        onClick = { onPlaceChange(choice) }
-                    )
-                }
-                Box {
-                    var menuOpen by remember { mutableStateOf(false) }
-                    val chosen = (place as? BiblePlace.Book)?.takeIf { it != reading }
-                    SheetChip(
-                        text = chosen?.name ?: "Other book",
-                        count = chosen?.let { count(it) },
-                        selected = chosen != null,
-                        themeMode = themeMode,
-                        trailing = Icons.Default.ArrowDropDown,
-                        onClick = { menuOpen = true }
-                    )
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        if (byBook.isEmpty()) {
-                            DropdownMenuItem(
-                                text = { Text("No verses found", fontFamily = WorkSansFontFamily, letterSpacing = 0.sp) },
-                                enabled = false,
-                                onClick = {}
-                            )
+            // A long list of chapters scrolls, the button under it always in view.
+            Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                NeSectionLabel("Show")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // The book being read, when the results have it, then any other book they have.
+                    val reading = BiblePlace.Book(readerBook).takeIf { byBook.any { it.first == readerBook } || place.bookName == readerBook }
+                    listOfNotNull(BiblePlace.WholeBible, BiblePlace.OldTestament, BiblePlace.NewTestament, reading).forEach { choice ->
+                        SheetChip(
+                            text = choice.label(readerBook, 0),
+                            count = count(choice),
+                            selected = place == choice || (choice is BiblePlace.Book && place.bookName == choice.name),
+                            themeMode = themeMode,
+                            onClick = { onPlaceChange(choice) }
+                        )
+                    }
+                    Box {
+                        var menuOpen by remember { mutableStateOf(false) }
+                        val chosen = place.bookName?.let { BiblePlace.Book(it) }?.takeIf { it != reading }
+                        SheetChip(
+                            text = chosen?.name ?: "Other book",
+                            count = chosen?.let { count(it) },
+                            selected = chosen != null,
+                            themeMode = themeMode,
+                            trailing = Icons.Default.ArrowDropDown,
+                            onClick = { menuOpen = true }
+                        )
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            if (byBook.isEmpty()) {
+                                DropdownMenuItem(
+                                    text = { Text("No verses found", fontFamily = WorkSansFontFamily, letterSpacing = 0.sp) },
+                                    enabled = false,
+                                    onClick = {}
+                                )
+                            }
+                            byBook.forEach { (book, n) ->
+                                DropdownMenuItem(
+                                    text = { Text(book, fontFamily = WorkSansFontFamily, letterSpacing = 0.sp) },
+                                    trailingIcon = {
+                                        Text(
+                                            text = "$n",
+                                            fontFamily = WorkSansFontFamily,
+                                            letterSpacing = 0.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    },
+                                    onClick = {
+                                        menuOpen = false
+                                        onPlaceChange(BiblePlace.Book(book))
+                                    }
+                                )
+                            }
                         }
-                        byBook.forEach { (book, n) ->
-                            DropdownMenuItem(
-                                text = { Text(book, fontFamily = WorkSansFontFamily, letterSpacing = 0.sp) },
-                                trailingIcon = {
-                                    Text(
-                                        text = "$n",
-                                        fontFamily = WorkSansFontFamily,
-                                        letterSpacing = 0.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                },
-                                onClick = {
-                                    menuOpen = false
-                                    onPlaceChange(BiblePlace.Book(book))
-                                }
+                    }
+                }
+
+                // A chapter of the book picked: those the results are in (and the one picked), with how many.
+                place.bookName?.takeIf { (BOOK_CHAPTER_COUNTS[it] ?: 1) > 1 }?.let { book ->
+                    val chapters = remember(all, book) { all.versesByChapter(book) }
+                    val picked = (place as? BiblePlace.Chapter)?.number
+                    val shownChapters = if (picked == null || chapters.any { it.first == picked }) chapters
+                    else (chapters + (picked to 0)).sortedBy { it.first }
+                    if (shownChapters.isNotEmpty()) {
+                        NeSectionLabel("Chapter")
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SheetChip(
+                                text = "All of $book",
+                                count = count(BiblePlace.Book(book)),
+                                selected = picked == null,
+                                themeMode = themeMode,
+                                onClick = { onPlaceChange(BiblePlace.Book(book)) }
                             )
+                            shownChapters.forEach { (chapter, n) ->
+                                SheetChip(
+                                    text = "$chapter",
+                                    count = n,
+                                    selected = chapter == picked,
+                                    themeMode = themeMode,
+                                    onClick = { onPlaceChange(BiblePlace.Chapter(book, chapter)) }
+                                )
+                            }
                         }
                     }
                 }
@@ -1079,6 +1120,7 @@ private fun SearchHelp() {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).fillMaxWidth()) {
             Text(
                 text = "Type a word or a phrase (“worry”, “love one another”) or a reference (“John 3”, “John 3:16”). " +
+                    "Add a book or a chapter to look only there: “love in psalms”, “love in john 15”. " +
                     "Search finds other forms of your words, how the King James says them, verses with the same Greek or Hebrew word, " +
                     "and topics from Nave’s Topical Bible and Torrey’s New Topical Textbook.\n\nSearch in Telugu too (“ప్రేమ”), or look up a Greek or Hebrew word itself: ἀγάπη, “agape”, or its Strong’s number, G26.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

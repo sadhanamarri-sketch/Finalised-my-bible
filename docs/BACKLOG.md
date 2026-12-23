@@ -1970,7 +1970,7 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     Also, the list of verses printed together is read then too, not as the Telugu is first turned on, on the
     main thread. To time on the phone; the first opening or two after an install can still be slower.
 
-72. **Proposed 23 Dec, waiting for "build".** **Search in one chapter.** "can you add searching feature in a particular
+72. **Done 23 Dec** (to try on the phone). **Search in one chapter.** "can you add searching feature in a particular
     chapter?" ... "no not that... in the search page" (not a find bar in the Reader, first proposed).
     *Now:* Search's filter goes down to a book, not a chapter.
     *Proposed (preview sent):* in the filter, with a book picked, a Chapter row under it: All of John, then each
@@ -1981,3 +1981,8 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     Ending a search with "in" and a book, or a book and chapter ("love in psalms", "love in psalm 119", "love in
     ps 119"), would search for "love" and set the filter there, its label shown. Taking the label off (✕) searches
     all the words as typed, for a name that's also a book's ("faith in John").
+    *Built, both* ("yes"): the Chapter row in Search's filter (BiblePlace.Chapter; the sheet scrolls when the row's
+    long), and the place typed (TypedPlace.kt): full names, usual short forms, "1st john", "the book of psalms".
+    The label's ✕ goes back to the whole Bible, and for a typed place, to all the words as typed. "Did you mean"
+    keeps the place. Not taken for a place with no chapter after them: hebrew, number, act, song, judge, king
+    ("written in Hebrew"). The counts by source aren't shown anywhere now, so they stay by book.
