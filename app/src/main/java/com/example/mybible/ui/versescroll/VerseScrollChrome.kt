@@ -103,6 +103,10 @@ import com.example.mybible.ui.components.PickerPaperGold
 import com.example.mybible.versescroll.VerseSource
 import java.util.Locale
 
+// The top bar's buttons: a little narrower than tall, to leave the tabs their room.
+private val BAR_BUTTON_WIDTH = 36.dp
+private val BAR_BUTTON_HEIGHT = 42.dp
+
 private val OnColorInk = Color(0xFF2C221E)
 
 /** The strip behind the top bar: the theme background fading out, or a darker (lighter) wash over a scene. */
@@ -120,7 +124,8 @@ private fun bottomScrim(colors: VsColors, scenes: Boolean): Brush =
  * Back, the feed's two tabs, the reading's language and settings. The first tab is the mode, named for
  * where its verses come from ("Full", "Romans 8", "Highlighted"): tapped while showing, it opens the
  * choice of verses. The language button changes what the cards are read aloud in, a tap at a time
- * (English, Telugu, Both), gold while they're read (a tap on a card plays or pauses). Inside a Rabbit
+ * (English, Telugu, Both), gold while they're read (a tap on a card plays or pauses); beside it, while
+ * they're read, the sleep timer ([sleepButton]). Inside a Rabbit
  * hole, past its first verse, a "Back to …" button underneath returns to the verse it started from.
  */
 @Composable
@@ -138,7 +143,7 @@ internal fun BoxScope.VerseScrollTopBar(
     onBackTo: () -> Unit,
     onLanguage: () -> Unit,
     onSettings: () -> Unit,
-    sleepChip: (@Composable () -> Unit)? = null
+    sleepButton: (@Composable () -> Unit)? = null
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -157,17 +162,16 @@ internal fun BoxScope.VerseScrollTopBar(
                 onBack
             )
             Row(
-                horizontalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(if (sleepButton == null) 22.dp else 12.dp, Alignment.CenterHorizontally),
                 modifier = Modifier.weight(1f)
             ) {
-                Tab(modeLabel, selected = !rabbitHole, colors = colors, menu = !rabbitHole, onClick = onDiscover)
+                // Short of room, its name is cut, not "Rabbit hole".
+                Tab(modeLabel, selected = !rabbitHole, colors = colors, menu = !rabbitHole, onClick = onDiscover, modifier = Modifier.weight(1f, fill = false))
                 Tab("Rabbit hole", selected = rabbitHole, colors = colors, onClick = onRabbitHole)
             }
+            sleepButton?.invoke()
             if (!Edition.TELUGU_ONLY) ReadLanguageButton(language, if (reading) colors.gold else colors.ink, onLanguage, size = 42.dp)
             RoundIconButton(VerseScrollIcons.Settings, "Verse Scroll settings", colors.ink, onSettings)
-        }
-        if (sleepChip != null) {
-            Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.CenterEnd) { sleepChip() }
         }
         if (backTo != null) {
             BackToChip(backTo, colors, scenes, onBackTo, Modifier.padding(top = 4.dp))
@@ -189,14 +193,13 @@ private fun chipBorder(colors: VsColors, scenes: Boolean): Color = when {
 }
 
 /**
- * A Verse Scroll reading's sleep timer, under the top bar while the cards are read: a moon, and the time left
- * once one's set. A tap opens its choices: so many minutes, or Cancel timer.
+ * A Verse Scroll reading's sleep timer, on the top bar beside the language while the cards are read: a moon,
+ * and the time left under it once one's set. A tap opens its choices: so many minutes, or Cancel timer.
  */
 @Composable
-internal fun SleepChip(
+internal fun SleepButton(
     state: ReadAloudState,
     colors: VsColors,
-    scenes: Boolean,
     sleepLeft: () -> Long?,
     onSleepIn: (Int) -> Unit,
     onCancel: () -> Unit
@@ -205,26 +208,31 @@ internal fun SleepChip(
     val left = rememberSleepLeft(sleep, sleepLeft)
     var open by remember { mutableStateOf(false) }
     Box {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
             modifier = Modifier
+                .height(BAR_BUTTON_HEIGHT)
+                .widthIn(min = BAR_BUTTON_WIDTH)
                 .clip(CircleShape)
-                .background(chipBackground(colors, scenes))
-                .border(1.dp, chipBorder(colors, scenes), CircleShape)
                 .clickable(role = Role.Button) { open = true }
                 .semantics { contentDescription = tr(if (sleep == null) "Sleep timer" else "Sleep timer: ${sleepLeftLabel(sleep, left)}") }
-                .padding(start = 9.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)
         ) {
-            Icon(Icons.Outlined.Bedtime, contentDescription = null, tint = if (sleep == null) colors.ink else colors.gold, modifier = Modifier.size(15.dp))
-            Text(
-                text = if (sleep == null) "Sleep" else sleepLeftLabel(sleep, left),
-                color = colors.ink,
-                fontFamily = WorkSansFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.sp,
-                maxLines = 1
-            )
+            if (sleep == null) {
+                Icon(Icons.Outlined.Bedtime, contentDescription = null, tint = colors.ink, modifier = Modifier.size(21.dp))
+            } else {
+                Icon(Icons.Outlined.Bedtime, contentDescription = null, tint = colors.gold, modifier = Modifier.size(17.dp))
+                Text(
+                    text = sleepLeftLabel(sleep, left),
+                    color = colors.gold,
+                    fontFamily = WorkSansFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 10.sp,
+                    lineHeight = 11.sp,
+                    letterSpacing = 0.sp,
+                    maxLines = 1
+                )
+            }
         }
         SleepTimerMenu(open, { open = false }, state, left, onSleepIn, onChapterEnd = null, onCancel = onCancel)
     }
@@ -267,10 +275,10 @@ private fun BackToChip(label: String, colors: VsColors, scenes: Boolean, onClick
 
 // [menu]: a small arrow after the label, for a tab that opens a choice when tapped.
 @Composable
-private fun Tab(label: String, selected: Boolean, colors: VsColors, menu: Boolean = false, onClick: () -> Unit) {
+private fun Tab(label: String, selected: Boolean, colors: VsColors, menu: Boolean = false, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
+        modifier = modifier
             .clip(RoundedCornerShape(8.dp))
             .clickable(role = Role.Tab, onClick = onClick)
             .semantics {
@@ -291,7 +299,7 @@ private fun Tab(label: String, selected: Boolean, colors: VsColors, menu: Boolea
                 fontSize = 15.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 150.dp)
+                modifier = Modifier.weight(1f, fill = false).widthIn(max = 150.dp)
             )
             if (menu) {
                 Icon(
@@ -317,7 +325,7 @@ private fun RoundIconButton(icon: ImageVector, label: String, tint: Color, onCli
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(42.dp)
+            .size(BAR_BUTTON_WIDTH, BAR_BUTTON_HEIGHT)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = tr(label) }

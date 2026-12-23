@@ -1,6 +1,7 @@
 package com.example.mybible.data
 
 import com.example.mybible.edition.Edition
+import com.example.mybible.search.TeluguReference
 import android.content.Context
 import com.example.mybible.data.local.AppDatabase
 import com.example.mybible.data.local.BibleDao
@@ -1219,7 +1220,7 @@ class BibleRepository(private val context: Context) {
 
     // Null until the first import has the whole KJV: an index built from part of it would stay
     // that way for the rest of the run, so until then searches use textSearch.
-    private suspend fun searchEngine(): SearchEngine? = searchEngineMutex.withLock {
+    private suspend fun searchEngine(): SearchEngine? = if (Edition.TELUGU_ONLY) null else searchEngineMutex.withLock {
         searchEngineCache?.let { return@withLock it }
         if (bibleDao.countAllVerses() < FULL_BIBLE_VERSE_THRESHOLD) return@withLock null
         val open = { name: String -> context.assets.open("search/$name") }
@@ -1248,7 +1249,7 @@ class BibleRepository(private val context: Context) {
         val q = query.trim()
         if (q.length < 2) return@withContext SearchOutcome()
 
-        parseReference(q)?.let { ref ->
+        (parseReference(q) ?: teluguReference(q))?.let { ref ->
             val chapterVerses = getChapterVerses(ref.book, ref.chapter, includeTelugu = true)
             val verses = if (ref.verse != null) chapterVerses.filter { it.number == ref.verse } else chapterVerses
             return@withContext SearchOutcome(hits = verses.map { SearchHit(it, it.text) }, exactCount = verses.size)
@@ -1334,18 +1335,22 @@ class BibleRepository(private val context: Context) {
         }
     )
 
+    // The verses with any of [words] somewhere in their Telugu.
+    private suspend fun teluguRowsWith(words: List<String>): List<VerseEntity> =
+        words.flatMap { bibleDao.searchTelugu(it) }.distinctBy { Triple(it.book, it.chapter, it.number) }
+
     private suspend fun teluguSearchFound(
         q: String,
         words: List<String>,
         disabledSources: Set<String>,
         inOrder: suspend (List<VerseEntity>) -> List<Verse>
     ): SearchOutcome {
-        val outcome = TeluguSearch.search(q, inOrder(bibleDao.searchTelugu(TeluguSearch.longest(words))), disabledSources)
+        val outcome = TeluguSearch.search(q, inOrder(teluguRowsWith(TeluguSearch.formsOf(TeluguSearch.longest(words)))), disabledSources)
         val (person, subject) = PersonSearch.teluguPerson(words) ?: return outcome
         val readings = subject.map(PersonSearch::teluguReading)
         // Candidates: the verses with any reading of the subject's longest word.
         val first = readings.maxBy { r -> r.maxOf { it.length } }
-        val candidates = inOrder(first.flatMap { bibleDao.searchTelugu(it) }.distinctBy { Triple(it.book, it.chapter, it.number) })
+        val candidates = inOrder(teluguRowsWith(first))
         val hits = PersonSearch.teluguHits(person, readings, candidates)
         return PersonSearch.merge(outcome, person, hits, PersonSearch.teluguNote(person, readings))
     }
@@ -1422,6 +1427,16 @@ class BibleRepository(private val context: Context) {
         val maxChapters = BOOK_CHAPTER_COUNTS[book] ?: return null
         if (chapter < 1 || chapter > maxChapters) return null
         return ParsedReference(book, chapter, verse)
+    }
+
+    // The Telugu app's: a reference in Telugu, "యోహాను మూడు పదహారు". Voice typing can run it together, "యోహాను 316":
+    // 3:16, the one way to read it as a verse there is.
+    private suspend fun teluguReference(query: String): ParsedReference? {
+        if (!Edition.TELUGU_ONLY || !hasTeluguLetter(query)) return null
+        val typed = TeluguReference.parse(query) ?: return null
+        val read = if (typed.chapter in 1..(BOOK_CHAPTER_COUNTS[typed.book] ?: 0)) typed
+        else TeluguReference.splits(typed).filter { s -> getChapterVerses(s.book, s.chapter, includeTelugu = false).any { it.number == s.verse } }.singleOrNull()
+        return read?.let { ParsedReference(it.book, it.chapter, it.verse) }
     }
 
     // Case-insensitive book-name matching that tolerates missing/extra

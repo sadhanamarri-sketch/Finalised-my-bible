@@ -1,5 +1,8 @@
 package com.example.mybible
 
+import com.example.mybible.edition.Edition
+import com.example.mybible.edition.tr
+import com.example.mybible.search.TeluguSearch
 import com.example.mybible.ui.components.BIBLE_BOOKS
 import java.time.Instant
 import java.time.LocalDate
@@ -29,7 +32,10 @@ private val whitespace = Regex("\\s+")
 private fun HighlightedVerseItem.hasAll(words: List<String>): Boolean {
     if (words.isEmpty()) return true
     val searchable = "$book $chapter:$verse $text ${noteText.orEmpty()} ${colors.joinToString(" ") { it.name }}".lowercase()
-    return words.all { it in searchable }
+    if (!Edition.TELUGU_ONLY) return words.all { it in searchable }
+    // In the Telugu app by what it shows, too: the books' and colors' Telugu names, and సమాధానం finding సమాధానము.
+    val shown = TeluguSearch.matchKey(searchable + " " + tr("$book $chapter:$verse") + " " + colors.joinToString(" ") { tr(it.name) })
+    return words.all { w -> TeluguSearch.formsOf(TeluguSearch.matchKey(w)).any { it in shown } }
 }
 
 /**

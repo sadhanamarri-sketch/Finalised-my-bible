@@ -1946,6 +1946,9 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     swipe, and when other verses are chosen; it can be set between cards too. Running out between two cards,
     it ends the reading, so the next one swiped to isn't read. Leaving Verse Scroll takes it with the
     reading, as before. Test: ReadAloudTest (aSleepTimerRunsOnFromOneVerseScrollCardToTheNext).
+    *Moved 23 Dec:* "can sleep icon be besides the aఅ": on the top bar itself, left of the language button, a
+    moon with the time left under it, as on the Reader's bar; the row under the bar is gone. The bar's other
+    buttons are a little narrower for it, and a long name of the verses chosen is cut, not "Rabbit hole".
 
 69. **Done 23 Dec.** **Verse Scroll's reading pauses on the way to the Reader, and under whatever's opened over it.**
     "verse scroll should pause when entering reader and in appropriate places"
@@ -1980,3 +1983,20 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     recordings' timings are read once the first page is up (half a second after), or in 4 seconds with no page.
     Also, the list of verses printed together is read then too, not as the Telugu is first turned on, on the
     main thread. To time on the phone; the first opening or two after an install can still be slower.
+
+72. **Done 23 Dec** (to try on the phone). **Search in one chapter.** "can you add searching feature in a particular
+    chapter?" ... "no not that... in the search page" (not a find bar in the Reader, first proposed).
+    *Now:* Search's filter goes down to a book, not a chapter.
+    *Proposed (preview sent):* in the filter, with a book picked, a Chapter row under it: All of John, then each
+    chapter the search found verses in, with how many. Picked, the results, their counts and Scroll these are
+    that chapter's, and the label under the search box says John 15.
+    *To mind:* the counts by source (word forms, same meaning) are kept by book only; they'd need them by chapter.
+    *Typed too (proposed 23 Dec):* "can i search like love in psalms?" Not now: "psalms" is searched for as a word.
+    Ending a search with "in" and a book, or a book and chapter ("love in psalms", "love in psalm 119", "love in
+    ps 119"), would search for "love" and set the filter there, its label shown. Taking the label off (✕) searches
+    all the words as typed, for a name that's also a book's ("faith in John").
+    *Built, both* ("yes"): the Chapter row in Search's filter (BiblePlace.Chapter; the sheet scrolls when the row's
+    long), and the place typed (TypedPlace.kt): full names, usual short forms, "1st john", "the book of psalms".
+    The label's ✕ goes back to the whole Bible, and for a typed place, to all the words as typed. "Did you mean"
+    keeps the place. Not taken for a place with no chapter after them: hebrew, number, act, song, judge, king
+    ("written in Hebrew"). The counts by source aren't shown anywhere now, so they stay by book.

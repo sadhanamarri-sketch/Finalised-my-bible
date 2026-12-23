@@ -92,4 +92,16 @@ class SearchFiltersTest {
         assertEquals(listOf("KJV: careful" to 1, "Greek merimnaō" to 1), luke.sources.map { it.label to it.count })
         assertEquals(listOf("Psalms" to 1, "Matthew" to 1, "Luke" to 1, "Philippians" to 1), worry.versesByBook())
     }
+
+    @Test
+    fun aChapter() {
+        val john = SearchOutcome(hits = listOf(hit("John", 15, 9), hit("John", 3, 16), hit("John", 15, 12), hit("1 John", 15, 1)), exactCount = 2)
+        assertEquals(listOf(3 to 1, 15 to 2), john.versesByChapter("John"))
+        val fifteen = john.within(BiblePlace.Chapter("John", 15))
+        assertEquals(listOf("John 15:9", "John 15:12"), fifteen.refs())
+        assertEquals(1, fifteen.exactCount)
+        assertEquals("John 15", BiblePlace.Chapter("John", 15).label("Ruth", 1))
+        // The sources, kept by book, count their book's.
+        assertEquals(listOf("KJV: careful" to 1, "Greek merimnaō" to 1), worry.within(BiblePlace.Chapter("Luke", 10)).sources.map { it.label to it.count })
+    }
 }

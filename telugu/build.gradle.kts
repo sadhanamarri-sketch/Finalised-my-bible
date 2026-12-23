@@ -53,9 +53,9 @@ android {
         }
     }
 
-    // The English dictionary and the English recordings' timings aren't used here.
+    // Not used here: the English dictionary, the English recordings' timings and the English, Greek and Hebrew search's word lists.
     androidResources {
-        ignoreAssetsPattern = "!webster1828.json:!kjv.json:!kjv_audiobook.json:!kjv_dramatized.json:!README.md"
+        ignoreAssetsPattern = "!webster1828.json:!kjv.json:!kjv_audiobook.json:!kjv_dramatized.json:!README.md:!greek_hebrew.tsv:!modern_kjv.tsv:!original_forms.tsv:!original_words.tsv:!topics.tsv:!torrey.tsv:!word_forms.tsv"
     }
 
     buildTypes {

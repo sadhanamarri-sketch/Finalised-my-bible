@@ -235,7 +235,7 @@ class PersonSearch(private val index: BibleIndex, private val lexicon: SearchLex
 
         /** What each word of a Telugu subject is found by: its own start, or a wider reading's. */
         fun teluguReading(word: String): List<String> =
-            if (TELUGU_PRAYER.any { word.startsWith(it) || it.startsWith(word) && word.length >= 4 }) TELUGU_PRAYER else listOf(word)
+            if (TELUGU_PRAYER.any { word.startsWith(it) || it.startsWith(word) && word.length >= 4 }) TELUGU_PRAYER else TeluguSearch.formsOf(word)
 
         /**
          * [candidates] that are [person]'s own words and have each of [readings] (as from

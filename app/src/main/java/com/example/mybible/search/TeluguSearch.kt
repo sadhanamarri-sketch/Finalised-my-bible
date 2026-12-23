@@ -1,5 +1,6 @@
 package com.example.mybible.search
 
+import com.example.mybible.edition.Edition
 import com.example.mybible.model.MatchedWord
 import com.example.mybible.model.RelatedKind
 import com.example.mybible.model.SearchHit
@@ -13,6 +14,9 @@ import com.example.mybible.model.Verse
  * హృదయము ("heart"). A longer word is also looked for inside longer ones (యేసు in క్రీస్తుయేసు),
  * and verses with it only so come after the rest, a chip that switches them off. Verses with the
  * words as typed, one after another, come first.
+ *
+ * The Telugu app also looks for the Bible's older form of a word typed (or said) as it's spoken today:
+ * సమాధానం finds సమాధానము (see [formsOf]).
  */
 object TeluguSearch {
 
@@ -25,6 +29,23 @@ object TeluguSearch {
     /** The query's Telugu words, as [matchKey] spells them. */
     fun wordsOf(query: String): List<String> = tokensOf(query).map { it.key }.filter { it.isNotEmpty() }.distinct()
 
+    /**
+     * [word] (as [matchKey] spells it) and, in the Telugu app, how the Telugu Bible would write it, last:
+     * సమాధానం as సమాధానము, సమాధానంతో as సమాధానముతో, పాపాలు as పాపములు. Itself only, when that's no different.
+     */
+    fun formsOf(word: String, spoken: Boolean = Edition.TELUGU_ONLY): List<String> {
+        if (!spoken || word.length < SHORTEST_SPOKEN) return listOf(word)
+        for ((today, old) in SPOKEN) if (word.endsWith(today) && word.length > today.length + 1) return listOf(word, word.removeSuffix(today) + old)
+        return listOf(word)
+    }
+
+    private const val SHORTEST_SPOKEN = 3
+    private val SPOKEN = listOf(
+        "ం" to "ము", "ంలో" to "ములో", "ంతో" to "ముతో", "ంగా" to "ముగా", "ంపై" to "ముపై",
+        "ాలు" to "ములు", "ాల" to "ముల", "ాలను" to "ములను", "ాలలో" to "ములలో", "ాలకు" to "ములకు",
+        "ాన్ని" to "మును", "ానికి" to "మునకు"
+    )
+
     /** The longest of [words], what to find candidate verses by. */
     fun longest(words: List<String>): String = words.maxBy { it.length }
 
@@ -36,6 +57,7 @@ object TeluguSearch {
     fun search(query: String, verses: List<Verse>, disabled: Set<String> = emptySet()): SearchOutcome {
         val words = wordsOf(query)
         if (words.isEmpty()) return SearchOutcome()
+        val forms = words.map { formsOf(it) }
         // What found each verse, for the word chips: the words as typed, or inside longer ones.
         val asTyped = listOf(MatchedWord(words.joinToString(" "), MatchedWord.Kind.WORD))
         val insideLonger = listOf(MatchedWord(INSIDE_LABEL, MatchedWord.Kind.WORD))
@@ -45,14 +67,15 @@ object TeluguSearch {
         for (verse in verses) {
             val text = verse.teluguText ?: continue
             val tokens = tokensOf(text)
-            val starts = words.map { w -> tokens.filter { it.key.startsWith(w) } }
+            val starts = forms.map { w -> tokens.filter { t -> w.any { t.key.startsWith(it) } } }
             if (starts.all { it.isNotEmpty() }) {
                 val hit = SearchHit(verse, text, starts.flatten().distinct().sortedBy { it.start }.map { it.start until it.end }, matched = asTyped)
-                if (words.size > 1 && hasRun(tokens, words)) inRow += hit else atStart += hit
+                if (words.size > 1 && hasRun(tokens, forms)) inRow += hit else atStart += hit
                 continue
             }
-            val within = words.map { w ->
-                if (w.codePointCount(0, w.length) < MIN_INSIDE_LENGTH) emptyList() else tokens.filter { w in it.key && !it.key.startsWith(w) }
+            val within = forms.map { all ->
+                val long = all.filter { it.codePointCount(0, it.length) >= MIN_INSIDE_LENGTH }
+                tokens.filter { t -> long.any { it in t.key } && all.none { t.key.startsWith(it) } }
             }
             if (words.indices.all { starts[it].isNotEmpty() || within[it].isNotEmpty() }) {
                 val marked = (starts.flatten() + within.flatten()).distinct().sortedBy { it.start }
@@ -98,9 +121,9 @@ object TeluguSearch {
     private fun isTelugu(c: Char) = c in 'ఀ'..'౿'
 
     // The query's words in a row, each where a word starts: దేవుడు లోకమును, "God ... the world".
-    private fun hasRun(tokens: List<Token>, words: List<String>): Boolean {
+    private fun hasRun(tokens: List<Token>, words: List<List<String>>): Boolean {
         for (i in 0..tokens.size - words.size) {
-            if (words.indices.all { k -> tokens[i + k].key.startsWith(words[k]) }) return true
+            if (words.indices.all { k -> words[k].any { tokens[i + k].key.startsWith(it) } }) return true
         }
         return false
     }
