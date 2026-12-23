@@ -2012,3 +2012,5 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     *Smaller* ("aren't these pills too large?"), redrawn: the mini pill 34 high (the round button is 56), the
     controls 42 (46 now), the ⌃ row 38, icons only, Undo and Next chapter about 30; each takes a tap a little
     past its edge, so it's no harder to hit.
+    *Undo in the middle* ("can undo be just sitting at center?"): yes, at the bottom in the middle, level with the
+    mini pill rather than stacked on it; just over the controls when they're open. Next chapter the same.
