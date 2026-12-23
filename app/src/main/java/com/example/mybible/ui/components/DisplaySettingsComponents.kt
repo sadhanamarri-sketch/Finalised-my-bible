@@ -13,6 +13,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import com.example.mybible.edition.Edition
 import com.example.mybible.edition.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -144,8 +145,8 @@ fun DsSizeAdjustRow(
     valueLabel: String,
     onDecrease: () -> Unit,
     onIncrease: () -> Unit,
-    decreaseGlyph: String = "A",
-    increaseGlyph: String = "A",
+    decreaseGlyph: String = if (Edition.TELUGU_ONLY) "అ" else "A",
+    increaseGlyph: String = if (Edition.TELUGU_ONLY) "అ" else "A",
     decreaseGlyphSize: androidx.compose.ui.unit.TextUnit = 14.sp,
     increaseGlyphSize: androidx.compose.ui.unit.TextUnit = 22.sp,
     modifier: Modifier = Modifier

@@ -170,11 +170,13 @@ abstract class AppTest {
         ui.mainClock.autoAdvance = false
     }
 
-    protected fun open(imported: Boolean = true) {
+    /** The app opened; past the tour it offers the first time, unless [tour]. */
+    protected fun open(imported: Boolean = true, tour: Boolean = false) {
         if (imported) runBlocking { TeluguBibleImporter.importInto(context, AppDatabase.getInstance(context).bibleDao()) }
         ActivityScenario.launch(MainActivity::class.java).onActivity {
             activity = it
             viewModel = ViewModelProvider(it)[MainViewModel::class.java]
+            if (!tour) viewModel.finishTour()
         }
         settle(40)
     }

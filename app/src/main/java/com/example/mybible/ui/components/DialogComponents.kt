@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.*
 import com.example.mybible.edition.Icon
+import com.example.mybible.edition.Edition
 import com.example.mybible.edition.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -435,6 +436,15 @@ fun formatMinutesLabel(minutesOfDay: Int): String {
         else -> hour
     }
     val minuteStr = if (minute == 0) "00" else minute.toString()
+    if (Edition.TELUGU_ONLY) {
+        val partOfDay = when {
+            hour < 12 -> "ఉదయం"
+            hour < 16 -> "మధ్యాహ్నం"
+            hour < 19 -> "సాయంత్రం"
+            else -> "రాత్రి"
+        }
+        return "$partOfDay $display:$minuteStr"
+    }
     return "$display:$minuteStr $period"
 }
 

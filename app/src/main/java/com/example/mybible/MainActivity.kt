@@ -35,6 +35,7 @@ import com.example.mybible.model.SavedWordLanguage
 import com.example.mybible.ui.MainViewModel
 import com.example.mybible.ui.NavTab
 import com.example.mybible.ui.ReaderPickMode
+import com.example.mybible.edition.Edition
 import com.example.mybible.ui.TourMode
 import com.example.mybible.ui.components.*
 import com.example.mybible.ui.screens.*
@@ -505,7 +506,7 @@ class MainActivity : ComponentActivity() {
                                 onToggleReminders = onToggleReminders,
                                 onExportLocal = {
                                     val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                                    exportLauncher.launch("mybible_backup_$stamp.json")
+                                    exportLauncher.launch("${if (Edition.TELUGU_ONLY) "naa_bible" else "mybible"}_backup_$stamp.json")
                                 },
                                 onImportLocal = { importLauncher.launch(arrayOf("application/json")) },
                                 onDriveSignIn = { driveSignInLauncher.launch(viewModel.getDriveSignInIntent()) },

@@ -3,6 +3,7 @@ package com.example.mybible.reminders
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.example.mybible.edition.tr
 
 private const val PREFS_NAME = "my_bible_prefs"
 
@@ -35,13 +36,13 @@ class ReminderReceiver : BroadcastReceiver() {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val book = prefs.getString("last_book", "Genesis") ?: "Genesis"
         val chapter = prefs.getInt("last_chapter", 1)
-        val ref = "$book $chapter"
+        val ref = tr("$book $chapter")
 
         val slotIndex = activeSlots.indexOf(minutesOfDay).coerceAtLeast(0)
         val dayIndex = (System.currentTimeMillis() / 86_400_000L).toInt()
         val messages = ReminderMessages.forThemes(ReminderScheduler.getEnabledThemes(context))
         val msgIndex = ((dayIndex * activeSlots.size + slotIndex) % messages.size + messages.size) % messages.size
-        val body = messages[msgIndex].replace("{ref}", ref)
+        val body = tr(messages[msgIndex]).replace("{ref}", ref)
 
         NotificationHelper.show(context, notificationId = minutesOfDay, body = body)
 

@@ -525,3 +525,97 @@ More options = మరిన్ని
 Fold = ముడుచు
 Unfold = విప్పు
 More = మరిన్ని
+
+# Reminders
+My Bible = నా బైబిల్
+Reminders = గుర్తు చేయడం
+Reading reminders = చదవమని గుర్తు చేయి
+Gentle nudges throughout the day to open the Bible = రోజంతా బైబిల్ తెరవమని మెల్లగా గుర్తు చేస్తుంది
+Choose active hours below to turn these on = మొదలుపెట్టడానికి కింద సమయాన్ని ఎంచుకోండి
+{} nudges a day, every {}h from {}–{}, pointing back to where you left off = రోజుకు {1} సార్లు: {3} నుండి {4} వరకు, {2} గంటలకొకసారి, మీరు ఆపిన చోటును గుర్తు చేస్తుంది
+{} nudge a day, every {}h from {}–{}, pointing back to where you left off = రోజుకు {1} సారి: {3} నుండి {4} వరకు, {2} గంటలకొకసారి, మీరు ఆపిన చోటును గుర్తు చేస్తుంది
+Frequency = ఎన్నిసార్లు
+Gentle = తక్కువ
+Regular = మామూలు
+Frequent = ఎక్కువ
+Active hours = ఏ సమయంలో
+Select = ఎంచుకోండి
+to = నుండి
+Start time = ఎప్పటి నుండి
+End time = ఎప్పటి వరకు
+Message themes = సందేశాల అంశాలు
+The word draws us close to God = వాక్యం మనల్ని దేవునికి దగ్గర చేస్తుంది
+The gospel = సువార్త
+His love = ఆయన ప్రేమ
+Our place / identity = క్రీస్తులో మనం ఎవరం
+Deception / watchfulness = మోసం, మెలకువ
+Our purpose = మన ఉద్దేశం
+
+# Reminders: what they say. {ref} is where you left off: యోహాను 3
+Open {ref} today — His word is how He speaks straight into your day. = ఈరోజు {ref} తెరవండి — తన వాక్యం ద్వారానే ఆయన మీతో నేరుగా మాట్లాడతాడు.
+Every page of {ref} is God drawing nearer to you. Come and listen. = {ref}లోని ప్రతి వచనంలో దేవుడు మీకు దగ్గరవుతున్నాడు. వచ్చి వినండి.
+You're in {ref}. Let it quiet your mind and turn your heart toward Him. = మీరు {ref}లో ఉన్నారు. అది మీ మనసును నెమ్మదిపరచి, మీ హృదయాన్ని ఆయన వైపు తిప్పనివ్వండి.
+The Bible isn't just words — it's God's voice. Pick up where you left off in {ref}. = బైబిల్ అంటే కేవలం మాటలు కాదు — అది దేవుని స్వరం. {ref}లో ఆపిన చోటి నుండి చదవండి.
+Nothing brings you closer to God like His own words. Continue in {ref}. = దేవుని మాటల్లా మనల్ని ఆయనకు దగ్గర చేసేది ఏదీ లేదు. {ref} కొనసాగించండి.
+A few minutes in {ref} can reshape your whole day. Go on, open it. = {ref}లో కొన్ని నిమిషాలు మీ రోజంతటినీ మార్చగలవు. రండి, తెరవండి.
+Christ died, was buried, and rose again — that's the hope at the center of {ref} and every page before it. = క్రీస్తు మరణించాడు, సమాధి చేయబడ్డాడు, తిరిగి లేచాడు — {ref}లోనూ, అంతకు ముందున్న ప్రతి పేజీలోనూ ఉన్న నిరీక్షణ ఇదే.
+The gospel is simple: He loved you enough to die, and rose so you could live. Remember that in {ref}. = సువార్త ఇదే: ఆయన మీకోసం మరణించేంతగా ప్రేమించాడు, మీరు జీవించాలని తిరిగి లేచాడు. {ref}లో దాన్ని గుర్తు చేసుకోండి.
+Whatever {ref} says today, it's still pointing to the cross and the empty tomb. = ఈరోజు {ref} ఏమి చెప్పినా, అది సిలువనూ ఖాళీ సమాధినీ చూపిస్తూనే ఉంటుంది.
+Good news doesn't get old: Jesus paid it all. Let {ref} remind you why that matters. = శుభవార్త ఎప్పటికీ పాతబడదు: యేసు మొత్తం వెల చెల్లించాడు. అది ఎంత గొప్పదో {ref} మీకు గుర్తు చేయనివ్వండి.
+The cross wasn't the end of the story — the resurrection was the beginning of yours. Keep reading in {ref}. = సిలువతో కథ ముగియలేదు — ఆయన పునరుత్థానంతో మీ కథ మొదలైంది. {ref} చదువుతూ ఉండండి.
+Every book of the Bible leads back to one gospel: Christ crucified and risen. Continue in {ref}. = బైబిల్‌లోని ప్రతి పుస్తకం ఒకే సువార్తకు నడిపిస్తుంది: సిలువ వేయబడి, తిరిగి లేచిన క్రీస్తు. {ref} కొనసాగించండి.
+Before you did anything right or wrong, He loved you. Let that truth meet you in {ref}. = మీరు మంచి గానీ చెడు గానీ చేయకముందే ఆయన మిమ్మల్ని ప్రేమించాడు. {ref}లో ఆ సత్యాన్ని తెలుసుకోండి.
+His love isn't based on how today went. Rest in that as you read {ref}. = ఈరోజు ఎలా గడిచిందన్న దానిపై ఆయన ప్రేమ ఆధారపడదు. ఆ నెమ్మదితో {ref} చదవండి.
+You are loved right now, not because you earned it, but because He chose to. Open {ref}. = ఇప్పుడే మీరు ప్రేమించబడుతున్నారు: మీరు సంపాదించుకున్నందుకు కాదు, ఆయన ప్రేమించాలనుకున్నందుకు. {ref} తెరవండి.
+Nothing you did today can separate you from His love. Come back to {ref} and remember. = ఈరోజు మీరు చేసినదేదీ ఆయన ప్రేమ నుండి మిమ్మల్ని వేరు చేయలేదు. {ref} తెరిచి దాన్ని గుర్తు చేసుకోండి.
+God's love for you didn't start today, and it won't end tomorrow. Sit with {ref} for a minute. = దేవుని ప్రేమ ఈరోజు మొదలైంది కాదు, రేపటితో ముగిసేది కాదు. ఒక్క నిమిషం {ref}తో గడపండి.
+You're not just written about in {ref} — you're loved by the One who wrote it. = {ref} రాయించిన దేవుడే మిమ్మల్ని ప్రేమిస్తున్నాడు.
+You're not a stranger to God — you're His child. Let {ref} remind you where you belong. = మీరు దేవునికి పరాయివారు కాదు — ఆయన బిడ్డలు. మీరు ఎవరివారో {ref} గుర్తు చేయనివ్వండి.
+Your worth was never up for debate; it was settled at the cross. Read on in {ref}. = మీ విలువ సిలువ దగ్గరే తేలిపోయింది; దానిలో సందేహం లేదు. {ref} చదువుతూ ఉండండి.
+You have a seat at His table, not because you're perfect, but because you're His. Continue in {ref}. = ఆయన బల్ల దగ్గర మీకు చోటు ఉంది: మీరు లోపం లేనివారని కాదు, మీరు ఆయనవారని. {ref} కొనసాగించండి.
+Whatever today held, your place with Him hasn't changed. Return to {ref}. = ఈరోజు ఏమి జరిగినా, ఆయన దగ్గర మీ స్థానం మారలేదు. తిరిగి {ref} చదవండి.
+You were made for more than just getting through the day — you were made for Him. Open {ref}. = రోజును ఎలాగోలా గడపడానికే కాదు — ఆయన కోసం మీరు సృష్టించబడ్డారు. {ref} తెరవండి.
+Adopted, chosen, kept — that's who you are in Christ. Let {ref} remind you. = దత్తత పొందినవారు, ఎన్నుకోబడినవారు, కాపాడబడుతున్నవారు — క్రీస్తులో మీరు ఇదే. {ref} దాన్ని గుర్తు చేయనివ్వండి.
+Not everything that sounds true is true. Let {ref} sharpen what you can recognize. = నిజంలా వినిపించేదంతా నిజం కాదు. దాన్ని గుర్తించడం {ref} మీకు నేర్పనివ్వండి.
+The enemy rarely comes as an obvious lie — he comes as almost the truth. Stay in {ref} to know the difference. = శత్రువు పచ్చి అబద్ధంలా రాడు — దాదాపు సత్యంలా వస్తాడు. ఆ తేడా తెలుసుకోవడానికి {ref} చదువుతూ ఉండండి.
+Guard your heart today; deception rarely announces itself. Keep {ref} close. = ఈరోజు మీ హృదయాన్ని కాపాడుకోండి; మోసం చెప్పి రాదు. {ref} మీకు దగ్గరగా ఉంచుకోండి.
+The best defense against a counterfeit is knowing the real thing well. Study {ref}. = అసలైనదాన్ని బాగా ఎరిగినవారు నకిలీకి మోసపోరు. {ref} ధ్యానించండి.
+Stay alert — what looks harmless can quietly pull you off course. Let {ref} anchor you. = మెలకువగా ఉండండి — హాని లేనట్టు కనిపించేది కూడా మెల్లగా దారి తప్పించగలదు. {ref} మిమ్మల్ని స్థిరంగా నిలపనివ్వండి.
+Test everything against His word, not just your feelings. Return to {ref}. = మీ భావాలతో మాత్రమే కాదు, ఆయన వాక్యంతో ప్రతిదాన్నీ పరీక్షించండి. తిరిగి {ref} చదవండి.
+You weren't made to just pass time — you were made for a purpose. Let {ref} remind you of it. = కాలం గడపడానికి మాత్రమే మీరు సృష్టించబడలేదు — మీకు ఒక ఉద్దేశం ఉంది. {ref} దాన్ని గుర్తు చేయనివ్వండి.
+Whatever your day looks like, you were made to reflect Him in it. Continue in {ref}. = మీ రోజు ఎలా ఉన్నా, అందులో ఆయనను చూపించడానికే మీరు ఉన్నారు. {ref} కొనసాగించండి.
+Your life has a calling bigger than today's to-do list. Open {ref} and remember it. = ఈరోజు పనుల కంటే గొప్ప పిలుపు మీ జీవితానికి ఉంది. {ref} తెరిచి దాన్ని గుర్తు చేసుకోండి.
+You're here for more than yourself — go live like it. Let {ref} point the way. = మీరు మీ కోసం మాత్రమే ఇక్కడ లేరు — అలాగే జీవించండి. {ref} మీకు దారి చూపనివ్వండి.
+God didn't save you to sit still — He saved you to be sent. Keep reading in {ref}. = ఊరకే కూర్చోవడానికి కాదు — పంపబడడానికి దేవుడు మిమ్మల్ని రక్షించాడు. {ref} చదువుతూ ఉండండి.
+Every chapter you read is preparing you for the purpose ahead. Continue in {ref}. = మీరు చదివే ప్రతి అధ్యాయం ముందున్న పనికి మిమ్మల్ని సిద్ధం చేస్తుంది. {ref} కొనసాగించండి.
+
+# Backing up to a file
+Restored: {} new highlights = తెచ్చుకున్నాం: {} కొత్త రంగు వేసిన వచనాలు
+Couldn't read that backup file = ఆ ఫైల్‌ను చదవలేకపోయాం
+
+# The home screen widget
+Continue = కొనసాగించండి
+
+# The tour
+Help = సహాయం
+A quick refresher on reading, highlighting, searching and backing up. = చదవడం, రంగు వేయడం, వెతకడం, భద్రపరచడం ఎలాగో క్లుప్తంగా.
+Show app tour = యాప్ పరిచయం చూపించు
+Welcome to My Bible = నా బైబిల్‌కు స్వాగతం
+Want the quick tour of the essentials, or the full walkthrough of everything the app can do? Either way, you can always come back to the full tour later from Settings. = ముఖ్యమైనవి మాత్రమే చూస్తారా, లేదా యాప్‌లో ఉన్నవన్నీ చూస్తారా? ఏదైనా, తరువాత సెట్టింగులలో మళ్ళీ చూడవచ్చు.
+Everything = అన్నీ
+Curated core = ముఖ్యమైనవి
+That's the essentials! = ముఖ్యమైనవి ఇవే!
+There's more to explore whenever you're ready — the full detailed tour is always available from Settings. = ఇంకా చాలా ఉన్నాయి — పూర్తి పరిచయం ఎప్పుడైనా సెట్టింగులలో చూడవచ్చు.
+Skip = వదిలేయి
+Reading = చదవడం
+This is where you'll spend most of your time. Swipe left or right to move between chapters, and tap the book name at the top to jump anywhere in Scripture. = ఇక్కడే మీరు బైబిల్ చదువుతారు. అధ్యాయం మార్చడానికి ఎడమకు లేదా కుడికి జరపండి. వేరే పుస్తకానికి వెళ్ళడానికి పుస్తకం పేరును తాకండి.
+Tap a verse = వచనాన్ని తాకండి
+Tap any verse to highlight it, see its cross references, or hear the chapter read from there. = ఏ వచనాన్నైనా తాకి రంగు వేయవచ్చు, సంబంధిత వచనాలు చూడవచ్చు, అక్కడి నుండి చదివి వినిపించమనవచ్చు.
+One verse at a time, over pictures: swipe up for the next. Open it from the menu at the bottom. = అందమైన చిత్రాలపై ఒక్కొక్క వచనం: తరువాతి దాని కోసం పైకి జరపండి. కింద ఉన్న మెనూ నుండి తెరవండి.
+Every verse you highlight shows up here, newest first. The filter button narrows it to a color, a book or a testament. = మీరు రంగు వేసిన ప్రతి వచనం ఇక్కడ ఉంటుంది, కొత్తవి ముందు. వడపోత బటన్‌తో ఒక రంగు, పుస్తకం లేదా నిబంధన మాత్రమే చూడవచ్చు.
+Type a word, or tap the microphone and say it. Type a verse to open it, or a book's name beside a word to search only there. = ఒక పదం టైప్ చేయండి, లేదా మైక్ తాకి చెప్పండి. వచనం కోసం “యోహాను 3:16”; ఒక పుస్తకంలోనే వెతకడానికి “ప్రేమ కీర్తనలు”.
+Fonts, themes, reading reminders, and backups all live here — feel free to make this app your own. = అక్షరాలు, రంగులు, గుర్తు చేయడం, భద్రపరచడం అన్నీ ఇక్కడ ఉన్నాయి — మీకు నచ్చినట్టు మార్చుకోండి.
+Read aloud, in the menu, reads the chapter to you, and goes on with the screen off. The voice and speed are in its settings. = మెనూలోని “చదివి వినిపించు” అధ్యాయాన్ని చదివి వినిపిస్తుంది; స్క్రీన్ ఆపినా చదువుతూనే ఉంటుంది. స్వరం, వేగం దాని సెట్టింగులలో మార్చవచ్చు.
+Turn on “Blur unread verses” in Settings to keep your eyes on the verse you're reading, one at a time, without the rest of the page pulling your attention ahead. = సెట్టింగులలో “చదవని వచనాలను మసకబార్చు” ఆన్ చేస్తే, మీరు చదువుతున్న వచనం ఒక్కటే స్పష్టంగా కనిపిస్తుంది.
+Turn on reading reminders for a few gentle nudges a day — the frequency, active hours, and which message themes rotate are all yours to set. = బైబిల్ చదవమని రోజుకు కొన్నిసార్లు గుర్తు చేయించుకోవచ్చు — ఎన్నిసార్లు, ఏ సమయంలో, ఏ అంశాలపై అన్నది మీరే ఎంచుకోండి.
+Keep your highlighted verses in a file, and bring them back on another phone. = మీరు రంగు వేసిన వచనాలను ఒక ఫైల్‌లో భద్రపరచి, వేరే ఫోన్‌లో తెచ్చుకోవచ్చు.

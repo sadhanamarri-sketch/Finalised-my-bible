@@ -1370,7 +1370,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // overlay UI). CHOOSING is the upfront "curated or everything" prompt;
     // starts there automatically on first launch, same trigger the old
     // showOnboarding used.
-    private val _tourMode = MutableStateFlow(if (repository.isFirstLaunch() && !Edition.TELUGU_ONLY) TourMode.CHOOSING else TourMode.NONE)
+    private val _tourMode = MutableStateFlow(if (repository.isFirstLaunch()) TourMode.CHOOSING else TourMode.NONE)
     val tourMode: StateFlow<TourMode> = _tourMode.asStateFlow()
 
     private val _tourStepIndex = MutableStateFlow(0)
@@ -4075,7 +4075,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val result = repository.importFromBackup(jsonText)
-                _backupStatusMessage.value = "Restored: ${result.notesAdded} new notes, " +
+                _backupStatusMessage.value = if (Edition.TELUGU_ONLY) "Restored: ${result.highlightsAdded} new highlights"
+                else "Restored: ${result.notesAdded} new notes, " +
                     "${result.notesUpdated} updated, ${result.highlightsAdded} new highlights, " +
                     "${result.completedAdded} new completed verses, ${result.tagsAdded} new tags, " +
                     "${result.savedWordsAdded} new saved words, ${result.wordLinksAdded} new word links, " +

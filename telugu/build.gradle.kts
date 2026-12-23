@@ -47,7 +47,6 @@ android {
         // Over the shared ones: a build type's files win over main's.
         for (type in listOf("debug", "release")) {
             getByName(type) {
-                manifest.srcFile("src/edition/AndroidManifest.xml")
                 res.srcDir("src/edition/res")
             }
         }

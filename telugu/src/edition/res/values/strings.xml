@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">నా బైబిల్</string>
+    <string name="verse_widget_description">ఈనాటి వచనం, చదువుతున్న అధ్యాయం</string>
+    <string name="continue_reading_widget_description">మీరు చదువుతున్న అధ్యాయాన్ని తెరుస్తుంది. పెద్దగా చేస్తే రంగు వేసిన వచనాలు, వెతుకు, వచన స్క్రోల్ కూడా కనిపిస్తాయి</string>
 </resources>

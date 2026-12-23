@@ -19,6 +19,7 @@ import androidx.compose.material3.*
 import com.example.mybible.edition.Edition
 import com.example.mybible.edition.teluguFontOptions
 import com.example.mybible.edition.Text
+import com.example.mybible.edition.tr
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -141,7 +142,7 @@ fun SettingsScreen(
     LaunchedEffect(backupStatusMessage) {
         val message = backupStatusMessage
         if (message != null) {
-            snackbarHostState.showSnackbar(message)
+            snackbarHostState.showSnackbar(tr(message))
             viewModel.consumeBackupStatusMessage()
         }
     }
@@ -405,7 +406,6 @@ if (!Edition.TELUGU_ONLY) {
 
         HorizontalDivider(modifier = Modifier.padding(top = 22.dp), color = MaterialTheme.colorScheme.surfaceVariant)
 
-if (!Edition.TELUGU_ONLY) {
         // ---- Reminders ----
         DsSectionLabel("Reminders")
         val startMinutesForSummary = reminderStartMinutes
@@ -547,7 +547,6 @@ if (!Edition.TELUGU_ONLY) {
         }
 
         HorizontalDivider(modifier = Modifier.padding(top = 18.dp), color = MaterialTheme.colorScheme.surfaceVariant)
-        }
 
         // ---- Backup & sync ----
         DsSectionLabel("Backup & sync")
@@ -583,7 +582,7 @@ if (!Edition.TELUGU_ONLY) {
             )
         }
 
-        // The Telugu app isn't registered with Google yet, and has no tour: a file backup only.
+        // The Telugu app isn't registered with Google yet: a file backup only.
         if (!Edition.TELUGU_ONLY) {
         Spacer(modifier = Modifier.height(20.dp))
 
@@ -669,13 +668,15 @@ if (!Edition.TELUGU_ONLY) {
                 modifier = Modifier.testTag("settings_auto_backup_toggle")
             )
         }
+        }
 
         HorizontalDivider(modifier = Modifier.padding(top = 22.dp), color = MaterialTheme.colorScheme.surfaceVariant)
 
         // ---- Help ----
         DsSectionLabel("Help")
         Text(
-            text = "A quick refresher on navigating, highlighting, notes, and offline sync.",
+            text = if (Edition.TELUGU_ONLY) "A quick refresher on reading, highlighting, searching and backing up."
+            else "A quick refresher on navigating, highlighting, notes, and offline sync.",
             fontSize = 15.5.sp,
             fontFamily = FontFamily.SansSerif,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -686,7 +687,6 @@ if (!Edition.TELUGU_ONLY) {
             onClick = onShowTour,
             modifier = Modifier.testTag("settings_start_tour_button")
         )
-        }
 
         Spacer(modifier = Modifier.height(40.dp))
     }

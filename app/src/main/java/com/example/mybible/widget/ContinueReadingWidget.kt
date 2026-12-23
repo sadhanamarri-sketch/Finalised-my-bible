@@ -36,6 +36,9 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.example.mybible.MainActivity
 import com.example.mybible.R
+import com.example.mybible.edition.Edition
+import com.example.mybible.edition.labelSize
+import com.example.mybible.edition.tr
 import com.example.mybible.ui.NavTab
 
 /**
@@ -149,7 +152,7 @@ private fun ContinueReadingContent(
                 )
                 Spacer(modifier = GlanceModifier.width(10.dp))
                 Text(
-                    text = "Continue reading",
+                    text = if (Edition.TELUGU_ONLY) tr("Continue") else "Continue reading",
                     style = TextStyle(
                         fontWeight = FontWeight.Medium,
                         fontSize = 17.sp,
@@ -159,7 +162,7 @@ private fun ContinueReadingContent(
                 )
                 Spacer(modifier = GlanceModifier.width(6.dp))
                 Text(
-                    text = "$lastBook $lastChapter",
+                    text = tr("$lastBook $lastChapter"),
                     style = TextStyle(
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp,
@@ -183,6 +186,8 @@ private fun ContinueReadingContent(
                     palette = palette,
                     modifier = GlanceModifier.defaultWeight()
                 )
+                // The Telugu app has no Studied or Notes.
+                if (!Edition.TELUGU_ONLY) {
                 Spacer(modifier = GlanceModifier.width(8.dp))
                 QuickActionCard(
                     iconRes = R.drawable.ic_widget_check,
@@ -199,6 +204,7 @@ private fun ContinueReadingContent(
                     palette = palette,
                     modifier = GlanceModifier.defaultWeight()
                 )
+                }
                 Spacer(modifier = GlanceModifier.width(8.dp))
                 QuickActionCard(
                     iconRes = R.drawable.ic_widget_search,
@@ -263,16 +269,16 @@ private fun QuickActionCard(
         ) {
             Image(
                 provider = ImageProvider(iconRes),
-                contentDescription = label,
+                contentDescription = tr(label),
                 colorFilter = ColorFilter.tint(palette.mutedText),
                 modifier = GlanceModifier.size(28.dp)
             )
             Spacer(modifier = GlanceModifier.height(12.dp))
             Text(
-                text = label,
+                text = tr(label),
                 style = TextStyle(
                     fontWeight = FontWeight.Medium,
-                    fontSize = 12.sp,
+                    fontSize = labelSize(12f, 14f),
                     color = palette.mutedText
                 ),
                 maxLines = 1

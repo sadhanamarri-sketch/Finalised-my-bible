@@ -11,6 +11,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import com.example.mybible.edition.Edition
 import com.example.mybible.edition.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,9 +42,67 @@ data class TourStep(
     val description: String
 )
 
+// The Telugu app's stops: what it has of My Bible's, and Verse Scroll and reading aloud, told of over the
+// Reader, whose menu opens them.
+private val TELUGU_CURATED_STEPS: List<TourStep> get() = listOf(
+    TourStep(
+        NavTab.READER,
+        "Reading",
+        "This is where you'll spend most of your time. Swipe left or right to move between chapters, and tap the book name at the top to jump anywhere in Scripture."
+    ),
+    TourStep(
+        NavTab.READER,
+        "Tap a verse",
+        "Tap any verse to highlight it, see its cross references, or hear the chapter read from there."
+    ),
+    TourStep(
+        NavTab.READER,
+        "Verse Scroll",
+        "One verse at a time, over pictures: swipe up for the next. Open it from the menu at the bottom."
+    ),
+    TourStep(
+        NavTab.HIGHLIGHTS,
+        "Highlighted Verses",
+        "Every verse you highlight shows up here, newest first. The filter button narrows it to a color, a book or a testament."
+    ),
+    TourStep(
+        NavTab.SEARCH,
+        "Search",
+        "Type a word, or tap the microphone and say it. Type a verse to open it, or a book's name beside a word to search only there."
+    ),
+    TourStep(
+        NavTab.SETTINGS,
+        "Settings",
+        "Fonts, themes, reading reminders, and backups all live here \u2014 feel free to make this app your own."
+    )
+)
+
+private val TELUGU_MORE_STEPS: List<TourStep> get() = listOf(
+    TourStep(
+        NavTab.READER,
+        "Read aloud",
+        "Read aloud, in the menu, reads the chapter to you, and goes on with the screen off. The voice and speed are in its settings."
+    ),
+    TourStep(
+        NavTab.READER,
+        "Focus mode",
+        "Turn on \u201cBlur unread verses\u201d in Settings to keep your eyes on the verse you're reading, one at a time, without the rest of the page pulling your attention ahead."
+    ),
+    TourStep(
+        NavTab.SETTINGS,
+        "Reminders",
+        "Turn on reading reminders for a few gentle nudges a day \u2014 the frequency, active hours, and which message themes rotate are all yours to set."
+    ),
+    TourStep(
+        NavTab.SETTINGS,
+        "Backup & sync",
+        "Keep your highlighted verses in a file, and bring them back on another phone."
+    )
+)
+
 /** The 6 essentials — one per real destination tab, each explaining just
  *  enough to get started. */
-val CURATED_TOUR_STEPS: List<TourStep> = listOf(
+val CURATED_TOUR_STEPS: List<TourStep> = if (Edition.TELUGU_ONLY) TELUGU_CURATED_STEPS else listOf(
     TourStep(
         NavTab.READER,
         "Reading",
@@ -79,7 +138,7 @@ val CURATED_TOUR_STEPS: List<TourStep> = listOf(
 /** Curated core plus deeper-cut features, still one step per idea rather
  *  than trying to choreograph a trip into a sub-screen (Tags, Note Editor,
  *  etc.) blind. */
-val FULL_TOUR_STEPS: List<TourStep> = CURATED_TOUR_STEPS + listOf(
+val FULL_TOUR_STEPS: List<TourStep> = CURATED_TOUR_STEPS + if (Edition.TELUGU_ONLY) TELUGU_MORE_STEPS else listOf(
     TourStep(
         NavTab.READER,
         "Focus mode",

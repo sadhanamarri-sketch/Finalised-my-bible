@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.mybible.MainActivity
 import com.example.mybible.R
+import com.example.mybible.edition.tr
 
 // NOTE: channel importance is locked in at creation time — Android will not
 // let the app raise or lower it later via code, only the user can via system
@@ -28,10 +29,10 @@ object NotificationHelper {
         if (manager.getNotificationChannel(CHANNEL_ID) != null) return
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Reading reminders",
+            tr("Reading reminders"),
             NotificationManager.IMPORTANCE_HIGH // heads-up banner + sound, not just a shade entry
         ).apply {
-            description = "Gentle nudges throughout the day to open the Bible"
+            description = tr("Gentle nudges throughout the day to open the Bible")
             enableVibration(true)
         }
         manager.createNotificationChannel(channel)
@@ -52,7 +53,7 @@ object NotificationHelper {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("My Bible")
+            .setContentTitle(tr("My Bible"))
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH) // pre-Oreo fallback; channel importance governs Oreo+
