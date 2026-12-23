@@ -1,12 +1,17 @@
 package com.example.mybible.versescroll
 
+import com.example.mybible.edition.Edition
 import com.example.mybible.model.QuoteSide
 
 /** A Rabbit hole only follows a link on its own when at least this many readers voted it helpful. */
 const val MIN_AUTO_VOTES = 5
 
-/** Word overlap (Jaccard) at which two passages count as the same saying, e.g. Matthew and Luke's parallels. */
-const val NEAR_DUPLICATE = 0.45
+/**
+ * Word overlap (Jaccard) at which two passages count as the same saying, e.g. Matthew and Luke's parallels.
+ * The Telugu's was set to pick out as nearly as it can the pairs the King James's does, over the verses the
+ * cross references link: their beginnings (see [RabbitHole.wordsOf]) agree less often than English words.
+ */
+val NEAR_DUPLICATE = if (Edition.TELUGU_ONLY) 0.37 else 0.45
 
 /** Links weaker than this aren't suggested at all (Cross References still lists them). */
 const val MIN_SUGGESTED_VOTES = 3
@@ -185,7 +190,15 @@ class RabbitHole(private val source: LinkSource) {
         private val SPACES = Regex("\\s+")
 
         /** The meaningful words of a text: lower case, letters only, without the commonest words. */
-        fun wordsOf(text: String): Set<String> =
+        fun wordsOf(text: String): Set<String> = if (Edition.TELUGU_ONLY) teluguWordsOf(text) else englishWordsOf(text)
+
+        // Telugu puts its "to", "of" and "and" on the ends of its words: each word's first few letters stand for it.
+        private fun teluguWordsOf(text: String): Set<String> =
+            TELUGU_WORD.findAll(text).map { it.value }.filter { it.length > 1 }.map { it.take(4) }.toSet()
+
+        private val TELUGU_WORD = Regex("[\u0C00-\u0C7F]+")
+
+        private fun englishWordsOf(text: String): Set<String> =
             text.lowercase().replace(NON_LETTERS, " ").split(SPACES).filter { it.isNotEmpty() && it !in STOP }.toSet()
     }
 }

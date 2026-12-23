@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
+import com.example.mybible.edition.Icon
 import com.example.mybible.edition.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment

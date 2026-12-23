@@ -27,19 +27,22 @@ object TeluguBibleImporter {
         val red = redLetters(context)
         BIBLE_BOOKS.forEachIndexed { index, book ->
             val verses = ArrayList<VerseEntity>()
-            val root = json.parseToJsonElement(context.assets.open("telugu/$book.json").bufferedReader().use { it.readText() })
-            for (c in root.jsonObject.getValue("chapters").jsonArray) {
-                val chapter = c.jsonObject.getValue("chapter").jsonPrimitive.content.toInt()
-                for (v in c.jsonObject.getValue("verses").jsonArray) {
-                    val number = v.jsonObject.getValue("verse").jsonPrimitive.content.toInt()
-                    val text = v.jsonObject.getValue("text").jsonPrimitive.content
-                    if (text.isBlank()) continue
-                    // Both columns: the pages show a verse's text, the Telugu search looks in its Telugu.
-                    verses += VerseEntity(book, chapter, number, text, text, "$book $chapter:$number" in red)
-                }
+            for ((chapter, texts) in read(context, book)) for ((number, text) in texts) {
+                // Both columns: the pages show a verse's text, the Telugu search looks in its Telugu.
+                verses += VerseEntity(book, chapter, number, text, text, "$book $chapter:$number" in red)
             }
             dao.insertVerses(verses)
             onBookImported(book, index + 1, BIBLE_BOOKS.size)
+        }
+    }
+
+    /** [book]'s bundled verses: chapter, then verse, to its words. */
+    fun read(context: Context, book: String): Map<Int, Map<Int, String>> {
+        val root = json.parseToJsonElement(context.assets.open("telugu/$book.json").bufferedReader().use { it.readText() })
+        return root.jsonObject.getValue("chapters").jsonArray.associate { c ->
+            c.jsonObject.getValue("chapter").jsonPrimitive.content.toInt() to c.jsonObject.getValue("verses").jsonArray.associate { v ->
+                v.jsonObject.getValue("verse").jsonPrimitive.content.toInt() to v.jsonObject.getValue("text").jsonPrimitive.content
+            }.filterValues { it.isNotBlank() }
         }
     }
 

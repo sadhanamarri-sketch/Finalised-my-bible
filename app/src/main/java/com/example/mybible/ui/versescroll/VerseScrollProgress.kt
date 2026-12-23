@@ -1,5 +1,6 @@
 package com.example.mybible.ui.versescroll
 
+import com.example.mybible.edition.tr
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -181,7 +182,7 @@ internal fun BoxScope.CardProgress(
             .fillMaxWidth()
             .height(28.dp)
             .semantics {
-                contentDescription = "How far the verse has been read: drag to move"
+                contentDescription = tr("How far the verse has been read: drag to move")
                 progressBarRangeInfo = ProgressBarRangeInfo(layout.reached ?: 0f, 0f..1f)
                 setProgress { f ->
                     go(f, snap = 0f)

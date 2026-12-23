@@ -1,5 +1,6 @@
 package com.example.mybible.ui.versescroll
 
+import com.example.mybible.edition.tr
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -130,7 +131,7 @@ internal fun ShareSheet(card: VerseFeedCard, controller: VerseScrollController, 
                 clipData = ClipData.newRawUri(content.label, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            context.startActivity(Intent.createChooser(send, "Share ${content.label}"))
+            context.startActivity(Intent.createChooser(send, tr("Share ${content.label}")))
         }
     }
 
@@ -177,7 +178,7 @@ internal fun ShareSheet(card: VerseFeedCard, controller: VerseScrollController, 
                     if (preview != null) {
                         Image(
                             bitmap = preview,
-                            contentDescription = "${content.label} as a ${shape.label} picture",
+                            contentDescription = tr("${content.label} as a ${shape.label} picture"),
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize()
                         )

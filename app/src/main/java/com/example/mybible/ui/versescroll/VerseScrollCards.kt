@@ -31,7 +31,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
+import com.example.mybible.edition.Icon
 import com.example.mybible.edition.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -376,11 +376,7 @@ private val ReferenceLineStyle = TextStyle(
 
 /** [line] in its type: one line of text, so the English and the Telugu stand on one baseline. */
 private fun referenceText(line: ReferenceLine): AnnotatedString = buildAnnotatedString {
-    if (Edition.TELUGU_ONLY) {
-        val t = tr(line.text)
-        withStyle(ReferenceEnglish) { append(t) }
-        addStyle(ReferenceTelugu, 0, t.lastIndexOf(' ').coerceAtLeast(0))
-    } else withStyle(ReferenceEnglish) { append(line.text) }
+    withStyle(ReferenceEnglish) { append(line.text) }
     line.telugu?.let { addStyle(ReferenceTelugu, it.first, it.last + 1) }
 }
 
@@ -484,7 +480,7 @@ private fun VerseStack(
                             Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                 Icon(
                                     VerseScrollIcons.Note,
-                                    contentDescription = "Note",
+                                    contentDescription = tr("Note"),
                                     tint = colors.soft,
                                     modifier = Modifier
                                         .padding(top = 2.dp)
@@ -670,7 +666,7 @@ private fun LinkedFromEyebrow(from: LinkedFrom, colors: VsColors, onClick: () ->
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier
                 .clip(RoundedCornerShape(4.dp))
-                .clickable(role = Role.Button, onClickLabel = "Go back to ${from.label}", onClick = onClick)
+                .clickable(role = Role.Button, onClickLabel = tr("Go back to ${from.label}"), onClick = onClick)
                 .padding(vertical = 8.dp)
         ) {
             Icon(VerseScrollIcons.Links, contentDescription = null, tint = colors.gold, modifier = Modifier.size(13.dp))
@@ -822,13 +818,13 @@ internal fun CheckInPage(
             )
             val text = buildString {
                 if (rabbitHoleFrom != null) {
-                    append("You're $rabbitHoleDepth verse${if (rabbitHoleDepth == 1) "" else "s"} into a Rabbit hole from $rabbitHoleFrom. ")
+                    append(tr("You're $rabbitHoleDepth verse${if (rabbitHoleDepth == 1) "" else "s"} into a Rabbit hole from $rabbitHoleFrom.") + " ")
                 }
-                if (highlighted > 0) append("You highlighted $highlighted along the way. ")
-                append(
+                if (highlighted > 0) append(tr("You highlighted $highlighted along the way.") + " ")
+                append(tr(
                     if (lastVerseLabel != null) "Want to slow down and read the chapter $lastVerseLabel comes from?"
                     else "Want to slow down for a moment?"
-                )
+                ))
             }
             Text(
                 text = text,

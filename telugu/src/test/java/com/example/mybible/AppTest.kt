@@ -5,7 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.WindowManager
 import android.view.inspector.WindowInspector
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -15,6 +17,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -23,6 +26,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.work.Configuration
 import androidx.work.WorkManager
 import com.example.mybible.audio.ReadAloudHub
+import com.example.mybible.audio.EngineOption
 import com.example.mybible.audio.Speaker
 import com.example.mybible.audio.VoiceOption
 import com.example.mybible.data.BibleDataInitializer
@@ -155,7 +159,8 @@ abstract class AppTest {
         override fun hasTelugu(): Boolean? = true
         override fun speak(id: String, text: String, telugu: Boolean, rate: Float, voice: String?, pitch: Float) { said += text to telugu }
         override fun stop() {}
-        override fun voices(telugu: Boolean): List<VoiceOption> = emptyList()
+        override fun voices(telugu: Boolean): List<VoiceOption> = List(9) { VoiceOption("te-$it", "India ${it + 1}", online = it == 8, depth = 120f + 20 * it) }
+        override fun engines() = listOf(EngineOption("google", "Google TTS", usual = true), EngineOption("vox", "VoxSherpa", usual = false))
     }
     protected val voice = PhoneVoice()
 
@@ -207,10 +212,25 @@ abstract class AppTest {
     /** Notes any English words on screen. */
     protected fun assertNoEnglish(where: String) {
         val latin = Regex("[A-Za-z]{2,}")
-        val size = Regex("\\d+(px|dp)")
-        val left = ui.onAllNodes(SemanticsMatcher("text") { it.config.getOrNull(SemanticsProperties.Text) != null }, useUnmergedTree = true)
-            .fetchSemanticsNodes().flatMap { it.config[SemanticsProperties.Text] }.map(AnnotatedString::text).filter { latin.containsMatchIn(it) && !size.matches(it) }
+        // Names, and sizes, that stay as they are.
+        val names = Regex("ChatGPT|Unsplash|Google( TTS| Speech Services)?|VoxSherpa( TTS)?|YGFM|AI|Genesis [\\d.-]+(png)?|\\d+(px|dp)")
+        val left = ui.onAllNodes(SemanticsMatcher("words") { true }, useUnmergedTree = true).fetchSemanticsNodes().flatMap { node ->
+            node.config.getOrNull(SemanticsProperties.Text).orEmpty().map(AnnotatedString::text) +
+                node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+        }.filter { latin.containsMatchIn(it.replace(names, "")) }
         if (left.isNotEmpty()) english += "$where: ${left.distinct()}"
+    }
+
+    /** Presses what says [name], or what a screen reader calls that, scrolling to it if need be. */
+    protected fun press(name: String) {
+        val node = ui.onAllNodes(hasText(name) or hasContentDescription(name)).onFirst()
+        val place = node.fetchSemanticsNode()
+        val list = generateSequence(place.parent) { it.parent }.firstOrNull { SemanticsActions.ScrollBy in it.config }
+        // By hand: the test library's own way there never ends while the clock is held.
+        if (list != null && (place.positionInRoot.y < list.positionInRoot.y || place.positionInRoot.y + place.size.height > list.boundsInRoot.bottom)) {
+            app { list.config[SemanticsActions.ScrollBy].action!!(0f, place.positionInRoot.y - list.boundsInRoot.center.y) }
+        }
+        node.performClick(); settle(20)
     }
 
     protected fun shows(text: String, substring: Boolean = false) = ui.onAllNodes(hasText(text, substring), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()

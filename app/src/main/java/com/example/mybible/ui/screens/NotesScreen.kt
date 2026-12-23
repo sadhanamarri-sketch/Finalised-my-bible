@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.*
+import com.example.mybible.edition.Icon
 import com.example.mybible.edition.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment

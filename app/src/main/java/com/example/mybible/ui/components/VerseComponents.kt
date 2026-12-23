@@ -17,6 +17,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import com.example.mybible.edition.Icon
 import com.example.mybible.edition.Edition
 import com.example.mybible.edition.Text
 import com.example.mybible.edition.teluguFontFamily

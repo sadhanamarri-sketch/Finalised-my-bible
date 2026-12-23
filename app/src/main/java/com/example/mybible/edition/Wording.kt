@@ -22,6 +22,8 @@ class Wording(lines: Sequence<String>) {
             if ("{}" !in english) exact[english.lowercase()] = telugu
             else patterns += Regex(english.split("{}").joinToString("(.+?)") { Regex.escape(it) }, RegexOption.IGNORE_CASE) to telugu
         }
+        // The wordiest first: "{} verses that other verses point to" before "{} verses".
+        patterns.sortByDescending { it.first.pattern.length }
     }
 
     /** [text] in Telugu; what there's no wording for stays, but for the books' names in it. */

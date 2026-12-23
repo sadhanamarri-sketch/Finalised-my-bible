@@ -1458,7 +1458,7 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     *How it's built:* the `telugu` module compiles `app`'s sources with `Edition.TELUGU_ONLY` on; its wording
     is one file, telugu/src/main/resources/wording.txt. A new English label in a shared screen needs its
     line there.
-    *In steps:* 1. the Reader, a verse's sheet and the books (built 23 Dec); 2. read aloud and Verse Scroll;
+    *In steps:* 1. the Reader, a verse's sheet and the books (built 23 Dec); 2. read aloud and Verse Scroll (built 23 Dec);
     3. Search (by voice; "యోహాను 3:16" and "యోహాను మూడు పదహారు" open the verse; సమాధానం finds సమాధానము),
     Highlighted Verses and Cross References; 4. Settings, widgets, reminders and the tour.
 

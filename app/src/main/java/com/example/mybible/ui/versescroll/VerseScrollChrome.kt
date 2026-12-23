@@ -1,5 +1,6 @@
 package com.example.mybible.ui.versescroll
 
+import com.example.mybible.edition.tr
 import com.example.mybible.edition.Edition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -42,7 +43,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
+import com.example.mybible.edition.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -212,7 +213,7 @@ internal fun SleepChip(
                 .background(chipBackground(colors, scenes))
                 .border(1.dp, chipBorder(colors, scenes), CircleShape)
                 .clickable(role = Role.Button) { open = true }
-                .semantics { contentDescription = if (sleep == null) "Sleep timer" else "Sleep timer: ${sleepLeftLabel(sleep, left)}" }
+                .semantics { contentDescription = tr(if (sleep == null) "Sleep timer" else "Sleep timer: ${sleepLeftLabel(sleep, left)}") }
                 .padding(start = 9.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)
         ) {
             Icon(Icons.Outlined.Bedtime, contentDescription = null, tint = if (sleep == null) colors.ink else colors.gold, modifier = Modifier.size(15.dp))
@@ -246,8 +247,13 @@ private fun BackToChip(label: String, colors: VsColors, scenes: Boolean, onClick
         Icon(VerseScrollIcons.Return, contentDescription = null, tint = colors.ink, modifier = Modifier.size(14.dp))
         Text(
             text = buildAnnotatedString {
-                append("Back to ")
-                withStyle(SpanStyle(color = colors.ink, fontWeight = FontWeight.SemiBold)) { append(label) }
+                // The name stands out in it, wherever the words put it.
+                val name = tr(label)
+                val whole = tr("Back to $label")
+                append(whole)
+                whole.lastIndexOf(name).takeIf { it >= 0 }?.let {
+                    addStyle(SpanStyle(color = colors.ink, fontWeight = FontWeight.SemiBold), it, it + name.length)
+                }
             },
             color = colors.soft,
             fontFamily = WorkSansFontFamily,
@@ -269,7 +275,7 @@ private fun Tab(label: String, selected: Boolean, colors: VsColors, menu: Boolea
             .clickable(role = Role.Tab, onClick = onClick)
             .semantics {
                 this.selected = selected
-                if (menu) contentDescription = "$label: choose which verses"
+                if (menu) contentDescription = tr("$label: choose which verses")
             }
             .padding(horizontal = 2.dp)
     ) {
@@ -314,7 +320,7 @@ private fun RoundIconButton(icon: ImageVector, label: String, tint: Color, onCli
             .size(42.dp)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = label }
+            .semantics { contentDescription = tr(label) }
     ) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
     }
@@ -394,7 +400,7 @@ private fun BarButton(
             .width(62.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = description }
+            .semantics(mergeDescendants = true) { contentDescription = tr(description) }
     ) {
         Box(
             contentAlignment = Alignment.Center,
@@ -437,7 +443,7 @@ internal fun BoxScope.ReplayButton(colors: VsColors, scenes: Boolean, onClick: (
             .size(44.dp)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "Read this card again" }
+            .semantics { contentDescription = tr("Read this card again") }
     ) {
         Box(
             contentAlignment = Alignment.Center,
@@ -540,7 +546,7 @@ private fun BoxItem(
             .clip(RoundedCornerShape(10.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) {
-                contentDescription = description
+                contentDescription = tr(description)
                 this.selected = selected
             }
     ) {
@@ -928,7 +934,7 @@ internal fun VerseScrollSourceSheet(
                     if (highlightedCount > 0) "Your ${verses(highlightedCount, "highlighted ")}, shuffled." else "No highlighted verses yet.",
                     current == VerseSource.Highlighted, highlightedCount > 0, colors
                 ) { onChoose(VerseSource.Highlighted) }
-                SourceRow(
+                if (!Edition.TELUGU_ONLY) SourceRow(
                     "Studied",
                     if (studiedCount > 0) "Your ${verses(studiedCount, "studied ")}, shuffled." else "No verses marked studied yet.",
                     current == VerseSource.Studied, studiedCount > 0, colors

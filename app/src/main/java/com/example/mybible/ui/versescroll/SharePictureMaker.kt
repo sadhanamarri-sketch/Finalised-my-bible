@@ -1,5 +1,7 @@
 package com.example.mybible.ui.versescroll
 
+import com.example.mybible.edition.tr
+import com.example.mybible.edition.Edition
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -218,7 +220,7 @@ internal class SharePictureMaker(context: Context) {
             }
             // The small type above and below grows with the verse, but shrinks less.
             val small = unit * scale.coerceIn(MIN_LABEL_SCALE, MAX_LABEL_SCALE)
-            val eyebrow = Line(verse.eyebrow.uppercase(), paint(sans, 11 * small, gold, weight = 600, spacing = 0.14f))
+            val eyebrow = Line(tr(verse.eyebrow).uppercase(), paint(sans, 11 * small, gold, weight = 600, spacing = if (Edition.TELUGU_ONLY) 0f else 0.14f))
             val reference = referenceLayout(
                 referenceLineOf(verse.reference, withTelugu = teluguLayout != null),
                 paint(sans, 13.5f * small, gold, weight = 600, spacing = ReferenceType.ENGLISH_SPACING)
@@ -407,7 +409,7 @@ internal object SharedPictures {
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, name)
             put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-            put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/My Bible")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/" + if (Edition.TELUGU_ONLY) "నా బైబిల్" else "My Bible")
             put(MediaStore.Images.Media.IS_PENDING, 1)
         }
         val uri = try {

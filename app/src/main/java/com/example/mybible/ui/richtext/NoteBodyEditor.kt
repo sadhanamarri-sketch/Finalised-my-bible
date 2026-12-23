@@ -42,7 +42,7 @@ import androidx.compose.material.icons.filled.KeyboardHide
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
+import com.example.mybible.edition.Icon
 import androidx.compose.material3.MaterialTheme
 import com.example.mybible.edition.Text
 import androidx.compose.runtime.Composable

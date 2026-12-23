@@ -1,5 +1,7 @@
 package com.example.mybible.pictures
 
+import com.example.mybible.data.TeluguBibleImporter
+import com.example.mybible.edition.Edition
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -110,10 +112,22 @@ class Pictures(context: Context, private val scope: CoroutineScope) {
         scenes ?: withContext(Dispatchers.IO) {
             try {
                 PictureScenes.parse(app.assets.open("pictures/scenes.tsv").bufferedReader().use { it.readText() })
+                    .let { if (Edition.TELUGU_ONLY) inTelugu(it) else it }
             } catch (e: Exception) {
                 PictureScenes.None
             }
         }.also { scenes = it }
+    }
+
+    // The Telugu app's titles for the scenes: the first few words of each one's first verse. The prompts stay
+    // in English, being for ChatGPT.
+    private fun inTelugu(list: PictureScenes): PictureScenes {
+        val books = list.books.associateWith { TeluguBibleImporter.read(app, it) }
+        return PictureScenes(list.scenes.map { scene ->
+            val words = books[scene.book]?.get(scene.chapter)?.get(scene.first)?.split(' ') ?: return@map scene
+            val start = words.take(TITLE_WORDS).joinToString(" ").trimEnd(',', ';', '.', '-', '\u2013')
+            scene.copy(title = if (words.size > TITLE_WORDS) "$start\u2026" else start)
+        })
     }
 
     // ---- adding and removing ----
@@ -438,6 +452,7 @@ class Pictures(context: Context, private val scope: CoroutineScope) {
     }
 
     companion object {
+        private const val TITLE_WORDS = 4
         private const val WEBP = "image/webp"
 
         // A picture added is kept at most this big: a phone's screen, in the 9:16 the prompts ask for.

@@ -60,24 +60,42 @@ object SceneMatcher {
         setOf("light") to Regex("\\b(light|sun|morning|shine|shineth|bright)\\b")
     )
 
+    /** The kind of scene these words ask for (its place in the list above), or -1. */
+    fun kindOf(text: String): Int {
+        val lower = text.lowercase()
+        return WORDS.indexOfFirst { (_, re) -> re.containsMatchIn(lower) }
+    }
+
+    fun pick(scenes: List<SceneSpec>, text: String, key: String, previousType: String?): SceneSpec =
+        pick(scenes, kindOf(text), key, previousType)
+
     /**
      * The scene for a verse: one matching its words when they name something a scene shows, otherwise
      * any, never the same kind as the card before. [key] makes the choice stable for the same verse.
      */
-    fun pick(scenes: List<SceneSpec>, text: String, key: String, previousType: String?): SceneSpec {
-        val lower = text.lowercase()
-        var pool = scenes
-        for ((types, re) in WORDS) {
-            if (re.containsMatchIn(lower)) {
-                pool = scenes.filter { it.type in types }
-                break
-            }
-        }
+    fun pick(scenes: List<SceneSpec>, kind: Int, key: String, previousType: String?): SceneSpec {
+        var pool = WORDS.getOrNull(kind)?.let { (types, _) -> scenes.filter { it.type in types } } ?: scenes
         pool = pool.filter { it.type != previousType }
         if (pool.isEmpty()) pool = scenes.filter { it.type != previousType }
         if (pool.isEmpty()) pool = scenes
         val h = fnv1a(key).toLong() and 0xffffffffL
         return pool[(h % pool.size).toInt()]
+    }
+}
+
+/**
+ * Each verse's [SceneMatcher.kindOf], worked out from the King James beforehand, for the Telugu app, which
+ * hasn't its words (telugu/src/main/assets/scene_kinds.txt, by tools/telugu_scene_kinds.py).
+ */
+class SceneKinds(private val chapters: Map<String, String>) {
+    /** The kind for these verses together: the first in the matcher's list that any asks for, or -1. */
+    fun of(refs: List<VerseRef>): Int =
+        refs.mapNotNull { chapters["${it.book} ${it.chapter}"]?.getOrNull(it.verse - 1)?.digitToIntOrNull() }.minOrNull() ?: -1
+
+    companion object {
+        /** A line a chapter: "Psalms 23:53....", a mark a verse. */
+        fun parse(text: String): SceneKinds =
+            SceneKinds(text.lineSequence().filter { ':' in it }.associate { it.substringBefore(':') to it.substringAfter(':') })
     }
 }
 

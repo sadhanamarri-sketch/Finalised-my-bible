@@ -1,5 +1,6 @@
 package com.example.mybible.ui.versescroll
 
+import com.example.mybible.edition.tr
 import android.net.Uri
 import android.os.Build
 import android.util.LruCache
@@ -38,7 +39,7 @@ import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
+import com.example.mybible.edition.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -124,13 +125,13 @@ internal fun PicturesPage(pictures: Pictures, onClose: () -> Unit) {
     val thumbnails = remember { LruCache<String, ImageBitmap>(THUMBNAILS_KEPT) }
 
     fun say(message: String) {
-        scope.launch { snackbar.showSnackbar(message) }
+        scope.launch { snackbar.showSnackbar(tr(message)) }
     }
 
     // Copied: Android 13 and later show it themselves.
     fun copy(label: String, text: String) {
         clipboard.setText(AnnotatedString(text))
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, "$label copied", Toast.LENGTH_SHORT).show()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, tr("$label copied"), Toast.LENGTH_SHORT).show()
     }
 
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
@@ -478,7 +479,7 @@ private fun SceneRow(
                 .size(width = THUMB_WIDTH, height = THUMB_HEIGHT)
                 .clip(RoundedCornerShape(8.dp))
                 .background(colors.surfaceVariant)
-                .clickable(role = Role.Button, onClickLabel = if (picture != null) "See the picture" else "Add a picture") {
+                .clickable(role = Role.Button, onClickLabel = tr(if (picture != null) "See the picture" else "Add a picture")) {
                     if (picture != null) onPreview() else onAdd()
                 }
         ) {
@@ -610,7 +611,7 @@ private fun PicturePreview(
         image?.let {
             Image(
                 it,
-                contentDescription = scene.title,
+                contentDescription = tr(scene.title),
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()

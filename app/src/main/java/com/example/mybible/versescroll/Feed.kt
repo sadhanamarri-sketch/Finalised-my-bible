@@ -1,5 +1,6 @@
 package com.example.mybible.versescroll
 
+import com.example.mybible.edition.Edition
 import com.example.mybible.model.TeluguBooks
 import kotlin.random.Random
 
@@ -86,6 +87,10 @@ data class ReferenceLine(val text: String, val telugu: IntRange?)
  */
 fun referenceLineOf(parts: ReferenceParts, withTelugu: Boolean): ReferenceLine {
     fun together(text: String) = text.replace(' ', '\u00A0')
+    if (Edition.TELUGU_ONLY) {
+        val name = together(parts.teluguBook ?: parts.book)
+        return ReferenceLine("$name\u00A0${parts.numbers}", name.indices)
+    }
     val english = together(parts.book.uppercase())
     val telugu = parts.teluguBook?.takeIf { withTelugu } ?: return ReferenceLine("$english\u00A0${parts.numbers}", null)
     val before = "$english\u00A0\u00B7 "
@@ -95,8 +100,11 @@ fun referenceLineOf(parts: ReferenceParts, withTelugu: Boolean): ReferenceLine {
 
 const val CHECK_IN_EVERY = 20
 
-/** Verses longer than this get the easier-reading treatment: a soft panel behind them, no moving touches. */
-const val LONG_VERSE_WORDS = 40
+/**
+ * Verses longer than this get the easier-reading treatment: a soft panel behind them, no moving touches.
+ * Telugu says in under half as many words what the King James does, so fewer make a long verse.
+ */
+val LONG_VERSE_WORDS = if (Edition.TELUGU_ONLY) 22 else 40
 
 /** One of Discover's verses. [familiar] marks the best known: two cards in three in Full, all of Focused. */
 data class DiscoverEntry(val ref: VerseRef, val weight: Double, val familiar: Boolean = true)

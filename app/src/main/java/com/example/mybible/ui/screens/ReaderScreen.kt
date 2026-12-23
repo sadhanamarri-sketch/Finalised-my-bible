@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import com.example.mybible.edition.Icon
 import com.example.mybible.edition.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -2111,7 +2112,7 @@ private fun PillGlyphToggle(
         modifier = modifier
             .size(34.dp)
             .clickable(onClick = onClick)
-            .semantics { this.contentDescription = contentDescription },
+            .semantics { this.contentDescription = tr(contentDescription) },
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -2147,7 +2148,7 @@ private fun PillIconToggle(
         modifier = modifier
             .size(34.dp)
             .clickable(onClick = onClick)
-            .semantics { this.contentDescription = contentDescription },
+            .semantics { this.contentDescription = tr(contentDescription) },
         contentAlignment = Alignment.Center
     ) {
         Icon(

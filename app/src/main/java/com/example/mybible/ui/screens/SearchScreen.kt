@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.*
+import com.example.mybible.edition.Icon
 import com.example.mybible.edition.Edition
 import com.example.mybible.edition.Text
 import androidx.compose.runtime.*

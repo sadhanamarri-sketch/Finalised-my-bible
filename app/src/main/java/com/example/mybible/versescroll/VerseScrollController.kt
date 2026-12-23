@@ -142,6 +142,7 @@ class VerseScrollController(
     // ---- bundled data ----
 
     private var scenes: List<SceneSpec> = emptyList()
+    private var sceneKinds = SceneKinds(emptyMap())
     private val sceneById = HashMap<String, SceneSpec>()
     private var discover: DiscoverPool? = null
     private val loadLock = Mutex()
@@ -160,6 +161,7 @@ class VerseScrollController(
             val catalog = context.assets.open("verse_scroll/scenes.json").bufferedReader().use { it.readText() }
             scenes = json.decodeFromString(SceneCatalog.serializer(), catalog).scenes
             scenes.forEach { sceneById[it.id] = it }
+            if (Edition.TELUGU_ONLY) sceneKinds = SceneKinds.parse(context.assets.open("scene_kinds.txt").bufferedReader().use { it.readText() })
             val tsv = context.assets.open("verse_scroll/discover.tsv").bufferedReader().use { it.readText() }
             discover = DiscoverPool(parseDiscoverPool(tsv)).also { pool ->
                 pool.restoreRecent(prefs.getString(KEY_RECENT, "").orEmpty().split('|').filter { it.isNotBlank() })
@@ -883,8 +885,8 @@ class VerseScrollController(
 
     private fun pickScene(content: VerseCardContent): String? {
         if (scenes.isEmpty()) return null
-        val text = content.lines.joinToString(" ") { it.text }
-        val scene = SceneMatcher.pick(scenes, text, content.ref.key, lastSceneType)
+        val kind = if (Edition.TELUGU_ONLY) sceneKinds.of(content.refs) else SceneMatcher.kindOf(content.lines.joinToString(" ") { it.text })
+        val scene = SceneMatcher.pick(scenes, kind, content.ref.key, lastSceneType)
         lastSceneType = scene.type
         return scene.id
     }
@@ -1161,7 +1163,7 @@ class VerseScrollController(
 
         // A link naming a few verses is shown as that passage when it's this short; otherwise its first verse.
         private const val MAX_PASSAGE = 3
-        private const val MAX_PASSAGE_WORDS = 90
+        private val MAX_PASSAGE_WORDS = if (Edition.TELUGU_ONLY) 41 else 90
 
         private const val CARDS_AHEAD = 4
         private const val CARDS_PER_BATCH = 6

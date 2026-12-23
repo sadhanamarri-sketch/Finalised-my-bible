@@ -1,5 +1,6 @@
 package com.example.mybible.ui.components
 
+import com.example.mybible.edition.tr
 import com.example.mybible.edition.Edition
 import android.Manifest
 import android.content.Context
@@ -77,7 +78,7 @@ import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
+import com.example.mybible.edition.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -185,8 +186,8 @@ fun ReadAloudBar(
                     .clip(CircleShape)
                     .combinedClickable(
                         role = Role.Button,
-                        onClickLabel = "Previous verse",
-                        onLongClickLabel = "Read from the start of the chapter",
+                        onClickLabel = tr("Previous verse"),
+                        onLongClickLabel = tr("Read from the start of the chapter"),
                         onLongClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             onChapterStart()
@@ -199,7 +200,7 @@ fun ReadAloudBar(
             IconButton(onClick = onPlayPause, modifier = Modifier.size(38.dp).testTag("read_aloud_play")) {
                 Icon(
                     imageVector = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (playing) "Pause reading aloud" else "Go on reading aloud",
+                    contentDescription = tr(if (playing) "Pause reading aloud" else "Go on reading aloud"),
                     tint = MaterialTheme.colorScheme.primary
                 )
             }
@@ -390,7 +391,7 @@ private fun ReadAloudButton(progress: () -> Float, onClick: () -> Unit, modifier
     ) {
         Icon(
             imageVector = Icons.Default.GraphicEq,
-            contentDescription = "Reading aloud controls",
+            contentDescription = tr("Reading aloud controls"),
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(28.dp)
         )
@@ -415,7 +416,7 @@ fun ReadLanguageButton(
             .size(size)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "Reading in ${readLanguageName(language)}: tap to change" }
+            .semantics { contentDescription = tr("Reading in ${readLanguageName(language)}: tap to change") }
     ) {
         Box(
             contentAlignment = Alignment.Center,
@@ -487,7 +488,7 @@ fun SleepTimerButton(
                 .widthIn(min = 38.dp)
                 .clip(CircleShape)
                 .clickable(role = Role.Button) { open = true }
-                .semantics { contentDescription = if (sleep == null) "Sleep timer" else "Sleep timer: ${sleepLeftLabel(sleep, left)}" }
+                .semantics { contentDescription = tr(if (sleep == null) "Sleep timer" else "Sleep timer: ${sleepLeftLabel(sleep, left)}") }
                 .padding(horizontal = 4.dp)
         ) {
             if (sleep == null) {
@@ -1422,7 +1423,7 @@ private fun SliderSetting(
                 dragged = null
             },
             valueRange = range,
-            modifier = Modifier.semantics { contentDescription = description }
+            modifier = Modifier.semantics { contentDescription = tr(description) }
         )
         Row {
             Text(ends.first, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = FontFamily.SansSerif, fontSize = 12.5.sp)

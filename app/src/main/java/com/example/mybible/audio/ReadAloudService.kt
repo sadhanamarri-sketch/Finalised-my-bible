@@ -368,8 +368,8 @@ class ReadAloudService : Service() {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
             if (manager.getNotificationChannel(CHANNEL_ID) != null) return
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Reading aloud", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "Pause, play or stop a reading aloud while the screen is off"
+                NotificationChannel(CHANNEL_ID, tr("Reading aloud"), NotificationManager.IMPORTANCE_LOW).apply {
+                    description = tr("Pause, play or stop a reading aloud while the screen is off")
                     setShowBadge(false)
                 }
             )
