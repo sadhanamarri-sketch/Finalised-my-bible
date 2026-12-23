@@ -2004,3 +2004,8 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     *What it offers* ("what about read here, follow.. these features"): all kept, one tap, just over the pill at
     its right: Follow; Back and Read here, the mini pill then saying "John 3:16" in full instead of the offer's
     own "Reading John 3:16"; Undo for 5 seconds, without its "From 3:14"; Next chapter for 8 at a chapter's end.
+    *Assessed 23 Dec* ("do we need them?"), proposed: Follow goes (playing, the page goes back to the verse by
+    itself 5 seconds after it's let go); Read here goes (a tap on a verse of the other chapter reads from it;
+    paused, its sheet has Read aloud from here); Back goes into the mini pill, "↩ John 3:16" there, a tap on it
+    going back instead of opening the controls. Kept: Undo (a stray tap moves the reading, even to another
+    chapter, and nothing else brings it back) and Next chapter (the reading has stopped, the pill gone with it).
