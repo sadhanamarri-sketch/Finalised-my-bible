@@ -509,9 +509,9 @@ internal fun ColorBox(
                 onClick = { onPick(def.colorHex) }
             ) { Swatch(hexToColor(def.colorHex), selected, colors) }
         }
-    } + listOf(
-        @Composable { m: Modifier ->
-            if (!Edition.TELUGU_ONLY) BoxItem("Note", false, colors, m, "Add a note", onNote) { ToolCircle(VerseScrollIcons.Note, colors) }
+    } + listOfNotNull(
+        if (Edition.TELUGU_ONLY) null else @Composable { m: Modifier ->
+            BoxItem("Note", false, colors, m, "Add a note", onNote) { ToolCircle(VerseScrollIcons.Note, colors) }
         },
         @Composable { m: Modifier ->
             BoxItem("Remove", false, colors, m, "Remove the highlight", onRemove) { ToolCircle(VerseScrollIcons.RemoveHighlight, colors) }
@@ -528,10 +528,12 @@ internal fun ColorBox(
             .border(1.dp, colors.line, RoundedCornerShape(18.dp))
             .padding(horizontal = 2.dp, vertical = 10.dp)
     ) {
-        items.chunked(7).forEach { row ->
+        // Two rows: seven in each, or the Telugu app's five and four.
+        val inRow = (items.size + 1) / 2
+        items.chunked(inRow).forEach { row ->
             Row(Modifier.fillMaxWidth()) {
                 row.forEach { item -> item(Modifier.weight(1f)) }
-                repeat(7 - row.size) { Spacer(Modifier.weight(1f)) }
+                repeat(inRow - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }

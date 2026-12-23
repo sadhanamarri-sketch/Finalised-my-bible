@@ -1,6 +1,8 @@
 package com.example.mybible.data
 
 import com.example.mybible.edition.Edition
+import com.example.mybible.model.inPalette
+import com.example.mybible.model.isColorsOwnName
 import com.example.mybible.search.TeluguReference
 import android.content.Context
 import com.example.mybible.data.local.AppDatabase
@@ -547,7 +549,7 @@ class BibleRepository(private val context: Context) {
             return emptyList()
         }
         val str = prefs.getString("saved_highlights_json", null) ?: return emptyList()
-        return try { json.decodeFromString(str) } catch (e: Exception) { emptyList() }
+        return try { json.decodeFromString<List<HighlightItem>>(str).inPalette() } catch (e: Exception) { emptyList() }
     }
 
     private fun saveHighlightsToPrefs(list: List<HighlightItem>) {
@@ -1972,7 +1974,7 @@ class BibleRepository(private val context: Context) {
         // rule notes use), and a collision is resolved by whichever copy is
         // newer — not "the backup always wins" — so restoring an old backup
         // can't clobber a change made locally since. See mergeHighlights.
-        val (mergedHighlights, highlightsAdded) = mergeHighlights(_highlightsFlow.value, data.highlights, tombstones)
+        val (mergedHighlights, highlightsAdded) = mergeHighlights(_highlightsFlow.value, data.highlights.inPalette(), tombstones)
         saveHighlightsToPrefs(mergedHighlights)
 
         // Highlight colors are fixed now (see model/HighlightColors.kt) —
@@ -1987,6 +1989,8 @@ class BibleRepository(private val context: Context) {
         var colorsRelabeled = 0
         for (incoming in data.highlightColorDefs) {
             val default = knownHexes[incoming.colorHex] ?: continue
+            // The Telugu app's colors have names of their own: "Rose" from a My Bible backup isn't one given to it.
+            if (Edition.TELUGU_ONLY && isColorsOwnName(incoming.label)) continue
             if (incoming.label != default.label && mergedOverrides[incoming.colorHex] != incoming.label) {
                 mergedOverrides[incoming.colorHex] = incoming.label
                 colorsRelabeled++

@@ -41,7 +41,7 @@ class VerseScrollTest : AppTest() {
         assertNoEnglish("a card"); shot("31-card")
 
         press("ఈ వచనానికి రంగు వేయండి"); assertNoEnglish("the color box"); shot("32-colors")
-        press("సూర్యకాంతి"); settle(20); assertNoEnglish("a colored card"); shot("33-colored-card")
+        press("వాగ్దానం"); settle(20); assertNoEnglish("a colored card"); shot("33-colored-card")
 
         press("ఈ వచనాన్ని బొమ్మగా పంపండి"); settle(40); assertNoEnglish("Share"); shot("34-share")
         back()

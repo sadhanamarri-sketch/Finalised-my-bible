@@ -102,7 +102,7 @@ class ReaderTest : AppTest() {
         ui.onNodeWithTag("verse_item_2").performTouchInput { down(centerRight.copy(x = centerRight.x * 0.4f)); up() }; settle(20)
         assertEquals(2, viewModel.selectedVerse.value?.number)
         assertNoEnglish("the verse's sheet"); shot("06-verse-sheet")
-        ui.onNodeWithText("సూర్యకాంతి").performClick(); settle()
+        ui.onNodeWithText("వాగ్దానం").performClick(); settle()
         shot("07-colored")
         app { viewModel.setSelectedVerse(null) }
         assertEquals(listOf(2), runBlocking { viewModel.highlights.first() }.filter { it.book == "John" && it.chapter == 3 }.map { it.verse })
