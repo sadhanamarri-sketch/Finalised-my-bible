@@ -30,6 +30,8 @@ import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.*
+import com.example.mybible.edition.Edition
+import com.example.mybible.edition.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -248,7 +250,7 @@ private fun SearchPage(
                             }
                         }
                     }
-                    IconButton(onClick = {
+                    if (!Edition.TELUGU_ONLY) IconButton(onClick = {
                         keyboardController?.hide()
                         focusManager.clearFocus()
                         viewModel.openSavedWordsScreen()
@@ -439,7 +441,7 @@ private fun SearchPage(
 
         Spacer(modifier = Modifier.height(4.dp))
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (!Edition.TELUGU_ONLY) Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = "Case-sensitive",
                 fontSize = 13.sp,
@@ -1078,7 +1080,7 @@ private fun SearchHelp() {
     Column(modifier = Modifier.fillMaxSize()) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).fillMaxWidth()) {
             Text(
-                text = "Type a word or a phrase (“worry”, “love one another”) or a reference (“John 3”, “John 3:16”). " +
+                text = if (Edition.TELUGU_ONLY) "Type a Telugu word or phrase" else "Type a word or a phrase (“worry”, “love one another”) or a reference (“John 3”, “John 3:16”). " +
                     "Search finds other forms of your words, how the King James says them, verses with the same Greek or Hebrew word, " +
                     "and topics from Nave’s Topical Bible and Torrey’s New Topical Textbook.\n\nSearch in Telugu too (“ప్రేమ”), or look up a Greek or Hebrew word itself: ἀγάπη, “agape”, or its Strong’s number, G26.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1088,7 +1090,7 @@ private fun SearchHelp() {
                 textAlign = TextAlign.Center
             )
         }
-        Text(
+        if (!Edition.TELUGU_ONLY) Text(
             text = "Greek and Hebrew meanings: STEPBible.org, Tyndale House (CC BY 4.0). " +
                 "King James renderings: Strong’s, via Open Scriptures (CC BY-SA). " +
                 "Septuagint words: Abbott-Smith’s lexicon, via STEPBible. " +

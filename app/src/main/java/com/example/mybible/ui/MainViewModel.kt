@@ -1,5 +1,6 @@
 package com.example.mybible.ui
 
+import com.example.mybible.edition.Edition
 import android.app.Application
 import android.content.Intent
 import android.util.Log
@@ -1367,7 +1368,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // overlay UI). CHOOSING is the upfront "curated or everything" prompt;
     // starts there automatically on first launch, same trigger the old
     // showOnboarding used.
-    private val _tourMode = MutableStateFlow(if (repository.isFirstLaunch()) TourMode.CHOOSING else TourMode.NONE)
+    private val _tourMode = MutableStateFlow(if (repository.isFirstLaunch() && !Edition.TELUGU_ONLY) TourMode.CHOOSING else TourMode.NONE)
     val tourMode: StateFlow<TourMode> = _tourMode.asStateFlow()
 
     private val _tourStepIndex = MutableStateFlow(0)
@@ -1970,6 +1971,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // [offsetPx] puts the anchor that far below the top instead (pinned, not centred): reading aloud
     // turning the lines on keeps the verse being read where it was.
     fun toggleTeluguInline(anchorVerse: Int? = null, keepFocus: Boolean = false, blur: Boolean = false, offsetPx: Int = 0) {
+        if (Edition.TELUGU_ONLY) return
         _showTeluguInline.value = !_showTeluguInline.value
         if (anchorVerse != null) setJumpTarget(anchorVerse, blur = blur, pinToTop = !keepFocus, offsetPx = offsetPx)
         loadCurrentChapter()

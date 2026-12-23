@@ -1,5 +1,7 @@
 package com.example.mybible.ui.screens
 
+import com.example.mybible.edition.Edition
+import com.example.mybible.edition.tr
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -22,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import com.example.mybible.edition.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1468,7 +1471,7 @@ fun ReaderScreen(
                 ) {
                     item {
                         Text(
-                            text = "$currentBook $currentChapter",
+                            text = tr("$currentBook $currentChapter"),
                             fontSize = 24.sp,
                             fontWeight = FontWeight.Normal,
                             color = MaterialTheme.colorScheme.onBackground,
@@ -1591,7 +1594,7 @@ fun ReaderScreen(
                             isBlurModeEnabled = effectiveBlurEnabled,
                             isFocusedVerse = isFocused,
                             isBeingRead = verse.number == verseBeingRead,
-                            readingTelugu = readAloudState.telugu,
+                            readingTelugu = readAloudState.telugu && !Edition.TELUGU_ONLY,
                             verseSpacingDp = verseSpacingDp,
                             englishLineHeightMultiplier = englishLineHeightMultiplier,
                             teluguLineHeightMultiplier = teluguLineHeightMultiplier,
@@ -1600,11 +1603,12 @@ fun ReaderScreen(
                             greekFontSizeSp = greekFontSizeSp,
                             hebrewFontSizeSp = hebrewFontSizeSp,
                             teluguText = when {
+                                Edition.TELUGU_ONLY -> null
                                 group == null -> verse.teluguText
                                 verse.number == group.last -> group.telugu
                                 else -> null
                             },
-                            teluguLabel = group?.takeIf { verse.number == it.last }?.label,
+                            teluguLabel = group?.takeIf { !Edition.TELUGU_ONLY }?.takeIf { verse.number == it.last }?.label,
                             joinedAbove = group != null && verse.number > group.first,
                             joinedBelow = group != null && verse.number < group.last,
                             onVerseClick = {
@@ -1622,7 +1626,7 @@ fun ReaderScreen(
                                 if (readsOnTap) {
                                     // Listening: a long press (marking studied) does nothing.
                                 } else if (readerPickMode == ReaderPickMode.NONE) {
-                                    viewModel.startStudyPickingFromLongPress(groupOf(verse))
+                                    if (Edition.TELUGU_ONLY) viewModel.setSelectedVerse(verse) else viewModel.startStudyPickingFromLongPress(groupOf(verse))
                                 } else {
                                     // Already in a picking session (note or
                                     // study) — long-press on a verse,
@@ -1648,14 +1652,14 @@ fun ReaderScreen(
                                 // stack a manual "Cross References" tap would.
                                 runUnlessBlurred { viewModel.openCrossReferences(verse) }
                             },
-                            onEnglishWordClick = { word ->
+                            onEnglishWordClick = { word: String ->
                                 runUnlessBlurred { viewModel.openEnglishWordLookup(word, baseVerse = verse) }
-                            }
+                            }.takeIf { !Edition.TELUGU_ONLY }
                         )
                     }
 
                     // The chapter's end: marking all of it studied in one tap, or, once it is, unmarking it.
-                    if (verses.isNotEmpty() && readerPickMode == ReaderPickMode.NONE) {
+                    if (!Edition.TELUGU_ONLY && verses.isNotEmpty() && readerPickMode == ReaderPickMode.NONE) {
                         item(key = "chapter-studied") {
                             ChapterStudiedFooter(
                                 book = currentBook,
@@ -1787,7 +1791,8 @@ fun ReaderScreen(
                     viewModel.setSelectedVerse(null)
                     viewModel.openNoteReader(note, originTab = NavTab.READER)
                 },
-                onToggleInterlinear = {
+                onToggleInterlinear = toggle@{
+                    if (Edition.TELUGU_ONLY) return@toggle
                     // Anchor on the verse in focus, else the one at the top
                     // of the viewport, same as the pill toggle below — not on
                     // `verse` itself, which is just whichever verse this
@@ -1917,7 +1922,7 @@ fun ReaderScreen(
                     // other way to change chapters from the pill anymore
                     // (chevrons removed — use swipe or the picker).
                     Text(
-                        text = "$currentBook $currentChapter",
+                        text = tr("$currentBook $currentChapter"),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -1937,7 +1942,7 @@ fun ReaderScreen(
                     // --- Telugu / Greek / Blur — direct toggles, each with
                     // a glowing tinted background when active so on/off
                     // state reads at a glance without opening a sheet. ---
-                    PillGlyphToggle(
+                    if (!Edition.TELUGU_ONLY) PillGlyphToggle(
                         glyph = "\u0C05",
                         active = showTeluguInline,
                         contentDescription = "Telugu inline translation",
@@ -1956,7 +1961,7 @@ fun ReaderScreen(
                     // rather than always showing alpha even over Old
                     // Testament text it has no bearing on.
                     val isOldTestamentBook = BIBLE_BOOKS.indexOf(currentBook).let { it in 0..38 }
-                    PillGlyphToggle(
+                    if (!Edition.TELUGU_ONLY) PillGlyphToggle(
                         glyph = if (isOldTestamentBook) "\u05D0" else "\u03B1",
                         active = showInterlinear,
                         contentDescription = if (isOldTestamentBook) "Hebrew interlinear" else "Greek interlinear",
@@ -2033,7 +2038,7 @@ fun ReaderScreen(
                                     }
                                 )
                             }
-                            DropdownMenuItem(
+                            if (!Edition.TELUGU_ONLY) DropdownMenuItem(
                                 text = { Text("Notes") },
                                 leadingIcon = { Icon(Icons.Default.EditNote, contentDescription = null) },
                                 onClick = {
@@ -2041,7 +2046,7 @@ fun ReaderScreen(
                                     viewModel.selectTab(NavTab.NOTES)
                                 }
                             )
-                            DropdownMenuItem(
+                            if (!Edition.TELUGU_ONLY) DropdownMenuItem(
                                 text = { Text("Studied") },
                                 leadingIcon = { Icon(Icons.Default.Bookmark, contentDescription = null) },
                                 onClick = {

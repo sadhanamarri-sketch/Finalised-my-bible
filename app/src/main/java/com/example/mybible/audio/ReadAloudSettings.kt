@@ -1,5 +1,6 @@
 package com.example.mybible.audio
 
+import com.example.mybible.edition.Edition
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -14,7 +15,7 @@ import androidx.compose.runtime.setValue
 class ReadAloudSettings(context: Context) : ReadAloudPrefs {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    override var language by mutableStateOf(ReadLanguage.from(prefs.getString(KEY_LANGUAGE, null)))
+    override var language by mutableStateOf(if (Edition.TELUGU_ONLY) ReadLanguage.TELUGU else ReadLanguage.from(prefs.getString(KEY_LANGUAGE, null)))
         private set
 
     // One speed and pitch for both, as kept before they were each language's, starts each one's.

@@ -23,6 +23,9 @@ android {
         versionCode = 1
         versionName = "1.0.0"
 
+        // The same code built as the Telugu-only app is the :telugu module, with this on (see edition/Edition.kt).
+        buildConfigField("boolean", "TELUGU_ONLY", "false")
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -124,6 +127,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     // The narrated recordings' verse timings (data/audio_timing, made by tools/audio_timing) go in as

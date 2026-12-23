@@ -1,5 +1,6 @@
 package com.example.mybible.audio
 
+import com.example.mybible.edition.tr
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -152,8 +153,8 @@ class ReadAloudService : Service() {
             MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, titleOf(state))
                 // Under the verse on the lock screen: the sleep timer, while one's set.
-                .putString(MediaMetadata.METADATA_KEY_ARTIST, sleepNote(state)?.let { "Sleep timer: $it" } ?: getString(R.string.app_name))
-                .putString(MediaMetadata.METADATA_KEY_ALBUM, state.title)
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, sleepNote(state)?.let { tr("Sleep timer: $it") } ?: getString(R.string.app_name))
+                .putString(MediaMetadata.METADATA_KEY_ALBUM, tr(state.title))
                 .build()
         )
         when (state.status) {
@@ -260,9 +261,9 @@ class ReadAloudService : Service() {
             PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or
                 PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS
         )
-        .addCustomAction(PlaybackState.CustomAction.Builder(ACTION_STOP, "Stop", R.drawable.ic_read_stop).build())
+        .addCustomAction(PlaybackState.CustomAction.Builder(ACTION_STOP, tr("Stop"), R.drawable.ic_read_stop).build())
         .apply {
-            if (state.sleep != null) addCustomAction(PlaybackState.CustomAction.Builder(ACTION_CANCEL_TIMER, "Cancel timer", R.drawable.ic_read_timer_off).build())
+            if (state.sleep != null) addCustomAction(PlaybackState.CustomAction.Builder(ACTION_CANCEL_TIMER, tr("Cancel timer"), R.drawable.ic_read_timer_off).build())
         }
         .setState(
             when (state.status) {
@@ -275,35 +276,35 @@ class ReadAloudService : Service() {
         )
         .build()
 
-    private fun titleOf(state: ReadAloudState): String = state.verse?.label ?: state.title.ifEmpty { getString(R.string.app_name) }
+    private fun titleOf(state: ReadAloudState): String = tr(state.verse?.label ?: state.title.ifEmpty { getString(R.string.app_name) })
 
     // The sleep timer, in a few words, while one's set: "23 min left", "at the end of John 3".
     private fun sleepNote(state: ReadAloudState): String? {
         val sleep = state.sleep ?: return null
-        return if (sleep.atChapterEnd) "at the end of ${state.title}" else "${sleep.minutesLeft ?: sleep.minutes} min left"
+        return if (sleep.atChapterEnd) tr("at the end of ${state.title}") else tr("${sleep.minutesLeft ?: sleep.minutes} min left")
     }
 
     private fun notification(state: ReadAloudState): Notification {
         val playing = state.status != ReadAloudState.Status.PAUSED
         val toggle = Notification.Action.Builder(
             Icon.createWithResource(this, if (playing) R.drawable.ic_read_pause else R.drawable.ic_read_play),
-            if (playing) "Pause" else "Play",
+            tr(if (playing) "Pause" else "Play"),
             command(if (playing) ACTION_PAUSE else ACTION_PLAY)
         ).build()
-        val stop = Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_read_stop), "Stop", command(ACTION_STOP)).build()
-        val previous = Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_read_previous), "Previous", command(ACTION_PREVIOUS)).build()
-        val next = Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_read_next), "Next", command(ACTION_NEXT)).build()
+        val stop = Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_read_stop), tr("Stop"), command(ACTION_STOP)).build()
+        val previous = Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_read_previous), tr("Previous"), command(ACTION_PREVIOUS)).build()
+        val next = Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_read_next), tr("Next"), command(ACTION_NEXT)).build()
         val reading = when {
-            !playing -> "Paused"
-            state.recording -> if (state.telugu) "Playing the Telugu recording" else "Playing the English recording"
-            state.telugu -> "Reading aloud in Telugu"
+            !playing -> tr("Paused")
+            state.recording -> if (state.telugu) tr("Playing the Telugu recording") else "Playing the English recording"
+            state.telugu -> tr("Reading aloud in Telugu")
             else -> "Reading aloud in English"
         }
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(titleOf(state))
-            .setContentText(sleepNote(state)?.let { "$reading \u00b7 sleep timer: $it" } ?: reading)
-            .setSubText(state.title.takeIf { it.isNotEmpty() })
+            .setContentText(sleepNote(state)?.let { "$reading \u00b7 ${tr("Sleep timer: $it")}" } ?: reading)
+            .setSubText(state.title.takeIf { it.isNotEmpty() }?.let(::tr))
             .setContentIntent(openApp())
             // Swiping a paused one away stops the reading.
             .setDeleteIntent(command(ACTION_STOP))
@@ -316,7 +317,7 @@ class ReadAloudService : Service() {
             .addAction(stop)
             .apply {
                 if (state.sleep != null) {
-                    addAction(Notification.Action.Builder(Icon.createWithResource(this@ReadAloudService, R.drawable.ic_read_timer_off), "Cancel timer", command(ACTION_CANCEL_TIMER)).build())
+                    addAction(Notification.Action.Builder(Icon.createWithResource(this@ReadAloudService, R.drawable.ic_read_timer_off), tr("Cancel timer"), command(ACTION_CANCEL_TIMER)).build())
                 }
             }
             .setStyle(Notification.MediaStyle().setMediaSession(media.sessionToken).setShowActionsInCompactView(0, 1, 2))

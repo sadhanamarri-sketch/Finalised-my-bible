@@ -1,0 +1,66 @@
+package com.example.mybible.edition
+
+import com.example.mybible.model.TeluguBooks
+import com.example.mybible.ui.components.BIBLE_BOOKS
+
+/**
+ * The Telugu app's words for My Bible's English ones, from telugu/src/main/resources/wording.txt: a line
+ * each, "English = Telugu". "{}" stands for whatever changes ("Show {} verses"), itself put into Telugu
+ * and set where the Telugu's own "{}" (or "{1}", "{2}", by number) is. Capitals don't matter.
+ */
+class Wording(lines: Sequence<String>) {
+    private val exact = HashMap<String, String>()
+    private val patterns = ArrayList<Pair<Regex, String>>()
+
+    init {
+        for (line in lines) {
+            if (line.isBlank() || line.startsWith("#")) continue
+            val at = line.indexOf(" = ")
+            require(at > 0) { "Not \"English = Telugu\": $line" }
+            val english = line.substring(0, at).trim()
+            val telugu = line.substring(at + 3).trim()
+            if ("{}" !in english) exact[english.lowercase()] = telugu
+            else patterns += Regex(english.split("{}").joinToString("(.+?)") { Regex.escape(it) }, RegexOption.IGNORE_CASE) to telugu
+        }
+    }
+
+    /** [text] in Telugu; what there's no wording for stays, but for the books' names in it. */
+    fun of(text: String): String {
+        if (text.none(::isLatin)) return text
+        val plain = text.replace('\u00A0', ' ')
+        val key = plain.trim().lowercase()
+        exact[key]?.let { return it }
+        BOOKS[key]?.let { return it }
+        for ((pattern, telugu) in patterns) {
+            val found = pattern.matchEntire(plain.trim()) ?: continue
+            var out = telugu
+            found.groupValues.drop(1).forEachIndexed { i, part ->
+                val said = of(part)
+                out = if ("{${i + 1}}" in out) out.replace("{${i + 1}}", said) else out.replaceFirst("{}", said)
+            }
+            return out
+        }
+        return REFERENCE.replace(plain) { BOOKS.getValue(it.value.lowercase()) }
+    }
+
+    companion object {
+        private val BOOKS: Map<String, String> =
+            BIBLE_BOOKS.associate { it.lowercase() to (TeluguBooks.nameOf(it) ?: it) }
+
+        // A book's name before a chapter's number; "1 John" before "John".
+        private val REFERENCE = Regex(
+            "(?<![A-Za-z])(" + BIBLE_BOOKS.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) } + ")(?= \\d)",
+            RegexOption.IGNORE_CASE
+        )
+
+        private fun isLatin(c: Char) = c in 'A'..'Z' || c in 'a'..'z'
+
+        val bundled: Wording by lazy {
+            val file = Wording::class.java.getResourceAsStream("/wording.txt")
+            Wording(file?.bufferedReader(Charsets.UTF_8)?.use { it.readLines() }.orEmpty().asSequence())
+        }
+    }
+}
+
+/** [text] as the app shows it: as it is in My Bible, in Telugu in the Telugu app. */
+fun tr(text: String): String = if (Edition.TELUGU_ONLY) Wording.bundled.of(text) else text

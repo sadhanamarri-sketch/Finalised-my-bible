@@ -16,6 +16,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import com.example.mybible.edition.Edition
+import com.example.mybible.edition.teluguFontOptions
+import com.example.mybible.edition.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -188,6 +191,7 @@ fun SettingsScreen(
 
         HorizontalDivider(modifier = Modifier.padding(top = 14.dp), color = MaterialTheme.colorScheme.surfaceVariant)
 
+if (!Edition.TELUGU_ONLY) {
         // ---- Greek ----
         DsSectionLabel("Greek")
         DsToggleRow(
@@ -267,9 +271,10 @@ fun SettingsScreen(
         )
 
         HorizontalDivider(modifier = Modifier.padding(top = 18.dp), color = MaterialTheme.colorScheme.surfaceVariant)
+        }
 
         // ---- English text size ----
-        DsSectionLabel("English text size")
+        DsSectionLabel(if (Edition.TELUGU_ONLY) "Text size" else "English text size")
         DsSizeAdjustRow(
             valueLabel = "${fontSizeSp}px",
             onDecrease = { viewModel.adjustFontSize(-1) },
@@ -313,16 +318,17 @@ fun SettingsScreen(
 
         // ---- Font ----
         DsSectionLabel("Font")
-        val selectedFontOpt = FONT_OPTIONS_LIST.firstOrNull {
+        val fontOptions = if (Edition.TELUGU_ONLY) teluguFontOptions() else FONT_OPTIONS_LIST
+        val selectedFontOpt = fontOptions.firstOrNull {
             it.id.equals(englishFontFamilyName, ignoreCase = true)
-        } ?: FONT_OPTIONS_LIST.first() // legacy "Serif" and anything unrecognized -> Georgia (now first/default)
+        } ?: fontOptions.first() // legacy "Serif" and anything unrecognized -> Georgia (now first/default)
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("settings_font_section")
         ) {
-            FONT_OPTIONS_LIST.forEach { fontOpt ->
+            fontOptions.forEach { fontOpt ->
                 val isActive = fontOpt.id == selectedFontOpt.id
                 Row(
                     modifier = Modifier
@@ -360,7 +366,7 @@ fun SettingsScreen(
                 .padding(horizontal = 18.dp, vertical = 16.dp)
         ) {
             Text(
-                text = "In the beginning God created the heaven and the earth.",
+                text = if (Edition.TELUGU_ONLY) "ఆదియందు దేవుడు భూమ్యాకాశములను సృజించెను." else "In the beginning God created the heaven and the earth.",
                 fontFamily = selectedFontOpt.family,
                 fontSize = fontSizeSp.sp,
                 lineHeight = (fontSizeSp * 1.85f).sp,
@@ -384,7 +390,8 @@ fun SettingsScreen(
         // ---- Reading aloud ----
         DsSectionLabel("Reading aloud")
         Text(
-            text = "In the phone's voice, or played from recordings of the King James Version and the Telugu Bible kept on your phone.",
+            text = if (Edition.TELUGU_ONLY) "In the phone's voice, or played from recordings of the Telugu Bible kept on your phone."
+            else "In the phone's voice, or played from recordings of the King James Version and the Telugu Bible kept on your phone.",
             fontSize = 15.5.sp,
             fontFamily = FontFamily.SansSerif,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -398,6 +405,7 @@ fun SettingsScreen(
 
         HorizontalDivider(modifier = Modifier.padding(top = 22.dp), color = MaterialTheme.colorScheme.surfaceVariant)
 
+if (!Edition.TELUGU_ONLY) {
         // ---- Reminders ----
         DsSectionLabel("Reminders")
         val startMinutesForSummary = reminderStartMinutes
@@ -539,11 +547,12 @@ fun SettingsScreen(
         }
 
         HorizontalDivider(modifier = Modifier.padding(top = 18.dp), color = MaterialTheme.colorScheme.surfaceVariant)
+        }
 
         // ---- Backup & sync ----
         DsSectionLabel("Backup & sync")
         Text(
-            text = "Notes, tags, highlights, completed verses, and saved words",
+            text = if (Edition.TELUGU_ONLY) "Your highlighted verses, in a file" else "Notes, tags, highlights, completed verses, and saved words",
             fontSize = 13.5.sp,
             fontFamily = FontFamily.SansSerif,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -574,6 +583,8 @@ fun SettingsScreen(
             )
         }
 
+        // The Telugu app isn't registered with Google yet, and has no tour: a file backup only.
+        if (!Edition.TELUGU_ONLY) {
         Spacer(modifier = Modifier.height(20.dp))
 
         Text(
@@ -675,6 +686,7 @@ fun SettingsScreen(
             onClick = onShowTour,
             modifier = Modifier.testTag("settings_start_tour_button")
         )
+        }
 
         Spacer(modifier = Modifier.height(40.dp))
     }

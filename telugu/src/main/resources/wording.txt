@@ -1,0 +1,235 @@
+# The Telugu app's wording: My Bible's English on the left, the Telugu shown for it on the right.
+# To change a word in the app, change it after the " = ". "{}" is a number or a name filled in by the app.
+# (Read by app/src/main/java/com/example/mybible/edition/Wording.kt.)
+
+# Menu and page names
+Read aloud = చదివి వినిపించు
+Stop reading aloud = చదవడం ఆపు
+Search = వెతుకు
+Highlighted Verses = రంగు వేసిన వచనాలు
+Verse Scroll = వచన స్క్రోల్
+Settings = సెట్టింగులు
+Cross References = సంబంధిత వచనాలు
+
+# Books, chapters and verses
+Books = పుస్తకాలు
+Close = మూసివేయి
+All books = అన్ని పుస్తకాలు
+‹ {} = ‹ {}
+Old Testament = పాత నిబంధన
+New Testament = క్రొత్త నిబంధన
+{} ch = {} అధ్యా.
+Start of chapter = అధ్యాయం మొదటి నుండి
+Loading verses… = వచనాలు వస్తున్నాయి…
+Verse numbers need this chapter downloaded first — tap Start of chapter above. = బైబిల్ ఇంకా సిద్ధమవుతోంది. పైన "అధ్యాయం మొదటి నుండి" తాకండి.
+
+# A verse's sheet, and the colors
+Highlight: (long-press a color to rename) = రంగు వేయండి (పేరు మార్చడానికి రంగును నొక్కి పట్టుకోండి)
+Highlight: = రంగు వేయండి
+Clear = తీసివేయి
+A verse can have up to {} colors. Tap one of its colors to take it off first. = ఒక వచనానికి {} రంగుల వరకు వేయవచ్చు. ముందుగా ఒక రంగును తాకి తీసివేయండి.
+Rename Color = రంగు పేరు మార్చు
+Save = భద్రపరచు
+Cancel = రద్దు చేయి
+Rose = గులాబీ
+Peach = పీచు
+Sunshine = సూర్యకాంతి
+Lime = నిమ్మ
+Mint = పుదీనా
+Seafoam = నురుగు
+Sky = ఆకాశం
+Azure = నీలం
+Periwinkle = ఊదానీలం
+Lavender = లావెండర్
+Orchid = ఆర్కిడ్
+Blush = లేత గులాబీ
+
+# Going back to where you came from
+Return = తిరిగి వెళ్ళు
+Return to cross references = సంబంధిత వచనాలకు తిరిగి వెళ్ళు
+Return to search results = వెతికిన ఫలితాలకు తిరిగి వెళ్ళు
+Return to highlighted verses = రంగు వేసిన వచనాలకు తిరిగి వెళ్ళు
+Return to Verse Scroll = వచన స్క్రోల్‌కు తిరిగి వెళ్ళు
+
+# Reading aloud: the bar, its offers and its notification
+Paused = ఆపబడింది
+Telugu = తెలుగు
+Telugu recording = రికార్డింగ్
+No Telugu voice = తెలుగు స్వరం లేదు
+Tap a verse to hear it · Pause for highlights and notes = వినడానికి వచనాన్ని తాకండి · రంగు వేయడానికి ఆపండి
+End of {} = {} ముగిసింది
+Next chapter = తరువాతి అధ్యాయం
+Reading {} = {} చదువుతోంది
+Back = వెనుకకు
+Read here = ఇక్కడ చదువు
+Follow = చదివే చోటికి
+From {} = {} నుండి
+Undo = రద్దు చేయి
+Stop = ఆపు
+Play = చదువు
+Pause = ఆపు
+Previous = మునుపటి
+Next = తరువాతి
+Cancel timer = టైమర్ రద్దు చేయి
+Playing the Telugu recording = తెలుగు రికార్డింగ్ వినిపిస్తోంది
+Reading aloud in Telugu = తెలుగులో చదువుతోంది
+Sleep timer: {} = నిద్ర టైమర్: {}
+{} min left = ఇంకా {} నిమిషాలు
+at the end of {} = {} ముగిసినప్పుడు
+
+# Reading aloud: its settings
+Reading aloud = చదివి వినిపించడం
+This phone has no voice to read with. Google's Speech Services, from the Play Store, adds one. = ఈ ఫోన్‌లో చదివే స్వరం లేదు. ప్లే స్టోర్ నుండి Google Speech Services పెట్టుకుంటే వస్తుంది.
+Read until = ఎంతవరకు చదవాలి
+End of chapter = అధ్యాయం చివర
+End of book = పుస్తకం చివర
+Continuous = ఆగకుండా
+A reading in the Reader stops at the end of its chapter. = అధ్యాయం ముగిసినప్పుడు చదవడం ఆగుతుంది.
+A reading in the Reader goes on from chapter to chapter, to the end of the book. = అధ్యాయం తరువాత అధ్యాయం, పుస్తకం చివరి వరకు చదువుతుంది.
+A reading in the Reader goes on from chapter to chapter and book to book, to the end of Revelation. = పుస్తకం తరువాత పుస్తకం, ప్రకటన గ్రంథం చివరి వరకు చదువుతుంది.
+Sleep timer = నిద్ర టైమర్
+Off = వద్దు
+End of this chapter = ఈ అధ్యాయం చివర
+Stops once {} has been read. = {} చదివాక ఆగుతుంది.
+Minutes until the reading stops, fading out at the end. Paused, the timer still runs. = ఇన్ని నిమిషాల తరువాత చదవడం మెల్లగా ఆగుతుంది. మధ్యలో ఆపినా టైమర్ నడుస్తూనే ఉంటుంది.
+The reading stops at the end of {}. = {} ముగిసినప్పుడు చదవడం ఆగుతుంది.
+The reading stops in {}, fading out at the end. Paused, the timer still runs. = ఇంకా {} తరువాత చదవడం మెల్లగా ఆగుతుంది. మధ్యలో ఆపినా టైమర్ నడుస్తూనే ఉంటుంది.
+Chapter = అధ్యాయం
+{} min = {} ని.
+{} s = {} సె.
+1 hour = 1 గంట
+1½ hours = గంటన్నర
+{} minutes = {} నిమిషాలు
+Recording = రికార్డింగ్
+Phone's voice = ఫోన్ స్వరం
+Speech engine = మాట్లాడే యాప్
+The phone's usual one = ఫోన్‌లో మామూలుగా వాడేది
+An AI voice app can take a moment to start, and may not change the pitch. = AI స్వరం యాప్ మొదలవడానికి కొంచెం సమయం పట్టవచ్చు, స్వర స్థాయి మారకపోవచ్చు.
+This phone has no Telugu voice yet, so nothing can be read in Telugu. = ఈ ఫోన్‌లో ఇంకా తెలుగు స్వరం లేదు, కాబట్టి చదివి వినిపించలేదు.
+{} has no Telugu voice: choose another speech engine above. = {} లో తెలుగు స్వరం లేదు. పైన వేరే యాప్‌ను ఎంచుకోండి.
+Get a Telugu voice = తెలుగు స్వరం పొందండి
+Get more voices = మరిన్ని స్వరాలు పొందండి
+Voice = స్వరం
+All {} voices = మొత్తం {} స్వరాలు
+Measuring… = కొలుస్తోంది…
+needs internet = ఇంటర్నెట్ కావాలి
+Speed = వేగం
+Pitch = స్వర స్థాయి
+Slower = నెమ్మదిగా
+Faster = వేగంగా
+Deeper = లోతుగా
+Higher = పైకి
+Reset = మొదటిలా
+Just for {} = {} కు మాత్రమే
+Read in the phone's usual voice until the voices are measured. = స్వరాలను కొలిచే వరకు ఫోన్ మామూలు స్వరంలో చదువుతుంది.
+Read in {}'s own voice unless you pick one. = మీరు ఎంచుకోకపోతే {} స్వరంలో చదువుతుంది.
+Listening to each voice to sort them from the deepest… = లోతైన స్వరం నుండి వరుసగా పెట్టడానికి స్వరాలను వింటోంది…
+Pause the reading to sort the voices from the deepest. = లోతైన స్వరం నుండి వరుసగా పెట్టడానికి చదవడం ఆపండి.
+More voices = మరిన్ని స్వరాలు
+Google's speech engine has more voices to download, some of them men's. An AI voice app, like VoxSherpa TTS with its Piper voices, installs as another speech engine to choose for a language. Get more voices, under a language, opens its engine's own voices. = Google స్వరాలలో మరికొన్ని డౌన్‌లోడ్ చేసుకోవచ్చు, వాటిలో పురుషుల స్వరాలు కూడా ఉన్నాయి. VoxSherpa TTS లాంటి AI స్వరం యాప్‌ను పెట్టుకొని ఇక్కడ ఎంచుకోవచ్చు.
+Phone speech settings = ఫోన్ స్వరం సెట్టింగులు
+Read by your phone's speech engines, or played from recordings kept on your phone; offline either way. It keeps reading with the screen off; pause, skip or stop it from the notification or your earbuds (next and previous go a verse on or back, in Verse Scroll a card). In the Reader, hold the previous button to go back to the chapter's first verse. = మీ ఫోన్ స్వరంలో, లేదా ఫోన్‌లో ఉంచిన రికార్డింగుల నుండి వినిపిస్తుంది; రెండింటికీ ఇంటర్నెట్ అవసరం లేదు. స్క్రీన్ ఆపినా చదువుతూనే ఉంటుంది. నోటిఫికేషన్ నుండి లేదా ఇయర్‌బడ్స్‌తో ఆపవచ్చు, ముందుకు వెనుకకు వెళ్ళవచ్చు. అధ్యాయం మొదటి వచనానికి వెళ్ళడానికి "మునుపటి" బటన్‌ను నొక్కి పట్టుకోండి.
+The Telugu Audio Bible from YGFM: one file a book (Psalms in two), kept just as they came. = YGFM తెలుగు ఆడియో బైబిల్: ఒక్కో పుస్తకానికి ఒక ఫైల్ (కీర్తనలకు రెండు), వచ్చినవి వచ్చినట్టే ఉండాలి.
+Choose the folder they're in on your phone. They're played from there, never copied. = మీ ఫోన్‌లో అవి ఉన్న ఫోల్డర్‌ను ఎంచుకోండి. అక్కడి నుండే వినిపిస్తాయి, కాపీ చేయబడవు.
+Looking over the files in {}: {} of {}… = {1} లోని ఫైళ్ళను చూస్తోంది: {3} లో {2}…
+Looking over the files in {}… = {} లోని ఫైళ్ళను చూస్తోంది…
+{} can't be opened any more. Choose it again. = {} తెరవడం కుదరడం లేదు. మళ్ళీ ఎంచుకోండి.
+{}: {} of {} chapters ready = {1}: {3} అధ్యాయాలలో {2} సిద్ధం
+None of the recording's files are in this folder. Choose the one they're in. = ఈ ఫోల్డర్‌లో రికార్డింగ్ ఫైళ్ళు లేవు. అవి ఉన్న ఫోల్డర్‌ను ఎంచుకోండి.
+Not in the folder, so read by the phone's voice: {}. = ఫోల్డర్‌లో లేవు, కాబట్టి ఫోన్ స్వరం చదువుతుంది: {}.
+Damaged, or not this recording (another length), so read by the phone's voice: {}. = పాడైనవి లేదా వేరే రికార్డింగ్, కాబట్టి ఫోన్ స్వరం చదువుతుంది: {}.
+Couldn't be opened just now: {}. Moved? Look over the folder again. = ఇప్పుడు తెరవలేకపోయింది: {}. ఫోల్డర్‌ను మళ్ళీ చూడండి.
+Choose folder = ఫోల్డర్ ఎంచుకోండి
+Choose another folder = వేరే ఫోల్డర్ ఎంచుకోండి
+Look over the folder again = ఫోల్డర్‌ను మళ్ళీ చూడు
+
+# Search
+Search in the Bible = బైబిల్‌లో వెతకండి
+Recent searches = ఇటీవల వెతికినవి
+Scroll these = వీటిని స్క్రోల్ చేయి
+Inside longer words = పెద్ద పదాల లోపల
+Type a Telugu word or phrase = ఒక పదం లేదా కొన్ని మాటలు టైప్ చేయండి (“ప్రేమ”, “నిత్యజీవము”)
+No verses found = వచనాలు దొరకలేదు
+No matching verses found = వచనాలు దొరకలేదు
+No matching verses = సరిపడే వచనాలు లేవు
+Show 1 verse = 1 వచనం చూపించు
+Show {} verses = {} వచనాలు చూపించు
+1 verse = 1 వచనం
+{} verses · {} more inside longer words = {} వచనాలు · పెద్ద పదాల లోపల మరో {}
+{} verses · {} more {} = {} వచనాలు · మరో {}
+{} verses = {} వచనాలు
+
+# Highlighted Verses
+Today = ఈరోజు
+Yesterday = నిన్న
+No highlighted verses = రంగు వేసిన వచనాలు లేవు
+No highlighted verses match your search = వెతికిన మాట ఉన్న రంగు వేసిన వచనాలు లేవు
+No highlighted verses match these filters = ఈ ఎంపికలకు సరిపడే వచనాలు లేవు
+
+# Cross References
+Quotes = ఉల్లేఖిస్తుంది
+Quoted in = ఉల్లేఖించబడింది
+No cross references found for this verse = ఈ వచనానికి సంబంధిత వచనాలు లేవు
+
+# Verse Scroll
+Full = అన్నీ
+Focused = ముఖ్యమైనవి
+Highlighted = రంగు వేసినవి
+Rabbit hole = లోతుగా
+Highlight = రంగు
+Read = చదువు
+Share = పంపు
+Remove = తీసివేయి
+Sleep = నిద్ర
+New thread = కొత్త వరుస
+Got it = సరే
+Double-tap a verse to choose its color = రంగు ఎంచుకోవడానికి వచనాన్ని రెండుసార్లు తాకండి
+Pick one from the box that pops up. Tap the verse to read it aloud. Swipe up for the next verse. = వచ్చే పెట్టెలో ఒక రంగును ఎంచుకోండి. వినడానికి వచనాన్ని తాకండి. తరువాతి వచనానికి పైకి జరపండి.
+1 verse today = ఈరోజు 1 వచనం
+{} verses today = ఈరోజు {} వచనాలు
+The Law = ధర్మశాస్త్రం
+History = చరిత్ర
+Wisdom & Poetry = జ్ఞానం, కవిత్వం
+Major Prophets = పెద్ద ప్రవక్తలు
+Minor Prophets = చిన్న ప్రవక్తలు
+The Gospels = సువార్తలు
+The Early Church = ఆది సంఘం
+Paul's Letters = పౌలు పత్రికలు
+General Letters = సాధారణ పత్రికలు
+
+# Settings
+Appearance = రూపం
+Paper = కాగితం
+Sepia = సెపియా
+Light = లేత
+Dark = ముదురు
+Classic Dark = క్లాసిక్ ముదురు
+Red letter = ఎర్ర అక్షరాలు
+Words of Christ in red = క్రీస్తు మాటలు ఎరుపులో
+Highlights verses spoken by Jesus = యేసు పలికిన వచనాలను ఎరుపు రంగులో చూపిస్తుంది
+Text size = అక్షరాల పరిమాణం
+Line spacing = వరుసల మధ్య దూరం
+Verse spacing = వచనాల మధ్య దూరం
+Font = అక్షర శైలి
+Focus mode = ఏకాగ్రత
+Blur unread verses = చదవని వచనాలను మసకబార్చు
+Keeps attention on the verse you're reading = మీరు చదువుతున్న వచనంపైనే దృష్టి నిలుపుతుంది
+In the phone's voice, or played from recordings of the Telugu Bible kept on your phone. = ఫోన్ స్వరంలో, లేదా మీ ఫోన్‌లో ఉంచిన తెలుగు బైబిల్ రికార్డింగుల నుండి.
+Reading aloud settings = వినిపించే సెట్టింగులు
+Backup & sync = భద్రపరచడం
+Your highlighted verses, in a file = మీరు రంగు వేసిన వచనాలను ఒక ఫైల్‌లో
+This device = ఈ ఫోన్
+Export file = ఫైల్‌లో భద్రపరచు
+Import file = ఫైల్ నుండి తెచ్చుకో
+
+# Getting ready, the first time
+Getting the Bible ready (once) = బైబిల్ సిద్ధమవుతోంది (ఒక్కసారి మాత్రమే)
+Starting… = మొదలవుతోంది…
+Loading cross references (one-time) = సంబంధిత వచనాలు వస్తున్నాయి (ఒక్కసారి మాత్రమే)
+Updating cross references (one-time) = సంబంధిత వచనాలు మారుతున్నాయి (ఒక్కసారి మాత్రమే)
+Downloading… = డౌన్‌లోడ్ అవుతోంది…
+{} imported so far… = ఇప్పటివరకు {}…
+Bible data setup = బైబిల్ సిద్ధం చేయడం
+Setting up My Bible = నా బైబిల్ సిద్ధమవుతోంది
+Preparing Bible text and study data… = బైబిల్ పాఠం సిద్ధమవుతోంది…
+Retry = మళ్ళీ ప్రయత్నించు

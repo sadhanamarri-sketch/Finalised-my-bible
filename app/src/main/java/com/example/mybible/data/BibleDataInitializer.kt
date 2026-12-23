@@ -1,5 +1,6 @@
 package com.example.mybible.data
 
+import com.example.mybible.edition.Edition
 import android.content.Context
 import com.example.mybible.data.local.BibleDao
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -116,6 +117,12 @@ class BibleDataInitializer private constructor(
     private var xrefAttemptedThisSession = false
 
     suspend fun ensureImported() {
+        if (Edition.TELUGU_ONLY) {
+            maybeImportTeluguBible()
+            maybeImportCrossReferences()
+            _progress.value = null
+            return
+        }
         maybeImportKjv()
         maybeImportTelugu()
         maybeImportWebster()
@@ -173,6 +180,17 @@ class BibleDataInitializer private constructor(
             _errorMessage.value = "Couldn't download Bible text (${e.message ?: "no connection"}). " +
                 "Chapters will load individually instead until this succeeds."
         }
+    }
+
+    /** The Telugu app's verses: bundled, so there with no internet (see [TeluguBibleImporter]). */
+    private suspend fun maybeImportTeluguBible() {
+        val prefs = context.getSharedPreferences("my_bible_prefs", Context.MODE_PRIVATE)
+        if (prefs.getInt(TELUGU_DATA_VERSION_KEY, 0) >= TELUGU_DATA_VERSION && dao.countAllVerses() >= FULL_BIBLE_VERSE_THRESHOLD) return
+        _progress.value = ImportProgress("Getting the Bible ready (once)", "Starting\u2026", 0, 1)
+        TeluguBibleImporter.importInto(context, dao) { book, done, total ->
+            _progress.value = ImportProgress("Getting the Bible ready (once)", book, done, total)
+        }
+        prefs.edit().putInt(TELUGU_DATA_VERSION_KEY, TELUGU_DATA_VERSION).apply()
     }
 
     private suspend fun maybeImportTelugu() {

@@ -1,5 +1,7 @@
 package com.example.mybible.ui.versescroll
 
+import com.example.mybible.edition.Edition
+import com.example.mybible.edition.tr
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -30,7 +32,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
+import com.example.mybible.edition.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -291,7 +293,7 @@ internal fun VerseCardPage(
                         onPress = { currentOnPress() },
                         onTap = { at ->
                             val word = cardWords.at(at)
-                            if (word != null) currentOnWord(word) else currentOnTapAround()
+                            if (word != null && !Edition.TELUGU_ONLY) currentOnWord(word) else currentOnTapAround()
                         },
                         onDoubleTap = { at ->
                             tappedAt = at
@@ -374,7 +376,11 @@ private val ReferenceLineStyle = TextStyle(
 
 /** [line] in its type: one line of text, so the English and the Telugu stand on one baseline. */
 private fun referenceText(line: ReferenceLine): AnnotatedString = buildAnnotatedString {
-    withStyle(ReferenceEnglish) { append(line.text) }
+    if (Edition.TELUGU_ONLY) {
+        val t = tr(line.text)
+        withStyle(ReferenceEnglish) { append(t) }
+        addStyle(ReferenceTelugu, 0, t.lastIndexOf(' ').coerceAtLeast(0))
+    } else withStyle(ReferenceEnglish) { append(line.text) }
     line.telugu?.let { addStyle(ReferenceTelugu, it.first, it.last + 1) }
 }
 

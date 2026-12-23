@@ -1,6 +1,7 @@
 package com.example.mybible.ui.theme
 
 import androidx.compose.material3.*
+import com.example.mybible.edition.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import com.example.mybible.model.ThemeMode

@@ -1,5 +1,6 @@
 package com.example.mybible.versescroll
 
+import com.example.mybible.edition.Edition
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -80,7 +81,7 @@ class VerseScrollController(
         private set
 
     /** The Telugu translation under each verse. */
-    var showTelugu by mutableStateOf(prefs.getBoolean(KEY_TELUGU, false))
+    var showTelugu by mutableStateOf(prefs.getBoolean(KEY_TELUGU, false) && !Edition.TELUGU_ONLY)
         private set
 
     /** How big that Telugu is, in sp. */

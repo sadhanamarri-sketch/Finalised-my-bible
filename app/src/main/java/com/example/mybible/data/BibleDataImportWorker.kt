@@ -1,5 +1,6 @@
 package com.example.mybible.data
 
+import com.example.mybible.edition.tr
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
@@ -57,13 +58,13 @@ class BibleDataImportWorker(
         val manager = applicationContext.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager?.getNotificationChannel(CHANNEL_ID) == null) {
             manager?.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Bible data setup", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, tr("Bible data setup"), NotificationManager.IMPORTANCE_LOW)
             )
         }
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Setting up My Bible")
-            .setContentText("Preparing Bible text and study data…")
+            .setContentTitle(tr("Setting up My Bible"))
+            .setContentText(tr("Preparing Bible text and study data…"))
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()

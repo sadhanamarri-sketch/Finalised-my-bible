@@ -1,5 +1,7 @@
 package com.example.mybible.model
 
+import com.example.mybible.edition.tr
+
 /**
  * The full, fixed set of highlight colors — no add/rename/disable/manage
  * flow anymore (that whole "Manage Highlight Colors" feature was removed
@@ -9,16 +11,16 @@ package com.example.mybible.model
  * another.
  */
 val HIGHLIGHT_COLOR_DEFS: List<HighlightColorDef> = listOf(
-    HighlightColorDef("Rose", "#F1B1B1"),
-    HighlightColorDef("Peach", "#F1D1B1"),
-    HighlightColorDef("Sunshine", "#F1F1B1"),
-    HighlightColorDef("Lime", "#D1F1B1"),
-    HighlightColorDef("Mint", "#B1F1B1"),
-    HighlightColorDef("Seafoam", "#B1F1D1"),
-    HighlightColorDef("Sky", "#B1F1F1"),
-    HighlightColorDef("Azure", "#B1D1F1"),
-    HighlightColorDef("Periwinkle", "#B1B1F1"),
-    HighlightColorDef("Lavender", "#D1B1F1"),
-    HighlightColorDef("Orchid", "#F1B1F1"),
-    HighlightColorDef("Blush", "#F1B1D1")
+    HighlightColorDef(tr("Rose"), "#F1B1B1"),
+    HighlightColorDef(tr("Peach"), "#F1D1B1"),
+    HighlightColorDef(tr("Sunshine"), "#F1F1B1"),
+    HighlightColorDef(tr("Lime"), "#D1F1B1"),
+    HighlightColorDef(tr("Mint"), "#B1F1B1"),
+    HighlightColorDef(tr("Seafoam"), "#B1F1D1"),
+    HighlightColorDef(tr("Sky"), "#B1F1F1"),
+    HighlightColorDef(tr("Azure"), "#B1D1F1"),
+    HighlightColorDef(tr("Periwinkle"), "#B1B1F1"),
+    HighlightColorDef(tr("Lavender"), "#D1B1F1"),
+    HighlightColorDef(tr("Orchid"), "#F1B1F1"),
+    HighlightColorDef(tr("Blush"), "#F1B1D1")
 )

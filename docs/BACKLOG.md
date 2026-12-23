@@ -1416,7 +1416,7 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     read. Checked here: Notes open, rebuilt with the screen off, screen off, looked around then Notes,
     and looked around on the page.
 
-51. **Saved for later 30 Oct.** **A Telugu-only lite app.** "telugu only lite version - reader,cross reference, highlight,verse
+51. **Being built, 23 Dec.** **A Telugu-only lite app.** "telugu only lite version - reader,cross reference, highlight,verse
     scroll,read aloud... entire app should be in telugu."
     *Meant, most likely:* a smaller app for Telugu readers: the Telugu Bible only, with the Reader, Cross
     References, highlights, Verse Scroll and read aloud, and every word of the app (menus, buttons,
@@ -1450,6 +1450,16 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
       read tinted, and speed and a stop timer as buttons that show their setting.
     - Widgets: today's verse (చదవండి, వినండి) and continue reading (4×1).
     - Maroon (#8B2232) on warm paper, so it's told apart from My Bible on the phone.
+    *Changed 23 Dec: not that design.* "I want the same ui as original app ... not this". It's My Bible's own
+    screens and code with the English taken out, the menus and buttons in Telugu, Search in, and Notes and
+    Studied still out. And: "let highlighted verses be full color... the focused verse will be of an
+    outline" (the Telugu app only), and voice search in Search, in Telugu.
+    *How it's built:* the `telugu` module compiles `app`'s sources with `Edition.TELUGU_ONLY` on; its wording
+    is one file, telugu/src/main/resources/wording.txt. A new English label in a shared screen needs its
+    line there.
+    *In steps:* 1. the Reader, a verse's sheet and the books (built 23 Dec); 2. read aloud and Verse Scroll;
+    3. Search (by voice; "యోహాను 3:16" and "యోహాను మూడు పదహారు" open the verse; సమాధానం finds సమాధానము),
+    Highlighted Verses and Cross References; 4. Settings, widgets, reminders and the tour.
 
 ## Noted 30 Oct 2026
 

@@ -1,5 +1,6 @@
 package com.example.mybible.data
 
+import com.example.mybible.edition.Edition
 import android.content.Context
 import com.example.mybible.data.local.AppDatabase
 import com.example.mybible.data.local.BibleDao
@@ -164,7 +165,7 @@ class BibleRepository(private val context: Context) {
     fun saveTeluguFontSize(size: Int) = prefs.edit().putInt("telugu_font_size", size.coerceIn(12, 24)).apply()
 
     /** "Verses printed together" (backlog 56): a group's English verses, then its Telugu once. On by default. */
-    fun getTeluguTogether(): Boolean = prefs.getBoolean("telugu_together", true)
+    fun getTeluguTogether(): Boolean = prefs.getBoolean("telugu_together", true) && !Edition.TELUGU_ONLY
     fun saveTeluguTogether(on: Boolean) = prefs.edit().putBoolean("telugu_together", on).apply()
 
     // The verses the Telugu Bible prints together, by book and chapter (assets/telugu_together.json).
@@ -657,6 +658,12 @@ class BibleRepository(private val context: Context) {
                     hebrewWords = generateHebrewInterlinearIfNeeded(bookName, row.number)
                 )
             }
+        }
+
+        // The Telugu app, before its verses are in Room: the same text straight from the bundled files.
+        if (Edition.TELUGU_ONLY) {
+            return@withContext getTeluguChapterVerses(bookName, chapter).toSortedMap()
+                .map { (n, text) -> Verse(book = bookName, chapter = chapter, number = n, text = text, teluguText = text) }
         }
 
         val cacheKey = "$bookName|$chapter"
@@ -1698,6 +1705,7 @@ class BibleRepository(private val context: Context) {
     }
 
     private fun fallbackCrossReferences(book: String, chapter: Int, verse: Int): List<CrossReferenceItem> {
+        if (Edition.TELUGU_ONLY) return emptyList()
         val key = "$book $chapter:$verse"
         val knownMap: Map<String, List<CrossReferenceItem>> = mapOf(
             "Genesis 1:1" to listOf(

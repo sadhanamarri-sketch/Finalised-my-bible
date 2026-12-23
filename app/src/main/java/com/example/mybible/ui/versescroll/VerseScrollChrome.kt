@@ -1,5 +1,6 @@
 package com.example.mybible.ui.versescroll
 
+import com.example.mybible.edition.Edition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -45,7 +46,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
+import com.example.mybible.edition.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -161,7 +162,7 @@ internal fun BoxScope.VerseScrollTopBar(
                 Tab(modeLabel, selected = !rabbitHole, colors = colors, menu = !rabbitHole, onClick = onDiscover)
                 Tab("Rabbit hole", selected = rabbitHole, colors = colors, onClick = onRabbitHole)
             }
-            ReadLanguageButton(language, if (reading) colors.gold else colors.ink, onLanguage, size = 42.dp)
+            if (!Edition.TELUGU_ONLY) ReadLanguageButton(language, if (reading) colors.gold else colors.ink, onLanguage, size = 42.dp)
             RoundIconButton(VerseScrollIcons.Settings, "Verse Scroll settings", colors.ink, onSettings)
         }
         if (sleepChip != null) {
@@ -351,7 +352,7 @@ internal fun BoxScope.VerseScrollBottomBar(
             scenes = scenes,
             onClick = onHighlight
         )
-        BarButton(VerseScrollIcons.Note, "Note", "Add a note", emptyList(), colors, scenes, onNote)
+        if (!Edition.TELUGU_ONLY) BarButton(VerseScrollIcons.Note, "Note", "Add a note", emptyList(), colors, scenes, onNote)
         BarButton(VerseScrollIcons.Read, "Read", "Read in context", emptyList(), colors, scenes, onRead)
         BarButton(VerseScrollIcons.Share, "Share", "Share this verse as a picture", emptyList(), colors, scenes, onShare)
     }
@@ -496,7 +497,7 @@ internal fun ColorBox(
         }
     } + listOf(
         @Composable { m: Modifier ->
-            BoxItem("Note", false, colors, m, "Add a note", onNote) { ToolCircle(VerseScrollIcons.Note, colors) }
+            if (!Edition.TELUGU_ONLY) BoxItem("Note", false, colors, m, "Add a note", onNote) { ToolCircle(VerseScrollIcons.Note, colors) }
         },
         @Composable { m: Modifier ->
             BoxItem("Remove", false, colors, m, "Remove the highlight", onRemove) { ToolCircle(VerseScrollIcons.RemoveHighlight, colors) }
@@ -669,7 +670,8 @@ internal fun BoxScope.FirstTimeHint(colors: VsColors, reduceMotion: Boolean, onD
             fontSize = 15.sp
         )
         Text(
-            text = "Pick one from the box that pops up, or long-press for a note. Tap a word to look it up, " +
+            text = if (Edition.TELUGU_ONLY) "Pick one from the box that pops up. Tap the verse to read it aloud. Swipe up for the next verse."
+            else "Pick one from the box that pops up, or long-press for a note. Tap a word to look it up, " +
                 "anywhere else to read aloud. Swipe up for the next verse.",
             color = colors.soft,
             fontFamily = WorkSansFontFamily,
@@ -779,6 +781,7 @@ internal fun VerseScrollSettingsSheet(
             }
             DsSectionDivider()
 
+            if (!Edition.TELUGU_ONLY) {
             DsSectionLabel("Telugu")
             DsToggleRow(
                 label = "Telugu under each verse",
@@ -793,6 +796,7 @@ internal fun VerseScrollSettingsSheet(
                 onIncrease = { onTeluguSize(1) }
             )
             DsSectionDivider()
+            }
 
             DsSectionLabel("Reading aloud")
             DsToggleRow(

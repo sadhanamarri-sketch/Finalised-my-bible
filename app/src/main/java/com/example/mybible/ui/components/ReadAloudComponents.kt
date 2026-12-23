@@ -1,5 +1,6 @@
 package com.example.mybible.ui.components
 
+import com.example.mybible.edition.Edition
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -81,7 +82,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import com.example.mybible.edition.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -240,7 +241,7 @@ fun ReadAloudBar(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            ReadLanguageButton(language, MaterialTheme.colorScheme.onSurface, onLanguage)
+            if (!Edition.TELUGU_ONLY) ReadLanguageButton(language, MaterialTheme.colorScheme.onSurface, onLanguage)
             SleepTimerButton(state, sleepLeft, onSleepIn, onSleepAtChapterEnd, onCancelSleep, onMenu = onMenu)
             IconButton(onClick = onSettings, modifier = Modifier.size(38.dp)) {
                 Icon(Icons.Default.Tune, contentDescription = "Reading aloud settings", tint = MaterialTheme.colorScheme.onSurface)
@@ -748,6 +749,7 @@ fun ReadAloudSheet(
                 )
             }
 
+            if (!Edition.TELUGU_ONLY) {
             DsSectionLabel("Read in", isFirst = true)
             DsSegmentedRow(
                 options = ReadLanguage.entries,
@@ -767,10 +769,11 @@ fun ReadAloudSheet(
                 },
                 modifier = Modifier.padding(top = 10.dp)
             )
+            }
             // How far a reading in the Reader goes.
             if (!inVerseScroll) {
-                DsSectionDivider()
-                DsSectionLabel("Read until")
+                if (!Edition.TELUGU_ONLY) DsSectionDivider()
+                DsSectionLabel("Read until", isFirst = Edition.TELUGU_ONLY)
                 DsSegmentedRow(
                     options = ReadUntil.entries,
                     selected = settings.readUntil,
