@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "My Bible"
 include(":app")
+include(":telugu")

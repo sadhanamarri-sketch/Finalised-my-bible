@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">తెలుగు బైబిల్</string>
+
+    <string name="tab_read">చదవండి</string>
+    <string name="tab_verses">వచనాలు</string>
+    <string name="tab_search">వెతకండి</string>
+    <string name="tab_highlights">హైలైట్లు</string>
+
+    <string name="back">వెనుకకు</string>
+    <string name="clear">తుడిచివేయండి</string>
+    <string name="display_settings">అక్షరాలు, రంగులు</string>
+    <string name="choose_passage">పుస్తకం, అధ్యాయం ఎంచుకోండి</string>
+
+    <string name="old_testament">పాత నిబంధన</string>
+    <string name="new_testament">క్రొత్త నిబంధన</string>
+    <string name="chapter_count">%d అధ్యా.</string>
+    <string name="whole_chapter">అధ్యాయం మొదటి నుండి</string>
+    <string name="chapter_label">అధ్యాయం</string>
+    <string name="verse_label">వచనం</string>
+
+    <string name="cross_references">సంబంధిత వచనాలు</string>
+    <string name="cross_references_count">సంబంధిత వచనాలు (%d)</string>
+    <string name="related_short">సంబంధిత %d</string>
+    <string name="no_cross_references">ఈ వచనానికి సంబంధిత వచనాలు లేవు.</string>
+    <string name="open_cross_references_of">%s సంబంధిత వచనాలు</string>
+    <string name="open_in_scroll">వచనాలలో చూడండి</string>
+    <string name="copy">కాపీ చేయండి</string>
+    <string name="copied">వచనం కాపీ అయింది</string>
+    <string name="share">పంపండి</string>
+    <string name="remove_highlight">హైలైట్ తీసివేయండి</string>
+
+    <string name="color_key">ముఖ్య వచనం</string>
+    <string name="color_promise">వాగ్దానం</string>
+    <string name="color_prayer">ప్రార్థన</string>
+    <string name="color_command">ఆజ్ఞ</string>
+    <string name="color_praise">స్తుతి</string>
+
+    <string name="search_hint">పదం లేదా వచనం</string>
+    <string name="search_examples">ఉదాహరణకు</string>
+    <string name="search_recent">ఇటీవల వెతికినవి</string>
+    <string name="search_none">“%s” ఎక్కడా కనబడలేదు. పదాన్ని చిన్నదిగా చేసి వెతకండి.</string>
+    <string name="search_count">%d వచనాలు</string>
+    <string name="go_to">%s తెరవండి</string>
+    <string name="filter_all">అన్నీ</string>
+    <string name="filter_count">%1$s %2$d</string>
+
+    <string name="highlights_empty_title">ఇంకా హైలైట్లు లేవు</string>
+    <string name="highlights_empty_body">చదువుతున్నప్పుడు ఏ వచనాన్నైనా తాకి ఒక రంగు ఎంచుకోండి. అది ఇక్కడ కనిపిస్తుంది.</string>
+    <string name="highlights_empty_action">చదవడం మొదలుపెట్టండి</string>
+    <string name="highlights_scroll">ఒక్కొక్కటిగా చూడండి</string>
+    <string name="highlights_scroll_title">హైలైట్లు %1$d / %2$d</string>
+
+    <string name="text_size">అక్షరాల పరిమాణం</string>
+    <string name="line_spacing">పంక్తుల మధ్య దూరం</string>
+    <string name="typeface">అక్షర శైలి</string>
+    <string name="theme">రంగులు</string>
+    <string name="theme_system">ఫోన్ ప్రకారం</string>
+    <string name="theme_light">పగలు</string>
+    <string name="theme_dark">రాత్రి</string>
+    <string name="credits">వచనం: పరిశుద్ధ గ్రంథము, తెలుగు O.V. (BSI). సంబంధిత వచనాలు: openbible.info (CC BY).</string>
+</resources>

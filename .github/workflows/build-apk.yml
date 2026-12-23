@@ -45,6 +45,16 @@ jobs:
           name: my-bible-kotlin-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
 
+      # assembleDebug above builds every module, this one included.
+      - name: Test Telugu app
+        run: gradle :telugu:testDebugUnitTest --no-daemon
+
+      - name: Upload Telugu debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: telugu-bible-debug-apk
+          path: telugu/build/outputs/apk/debug/telugu-debug.apk
+
       # secrets can't be read in a job-level `if:`, so this step checks for
       # them and every later step is gated on its output instead.
       - name: Check for signing secrets
@@ -68,7 +78,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          gradle assembleRelease --no-daemon \
+          gradle :app:assembleRelease --no-daemon \
             -Pandroid.injected.signing.store.file=$(pwd)/app/release.keystore \
             -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
             -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
