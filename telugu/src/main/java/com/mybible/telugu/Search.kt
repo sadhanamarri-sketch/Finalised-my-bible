@@ -10,6 +10,11 @@ data class SearchResult(
 )
 
 private const val ZWNJ = '\u200C'
+private const val ZWJ = '\u200D'
+
+/** Invisible marks that only say how letters join; the same word is spelled with and without them. */
+private fun isJoiner(c: Char) = c == ZWNJ || c == ZWJ
+
 private const val VIRAMA = '\u0C4D'
 private const val ANUSVARA = '\u0C02'
 
@@ -22,12 +27,12 @@ private const val MIN_SPLIT_WORD = 4
  * Two quirks of this text matter:
  *  - Modern spelling ends many nouns in -ం (విశ్వాసం) where this translation has
  *    -ము (విశ్వాసము, విశ్వాసమును), so a final ం also matches మ.
- *  - The source has thousands of words broken by a stray space (కటా క్షము).
- *    Verses that only match once such a space is ignored come after exact ones.
+ *  - Some words are printed with a space inside them (చీక టిని). Verses that
+ *    only match once such a space is ignored come after exact ones.
  */
 fun Bible.search(query: String): SearchResult {
     val q = query.trim().map { if (it in '౦'..'౯') '0' + (it - '౦') else it }
-        .joinToString("").filter { it != ZWNJ }
+        .joinToString("").filterNot(::isJoiner)
     val passage = findPassage(q)
     val words = q.split(Regex("[\\s,.;:!?\"“”()]+")).filter { it.isNotEmpty() }.map(::forms)
     // One consonant matches nearly everything; wait for more.
@@ -38,6 +43,8 @@ fun Bible.search(query: String): SearchResult {
     val exact = ArrayList<SearchHit>()
     val split = ArrayList<SearchHit>()
     for (v in 0 until size) {
+        // Verses printed as one are searched as one.
+        if (first(v) != v) continue
         val text = text(v)
         matchAll(text, words, allowSplit = false)?.let { exact += SearchHit(v, it) }
             ?: matchAll(text, words, allowSplit = true)?.let { split += SearchHit(v, it) }
@@ -75,7 +82,7 @@ private fun findWord(text: String, word: String, from: Int, allowSplit: Boolean)
         var spaces = if (allowSplit) 1 else 0
         while (w < word.length && i < text.length) {
             val c = text[i]
-            if (c == word[w]) w++ else if (c == ' ' && spaces > 0) spaces-- else if (c != ZWNJ) break
+            if (c == word[w]) w++ else if (c == ' ' && spaces > 0) spaces-- else if (!isJoiner(c)) break
             i++
         }
         if (w == word.length) return start until endOfLetter(text, i)
@@ -91,7 +98,7 @@ private fun endOfLetter(text: String, end: Int): Int {
         val c = text[i]
         val attached = when (Character.getType(c)) {
             Character.NON_SPACING_MARK.toInt(), Character.COMBINING_SPACING_MARK.toInt() -> true
-            else -> c == ZWNJ || (text[i - 1] == VIRAMA && c.isLetter())
+            else -> isJoiner(c) || (text[i - 1] == VIRAMA && c.isLetter())
         }
         if (!attached) break
         i++
@@ -107,14 +114,14 @@ private fun Bible.findPassage(query: String): Pair<Int, String>? {
         val chapter = m.groupValues[2].toInt()
         val verse = m.groupValues[3].toIntOrNull()
         val index = indexOf(book, chapter, verse ?: 1) ?: return null
-        return index to if (verse != null) label(index) else "${BOOKS[book].name} $chapter"
+        return first(index) to if (verse != null) label(index) else "${BOOKS[book].name} $chapter"
     }
     val book = findBook(query, allowPrefix = false) ?: return null
     return indexOf(book, 1)!! to BOOKS[book].name
 }
 
 private fun findBook(input: String, allowPrefix: Boolean): Int? {
-    fun key(s: String) = s.lowercase().filterNot { it.isWhitespace() || it == '.' || it == ZWNJ }
+    fun key(s: String) = s.lowercase().filterNot { it.isWhitespace() || it == '.' || isJoiner(it) }
     val wanted = key(input)
     if (wanted.isEmpty()) return null
     val keys = BOOKS.map { b -> (b.aliases + b.name + b.short).map(::key) }

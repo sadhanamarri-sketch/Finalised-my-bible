@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="launcher_background">#0B4A43</color>
-    <color name="window_background">#F6F9F7</color>
+    <color name="launcher_background">#8B2232</color>
+    <!-- The page before the app has drawn; night's is chosen in the app, so this follows the phone. -->
+    <color name="window_background">#FBF6EC</color>
 </resources>

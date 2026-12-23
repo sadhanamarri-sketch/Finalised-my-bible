@@ -1,7 +1,12 @@
 package com.mybible.telugu
 
-/** [aliases] are extra spellings accepted by reference search, English included. */
-class Book(val name: String, val short: String, val aliases: List<String>)
+/** [aliases] are extra spellings accepted by reference search, the English name first. */
+class Book(val name: String, val short: String, val aliases: List<String>) {
+    /** My Bible's name for it ("Song of Solomon"): what the shared voice, photo and picture code knows it by. */
+    val english: String = aliases.first().split(' ').joinToString(" ") { word ->
+        if (word == "of") word else word.replaceFirstChar(Char::uppercaseChar)
+    }
+}
 
 private fun book(name: String, short: String, vararg aliases: String) = Book(name, short, aliases.toList())
 
@@ -77,3 +82,8 @@ val BOOKS: List<Book> = listOf(
 
 /** Index of మత్తయి, the first New Testament book. */
 const val FIRST_NT_BOOK = 39
+
+private val BY_ENGLISH = BOOKS.withIndex().associate { (i, book) -> book.english to i }
+
+/** The book My Bible calls [english], as a position in [BOOKS]. */
+fun bookNamed(english: String): Int? = BY_ENGLISH[english]
