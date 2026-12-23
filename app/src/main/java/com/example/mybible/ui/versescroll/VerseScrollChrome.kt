@@ -2,6 +2,7 @@ package com.example.mybible.ui.versescroll
 
 import com.example.mybible.edition.labelFont
 import com.example.mybible.edition.labelSize
+import com.example.mybible.edition.labelWeight
 import com.example.mybible.edition.tr
 import com.example.mybible.edition.Edition
 import androidx.compose.animation.core.animateFloat
@@ -262,12 +263,12 @@ private fun BackToChip(label: String, colors: VsColors, scenes: Boolean, onClick
                 val whole = tr("Back to $label")
                 append(whole)
                 whole.lastIndexOf(name).takeIf { it >= 0 }?.let {
-                    addStyle(SpanStyle(color = colors.ink, fontWeight = FontWeight.SemiBold), it, it + name.length)
+                    addStyle(SpanStyle(color = colors.ink, fontWeight = labelWeight(FontWeight.SemiBold)), it, it + name.length)
                 }
             },
             color = colors.soft,
             fontFamily = labelFont(WorkSansFontFamily),
-            fontWeight = FontWeight.Medium,
+            fontWeight = labelWeight(FontWeight.Medium),
             fontSize = labelSize(12f, 14f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

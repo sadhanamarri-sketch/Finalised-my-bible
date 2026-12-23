@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.sp
 /**
  * Material's Text, its words put into Telugu in the Telugu app (see [tr]); in My Bible, exactly
  * Material's. Telugu isn't letter-spaced, as the English capitals of labels are: it pulls its
- * letters apart.
+ * letters apart; and the numbers among it are as bold as it is (see [evenlyBold]).
  */
 @Composable
 fun Text(
@@ -42,11 +42,18 @@ fun Text(
     style: TextStyle = LocalTextStyle.current
 ) {
     val shown = tr(text)
-    val spacing = if (Edition.TELUGU_ONLY && shown.any { it in '\u0C00'..'\u0C7F' }) 0.sp else letterSpacing
-    androidx.compose.material3.Text(
-        shown, modifier, color, fontSize, fontStyle, fontWeight, fontFamily, spacing, textDecoration, textAlign,
-        lineHeight, overflow, softWrap, maxLines, minLines, onTextLayout, style
-    )
+    if (Edition.TELUGU_ONLY && shown.any { it in '\u0C00'..'\u0C7F' }) {
+        val even = evenlyBold(style.merge(TextStyle(fontWeight = fontWeight, fontFamily = fontFamily)))
+        androidx.compose.material3.Text(
+            shown, modifier, color, fontSize, fontStyle, null, null, 0.sp, textDecoration, textAlign,
+            lineHeight, overflow, softWrap, maxLines, minLines, onTextLayout, even
+        )
+    } else {
+        androidx.compose.material3.Text(
+            shown, modifier, color, fontSize, fontStyle, fontWeight, fontFamily, letterSpacing, textDecoration, textAlign,
+            lineHeight, overflow, softWrap, maxLines, minLines, onTextLayout, style
+        )
+    }
 }
 
 /** Text already put together with its styles: shown as it is. */

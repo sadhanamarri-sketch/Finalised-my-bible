@@ -78,6 +78,8 @@ internal class SharePictureMaker(context: Context) {
     private val sans = ResourcesCompat.getFont(context, R.font.work_sans_variable) ?: Typeface.SANS_SERIF
     // The small type above and below the verse: in the Telugu app, in the verse's own font.
     private val labels = if (Edition.TELUGU_ONLY) Typeface.create(Typeface.DEFAULT, Typeface.BOLD) else sans
+    // That bold font is bold already.
+    private val labelWeight = if (Edition.TELUGU_ONLY) 0 else 600
     private val chathura = ResourcesCompat.getFont(context, R.font.chathura_bold) ?: Typeface.DEFAULT_BOLD
 
     /**
@@ -223,10 +225,10 @@ internal class SharePictureMaker(context: Context) {
             }
             // The small type above and below grows with the verse, but shrinks less.
             val small = unit * scale.coerceIn(MIN_LABEL_SCALE, MAX_LABEL_SCALE)
-            val eyebrow = Line(tr(verse.eyebrow).uppercase(), paint(labels, labelSize(11f, 14.5f).value * small, gold, weight = 600, spacing = if (Edition.TELUGU_ONLY) 0f else 0.14f))
+            val eyebrow = Line(tr(verse.eyebrow).uppercase(), paint(labels, labelSize(11f, 14.5f).value * small, gold, weight = labelWeight, spacing = if (Edition.TELUGU_ONLY) 0f else 0.14f))
             val reference = referenceLayout(
                 referenceLineOf(verse.reference, withTelugu = teluguLayout != null),
-                paint(labels, labelSize(13.5f, 18f).value * small, gold, weight = 600, spacing = if (Edition.TELUGU_ONLY) 0f else ReferenceType.ENGLISH_SPACING)
+                paint(labels, labelSize(13.5f, 18f).value * small, gold, weight = labelWeight, spacing = if (Edition.TELUGU_ONLY) 0f else ReferenceType.ENGLISH_SPACING)
             )
             return Block(eyebrow, verseLayout, teluguLayout, reference, STACK_GAP * small, width)
         }

@@ -3,6 +3,7 @@ package com.example.mybible.ui.versescroll
 import com.example.mybible.edition.Edition
 import com.example.mybible.edition.labelFont
 import com.example.mybible.edition.labelSize
+import com.example.mybible.edition.labelWeight
 import com.example.mybible.edition.tr
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -358,7 +359,7 @@ internal object ReferenceType {
 
 private val ReferenceEnglish = SpanStyle(
     fontFamily = labelFont(WorkSansFontFamily),
-    fontWeight = FontWeight.SemiBold,
+    fontWeight = labelWeight(FontWeight.SemiBold),
     fontSize = labelSize(12.5f, 17f),
     letterSpacing = (if (Edition.TELUGU_ONLY) 0f else ReferenceType.ENGLISH_SPACING).em
 )
