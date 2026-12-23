@@ -518,10 +518,10 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
                 modeLabel = controller.source.label,
                 language = viewModel.readAloudSettings.language,
                 reading = controller.speakerOn,
-                sleepChip = if (readAloudState.place == ReadingPlace.VERSE_SCROLL) {
+                sleepButton = if (readAloudState.place == ReadingPlace.VERSE_SCROLL) {
                     {
-                        SleepChip(
-                            readAloudState, colors, scenes, viewModel.readAloud::sleepLeftMs,
+                        SleepButton(
+                            readAloudState, colors, viewModel.readAloud::sleepLeftMs,
                             onSleepIn = viewModel::sleepIn, onCancel = viewModel::cancelSleep
                         )
                     }

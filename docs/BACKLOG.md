@@ -1935,6 +1935,9 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     swipe, and when other verses are chosen; it can be set between cards too. Running out between two cards,
     it ends the reading, so the next one swiped to isn't read. Leaving Verse Scroll takes it with the
     reading, as before. Test: ReadAloudTest (aSleepTimerRunsOnFromOneVerseScrollCardToTheNext).
+    *Moved 23 Dec:* "can sleep icon be besides the aఅ": on the top bar itself, left of the language button, a
+    moon with the time left under it, as on the Reader's bar; the row under the bar is gone. The bar's other
+    buttons are a little narrower for it, and a long name of the verses chosen is cut, not "Rabbit hole".
 
 69. **Done 23 Dec.** **Verse Scroll's reading pauses on the way to the Reader, and under whatever's opened over it.**
     "verse scroll should pause when entering reader and in appropriate places"
