@@ -1935,3 +1935,16 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     swipe, and when other verses are chosen; it can be set between cards too. Running out between two cards,
     it ends the reading, so the next one swiped to isn't read. Leaving Verse Scroll takes it with the
     reading, as before. Test: ReadAloudTest (aSleepTimerRunsOnFromOneVerseScrollCardToTheNext).
+
+69. **Done 23 Dec.** **Verse Scroll's reading pauses on the way to the Reader, and under whatever's opened over it.**
+    "verse scroll should pause when entering reader and in appropriate places"
+    *Before:* "Read" paused it (30) and a word's look-up did (28), but Back to the Reader, or any other tab,
+    stopped it and lost its place; and it read on, and could move on to the next card, under a note being
+    written, the verse's sheet, Share, the colour box or the Pictures page.
+    *Built:* leaving Verse Scroll, by "Read", Back or for any other tab, pauses the reading where it is;
+    back there it waits for a tap and plays on (a reading started in the Reader still ends it, and choosing
+    other verses starts afresh). A word's look-up, the colour box, the verse's sheet, a note (written or
+    read), Share and the Pictures page pause it while they're open, and it plays on by itself a moment after
+    the last of them is closed (if another card was swiped to meanwhile, with that one). Already paused, it
+    stays paused. Still playing: the settings and the reading settings (to hear a change), the choice of
+    verses, and the screen off or another app in front. This takes the place of 63. To try on the phone.

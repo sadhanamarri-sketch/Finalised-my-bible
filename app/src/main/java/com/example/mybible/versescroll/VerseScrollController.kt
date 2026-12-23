@@ -540,18 +540,20 @@ class VerseScrollController(
     /** Whether [card] is the one being read aloud (playing or paused): its progress bar shows. */
     fun reads(card: VerseFeedCard): Boolean = reading?.let { readAloud.session === it && it.uid == card.uid } == true
 
-    /** Off to the Reader for a look ("Read"): the cards' reading pauses where it is, to be played on back here. */
-    fun pauseReading() {
+    /** Off to the Reader or another tab: the cards' reading pauses where it is, and waits for a tap back here. */
+    fun leaveReading() {
+        speakerOn = false
         val current = reading ?: return
         if (readAloud.session === current && readAloud.state.value.status == ReadAloudState.Status.PLAYING) readAloud.pause()
     }
 
-    /** Off to another tab: stops reading the cards aloud. */
-    fun stopReading() {
-        speakerOn = false
-        val current = reading ?: return
-        reading = null
-        if (readAloud.holds(current)) readAloud.stop()
+    /**
+     * What was open over the cards is closed: the reading paused for it plays on, or, with another card up
+     * by now, that one is read. (Verse Scroll opened while the Reader's chapter is read: that plays on.)
+     */
+    fun playOn() {
+        if (readAloud.state.value.status != ReadAloudState.Status.PAUSED) return
+        if (reading != null && readAloud.session === reading) playOrPause() else readAloud.resume()
     }
 
     // Reads the card at [index] aloud; one that isn't a verse (a check-in, the end) stops the one before.

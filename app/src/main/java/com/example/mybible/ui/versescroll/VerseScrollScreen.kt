@@ -297,22 +297,34 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
         val line = card.content.lines.first()
         return Verse(card.content.ref.book, card.content.ref.chapter, line.number, line.text, teluguText = line.telugu)
     }
-    // A word tapped on a card: its Webster's 1828 sheet, over Verse Scroll. Reading aloud pauses while
-    // it's open, and plays on by itself once it's closed.
+    // Reading aloud pauses while something's open over the card (a word's Webster's 1828 sheet, the color
+    // box, the verse's sheet, a note, Share, the Pictures page), so it doesn't move on meanwhile, and plays on
+    // by itself once that's closed. The settings and the choice of verses leave it playing, to hear a change.
     val lookingUp by viewModel.selectedEnglishWord.collectAsState()
-    var pausedForWord by remember { mutableStateOf(false) }
+    val writingNote by viewModel.showNoteEditor.collectAsState()
+    val readingNote by viewModel.noteToRead.collectAsState()
+    var pausedForLook by remember { mutableStateOf(false) }
+    fun pauseForLook() {
+        if (viewModel.readAloudState.value.status != ReadAloudState.Status.PLAYING) return
+        viewModel.pauseReading()
+        pausedForLook = true
+    }
     fun lookUp(word: String, card: VerseFeedCard) {
         hidePicker()
-        if (viewModel.readAloudState.value.status == ReadAloudState.Status.PLAYING) {
-            viewModel.pauseReading()
-            pausedForWord = true
-        }
+        pauseForLook()
         viewModel.openEnglishWordLookup(word, baseVerse = asVerse(card))
     }
-    LaunchedEffect(lookingUp) {
-        if (lookingUp != null || !pausedForWord) return@LaunchedEffect
-        pausedForWord = false
-        if (viewModel.readAloudState.value.status == ReadAloudState.Status.PAUSED) viewModel.resumeReading()
+    val somethingOpen = lookingUp != null || writingNote || readingNote != null || picturesOpen ||
+        sheetCard != null || shareCard != null || (pickerIndex >= 0 && pickerIndex == controller.currentIndex)
+    LaunchedEffect(somethingOpen) {
+        if (somethingOpen) {
+            pauseForLook()
+        } else if (pausedForLook) {
+            // One thing can open another (the verse's sheet, a note): only once nothing has.
+            delay(PLAY_ON_AFTER_MS)
+            pausedForLook = false
+            controller.playOn()
+        }
     }
 
     Box(
@@ -782,6 +794,9 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
 // The color box closes this soon after a pick.
 private const val PICKER_AFTER_PICK_MS = 380L
 private const val TOAST_MS = 3800L
+
+// Reading aloud paused for something opened over the card plays on this soon after it's closed.
+private const val PLAY_ON_AFTER_MS = 300L
 
 // The slide to the next card as reading aloud goes on by itself: slower than a swipe's, and eased.
 private const val GENTLE_SLIDE_MS = 700
