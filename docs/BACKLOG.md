@@ -2009,3 +2009,6 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     paused, its sheet has Read aloud from here); Back goes into the mini pill, "↩ John 3:16" there, a tap on it
     going back instead of opening the controls. Kept: Undo (a stray tap moves the reading, even to another
     chapter, and nothing else brings it back) and Next chapter (the reading has stopped, the pill gone with it).
+    *Smaller* ("aren't these pills too large?"), redrawn: the mini pill 34 high (the round button is 56), the
+    controls 42 (46 now), the ⌃ row 38, icons only, Undo and Next chapter about 30; each takes a tap a little
+    past its edge, so it's no harder to hit.
