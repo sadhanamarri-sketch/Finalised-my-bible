@@ -929,7 +929,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         // Verse Scroll's reading needs its feed, which goes with this; the Reader's chapter can read on.
-        if (readAloud.session?.place == ReadingPlace.VERSE_SCROLL) readAloud.stop()
+        if (readAloud.state.value.place == ReadingPlace.VERSE_SCROLL) readAloud.stop()
         super.onCleared()
     }
 

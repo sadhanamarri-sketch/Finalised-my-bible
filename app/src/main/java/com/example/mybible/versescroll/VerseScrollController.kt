@@ -335,7 +335,7 @@ class VerseScrollController(
         // The card being read aloud is gone; with the speaker on, the new feed's first card is read instead.
         reading?.let { current ->
             reading = null
-            if (readAloud.session === current) readAloud.stop()
+            if (speakerOn) readAloud.finish(current) else if (readAloud.holds(current)) readAloud.stop()
         }
     }
 
@@ -551,7 +551,7 @@ class VerseScrollController(
         speakerOn = false
         val current = reading ?: return
         reading = null
-        if (readAloud.session === current) readAloud.stop()
+        if (readAloud.holds(current)) readAloud.stop()
     }
 
     // Reads the card at [index] aloud; one that isn't a verse (a check-in, the end) stops the one before.
@@ -585,6 +585,10 @@ class VerseScrollController(
         private var pausing: CompletableDeferred<Unit>? = null
 
         override val waiting: Boolean get() = pausing != null
+
+        // Read to the end of its card (Continue reading off): the speaker stays on for the next one, and a
+        // sleep timer with it.
+        override val goesOn: Boolean get() = true
 
         override suspend fun next(after: VerseToRead?): VerseToRead? {
             val card = cards.getOrNull(index) as? VerseFeedCard
@@ -665,7 +669,6 @@ class VerseScrollController(
         }
 
         override fun onStopped(finished: Boolean) {
-            // Read to the end of its card (Continue reading off): the speaker stays on for the next one.
             if (reading !== this || finished) return
             reading = null
             speakerOn = false

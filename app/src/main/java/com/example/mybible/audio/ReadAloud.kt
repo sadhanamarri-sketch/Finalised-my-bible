@@ -129,6 +129,12 @@ interface ReadingSession {
     /** A headset's "next" while [waiting]: the wait is cut short. */
     fun hurry() {}
 
+    /**
+     * Whether, read to its end, another like it is to follow (Verse Scroll's next card, swiped to): a sleep
+     * timer then runs on, and running out before one does, tells this one it stopped. Not, by default.
+     */
+    val goesOn: Boolean get() = false
+
     /** It ended: [finished] when it came to its end, otherwise stopped (a tap, another reading starting). */
     fun onStopped(finished: Boolean) {}
 
@@ -336,6 +342,9 @@ class ReadAloud(
 
     private var advancing: Job? = null
 
+    // The reading that came to its end with another to follow (see ReadingSession.goesOn), until one starts.
+    private var between: ReadingSession? = null
+
     // The sleep timer counting down, while one is set for so many minutes (see sleepIn).
     private var sleeping: Job? = null
 
@@ -539,6 +548,7 @@ class ReadAloud(
         val previous = session
         halt()
         session = null
+        between = null
         if (previous != null && previous !== next) previous.onStopped(finished = false)
         if (speaker.ready == false && !recordingsOnly()) {
             endSleep()
@@ -607,8 +617,17 @@ class ReadAloud(
         }
     }
 
+    /** Whether [reading] is the one going on, or the last to end with another to follow: [stop] stops it, and its timer. */
+    fun holds(reading: ReadingSession): Boolean = session === reading || between === reading
+
+    /** Ends [reading] early, if it's the one going on, as if read to its end: another follows it, its sleep timer running on. */
+    fun finish(reading: ReadingSession) {
+        if (session === reading) end(reading, finished = true)
+    }
+
     fun stop() {
-        val current = session
+        val current = session ?: between
+        between = null
         halt()
         endSleep()
         recorder.release()
@@ -734,10 +753,11 @@ class ReadAloud(
     /**
      * A sleep timer for the reading going on: it stops [minutes] from now, fading out over its last few
      * seconds. A sleep timer, not a pause: paused meanwhile, it still runs out, and the reading stops.
-     * It goes on with a reading started before then, and goes with the reading. Replaces any set before.
+     * It goes on with a reading started before then, and goes with the reading, unless another is to follow
+     * it ([ReadingSession.goesOn]). Replaces any set before.
      */
     fun sleepIn(minutes: Int) {
-        if (session == null) return
+        if (session == null && between == null) return
         endSleep()
         val at = sleepClock() + minutes * 60_000L
         _state.update { it.copy(sleep = SleepTimer(at, minutes, minutesLeft(at - sleepClock()))) }
@@ -979,10 +999,17 @@ class ReadAloud(
 
     private fun end(current: ReadingSession, finished: Boolean, noTeluguVoice: Boolean = false) {
         halt()
-        endSleep()
+        // Another to follow (Verse Scroll's next card): the sleep timer runs on until it does.
+        val goesOn = finished && current.goesOn
+        if (!goesOn) endSleep()
+        between = current.takeIf { goesOn }
         recorder.release()
         session = null
-        _state.value = ReadAloudState(noTeluguVoice = noTeluguVoice || _state.value.noTeluguVoice)
+        _state.value = ReadAloudState(
+            place = current.place.takeIf { goesOn },
+            noTeluguVoice = noTeluguVoice || _state.value.noTeluguVoice,
+            sleep = _state.value.sleep?.takeIf { goesOn }
+        )
         current.onStopped(finished)
         measureSoon()
     }

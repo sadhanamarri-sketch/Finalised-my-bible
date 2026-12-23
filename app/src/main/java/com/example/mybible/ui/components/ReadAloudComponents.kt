@@ -787,7 +787,7 @@ fun ReadAloudSheet(
                 )
             }
             // While something's read: a sleep timer for it.
-            if (state.active) {
+            if (state.place != null) {
                 DsSectionDivider()
                 DsSectionLabel("Sleep timer")
                 SleepTimerChoices(

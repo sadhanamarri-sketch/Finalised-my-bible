@@ -1923,3 +1923,15 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     Return and ✕: the Reader back on the verse it was on before the first detour (or Verse Scroll's card,
     if the trail began there), and the trail dropped, as ✕ does. With 66's Undo ("Back at Isaiah 59:20",
     Undo), which brings the trail back and puts the Reader back on the verse it left.
+
+68. **Done 23 Dec.** **Bug — Verse Scroll's sleep timer: hard to find, and gone by the next card.** "there should be
+    sleep timer for verse scroll as well"
+    *Found:* it had one (26), but only in its reading settings, further down and only while a card was being
+    read, its chip under the top bar showing only once it was set. And with Continue reading off (as it is
+    to start with) it was dropped at the end of each card, so it never stopped anything.
+    *Built:* the chip (a moon, "Sleep") shows under the top bar at the right for as long as the cards are
+    read; a tap opens the choices (15 minutes to 1½ hours), and it then shows the time left, a tap changing
+    or cancelling it. Set, it runs on from card to card, whether Verse Scroll moves on by itself or you
+    swipe, and when other verses are chosen; it can be set between cards too. Running out between two cards,
+    it ends the reading, so the next one swiped to isn't read. Leaving Verse Scroll takes it with the
+    reading, as before. Test: ReadAloudTest (aSleepTimerRunsOnFromOneVerseScrollCardToTheNext).

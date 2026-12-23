@@ -187,8 +187,8 @@ private fun chipBorder(colors: VsColors, scenes: Boolean): Color = when {
 }
 
 /**
- * A Verse Scroll reading's sleep timer, under the top bar while one's set: a moon and the time left. A tap
- * opens its choices: so many minutes, or Cancel timer.
+ * A Verse Scroll reading's sleep timer, under the top bar while the cards are read: a moon, and the time left
+ * once one's set. A tap opens its choices: so many minutes, or Cancel timer.
  */
 @Composable
 internal fun SleepChip(
@@ -199,7 +199,7 @@ internal fun SleepChip(
     onSleepIn: (Int) -> Unit,
     onCancel: () -> Unit
 ) {
-    val sleep = state.sleep ?: return
+    val sleep = state.sleep
     val left = rememberSleepLeft(sleep, sleepLeft)
     var open by remember { mutableStateOf(false) }
     Box {
@@ -211,12 +211,12 @@ internal fun SleepChip(
                 .background(chipBackground(colors, scenes))
                 .border(1.dp, chipBorder(colors, scenes), CircleShape)
                 .clickable(role = Role.Button) { open = true }
-                .semantics { contentDescription = "Sleep timer: ${sleepLeftLabel(sleep, left)}" }
+                .semantics { contentDescription = if (sleep == null) "Sleep timer" else "Sleep timer: ${sleepLeftLabel(sleep, left)}" }
                 .padding(start = 9.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)
         ) {
-            Icon(Icons.Outlined.Bedtime, contentDescription = null, tint = colors.gold, modifier = Modifier.size(15.dp))
+            Icon(Icons.Outlined.Bedtime, contentDescription = null, tint = if (sleep == null) colors.ink else colors.gold, modifier = Modifier.size(15.dp))
             Text(
-                text = sleepLeftLabel(sleep, left),
+                text = if (sleep == null) "Sleep" else sleepLeftLabel(sleep, left),
                 color = colors.ink,
                 fontFamily = WorkSansFontFamily,
                 fontWeight = FontWeight.Medium,

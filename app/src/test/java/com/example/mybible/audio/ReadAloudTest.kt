@@ -1,8 +1,15 @@
 package com.example.mybible.audio
 
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Delay
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.InternalCoroutinesApi
+import kotlinx.coroutines.Runnable
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -467,6 +474,85 @@ class ReadAloudTest {
         reader.skipToNext()
         assertEquals("John 4:1", reader.state.value.verse?.label)
         assertEquals(ReadAloudState.Status.PLAYING, reader.state.value.status)
+    }
+
+    // Time that passes only when told to: what waits (delay) goes on once its time has come.
+    @OptIn(InternalCoroutinesApi::class)
+    private class FakeTime : CoroutineDispatcher(), Delay {
+        var now = 0L
+        private val waiting = mutableListOf<Pair<Long, CancellableContinuation<Unit>>>()
+
+        override fun isDispatchNeeded(context: CoroutineContext) = false
+        override fun dispatch(context: CoroutineContext, block: Runnable) = block.run()
+        override fun scheduleResumeAfterDelay(timeMillis: Long, continuation: CancellableContinuation<Unit>) {
+            waiting += now + timeMillis to continuation
+        }
+
+        fun pass(ms: Long) {
+            val until = now + ms
+            while (true) {
+                val next = waiting.filter { it.first <= until }.minByOrNull { it.first } ?: break
+                waiting -= next
+                now = next.first
+                if (next.second.isActive) next.second.resume(Unit)
+            }
+            now = until
+        }
+    }
+
+    // A Verse Scroll card with Continue reading off: read to its end, the next is read once it's swiped to.
+    private class Card(val verse: VerseToRead) : ReadingSession {
+        override val place = ReadingPlace.VERSE_SCROLL
+        override val title = "Verse Scroll"
+        override val goesOn = true
+        var stopped: Boolean? = null
+        override suspend fun next(after: VerseToRead?): VerseToRead? = verse.takeIf { after == null }
+        override fun onStopped(finished: Boolean) { stopped = finished }
+    }
+
+    @Test
+    fun aSleepTimerRunsOnFromOneVerseScrollCardToTheNext() {
+        val time = FakeTime()
+        val speaker = FakeSpeaker()
+        val reader = ReadAloud(speaker, FakePrefs(), CoroutineScope(time), clock = { 0L }, sleepClock = { time.now })
+        val first = Card(john3[0])
+        reader.start(first)
+        reader.sleepIn(15)
+        // The card read to its end: nothing's read, and the timer runs on.
+        speaker.listener?.onDone(speaker.said.last().id)
+        assertEquals(true, first.stopped)
+        assertEquals(false, reader.state.value.active)
+        assertEquals(ReadingPlace.VERSE_SCROLL, reader.state.value.place)
+        assertEquals(15, reader.state.value.sleep?.minutes)
+        // The next card swiped to, five minutes on: ten left.
+        time.pass(5 * 60_000L)
+        val second = Card(john3[1])
+        reader.start(second)
+        assertEquals(10 * 60_000L, reader.sleepLeftMs())
+        speaker.listener?.onDone(speaker.said.last().id)
+        // It runs out between cards: the reading is over, so the next card isn't read.
+        time.pass(11 * 60_000L)
+        assertEquals(false, second.stopped)
+        assertEquals(false, reader.holds(second))
+        assertNull(reader.state.value.sleep)
+        assertNull(reader.state.value.place)
+        // Other verses chosen partway through a card: the timer goes on to the first of them.
+        val left = Card(john3[0])
+        reader.start(left)
+        reader.sleepIn(30)
+        reader.finish(left)
+        assertEquals(false, reader.state.value.active)
+        reader.start(Card(john3[1]))
+        assertEquals(30, reader.state.value.sleep?.minutes)
+        // Set between cards; and off to another tab, it goes with the reading.
+        val third = Card(john3[0])
+        reader.start(third)
+        speaker.listener?.onDone(speaker.said.last().id)
+        reader.sleepIn(30)
+        assertEquals(30, reader.state.value.sleep?.minutes)
+        assertEquals(true, reader.holds(third))
+        reader.stop()
+        assertNull(reader.state.value.sleep)
     }
 
     @Test
