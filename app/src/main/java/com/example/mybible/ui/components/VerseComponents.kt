@@ -99,8 +99,6 @@ private fun resolveEnglishFontStyle(englishFontFamilyName: String): EnglishFontS
         else -> EnglishFontStyle(GelasioFontFamily) // "georgia" (default), legacy "Serif", and anything unrecognized
     }
 
-private val FilledInk = Color(0xFF2C221E)
-private val FilledRedLetter = Color(0xFF9B1515)
 private val DarkRedLetter = Color(0xFFFF6B6B)
 private val PaperRedLetter = Color(0xFFB71C1C)
 
@@ -169,16 +167,12 @@ fun VerseCard(
     val highlightColors = highlightColorHexes.mapNotNull { parseHexColorOrNull(it) }
 
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    // The Telugu app fills a highlighted verse with its color, in bands when it has several, the words on
-    // it dark whatever the theme; and outlines the verse in focus: picked, jumped to, or being read.
-    val filled = Edition.TELUGU_ONLY && highlightColors.isNotEmpty()
-    val outlined = Edition.TELUGU_ONLY && (isSelected || isFocusedVerse || isBeingRead)
-    val redLetterColor = if (filled) FilledRedLetter else if (isDark) DarkRedLetter else PaperRedLetter
-    val textColor = if (filled) FilledInk else MaterialTheme.colorScheme.onBackground
+    val redLetterColor = if (isDark) DarkRedLetter else PaperRedLetter
+    val textColor = MaterialTheme.colorScheme.onBackground
     val isDimmedByBlur = isBlurModeEnabled && !isFocusedVerse && !isSelected
     val teluguLit = isBeingRead && readingTelugu && !teluguText.isNullOrEmpty()
     val englishTint by animateColorAsState(
-        targetValue = if (isBeingRead && !teluguLit && !outlined) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent,
+        targetValue = if (isBeingRead && !teluguLit) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent,
         animationSpec = tween(durationMillis = 300),
         label = "englishBeingRead"
     )
@@ -237,11 +231,9 @@ fun VerseCard(
                 }
             )
             .background(
-                if (isSelected && !outlined) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
                 else Color.Transparent
             )
-            .then(if (filled) Modifier.filledWith(highlightColors) else Modifier)
-            .then(if (outlined) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)) else Modifier)
             .combinedClickable(
                 onClick = onVerseClick,
                 onLongClick = onVerseLongClick
@@ -281,7 +273,7 @@ fun VerseCard(
                         text = "${verse.number}",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (filled) FilledInk else if (isFocusedVerse) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
+                        color = if (isFocusedVerse) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
                     )
                     // Cross-reference marker (Capacitor's `.verse.has-xref
                     // .vnum::after` dagger, '\u2020', gold, superscript-ish).
@@ -295,7 +287,7 @@ fun VerseCard(
                         Text(
                             text = "\u2020",
                             fontSize = 11.5.sp,
-                            color = if (filled) FilledInk else quotation?.let { quoteColor(it, isDark) } ?: if (isDark) DarkGold else PaperGold,
+                            color = quotation?.let { quoteColor(it, isDark) } ?: if (isDark) DarkGold else PaperGold,
                             modifier = Modifier
                                 .padding(start = 2.dp)
                                 .clickable(onClick = onCrossReferenceMarkerClick)
@@ -547,7 +539,7 @@ fun VerseCard(
             // gets a bar per color, each under the one before, a quarter of a
             // bar apart; on a verse too short for them all, the bars shorten
             // to fit.
-            if (highlightColors.isNotEmpty() && !filled) {
+            if (highlightColors.isNotEmpty()) {
                 Box(
                     modifier = Modifier
                         .matchParentSize()
@@ -570,12 +562,6 @@ fun VerseCard(
             }
         }
     }
-}
-
-// A highlighted verse's whole background: its color, or each of its colors in a band, the first at the top.
-private fun Modifier.filledWith(colors: List<Color>): Modifier = drawBehind {
-    val band = size.height / colors.size
-    colors.forEachIndexed { i, color -> drawRect(color, topLeft = Offset(0f, i * band), size = Size(size.width, band)) }
 }
 
 // The line being read aloud: a soft band behind it, a little past its edges, that doesn't move the text.

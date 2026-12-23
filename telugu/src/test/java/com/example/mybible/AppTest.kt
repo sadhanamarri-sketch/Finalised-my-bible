@@ -94,7 +94,7 @@ class ReaderTest : AppTest() {
         assertNoEnglish("the Reader"); shot("04-reader")
         for (gone in listOf("pill_telugu_toggle", "pill_greek_toggle")) assertTrue(gone, !tagged(gone))
 
-        // A tap on a verse's words opens its sheet, not a dictionary; a color fills the verse.
+        // A tap on a verse's words opens its sheet, not a dictionary; a color marks the verse.
         ui.onNodeWithTag("verse_item_2").performTouchInput { down(centerRight.copy(x = centerRight.x * 0.4f)); up() }; settle(20)
         assertEquals(2, viewModel.selectedVerse.value?.number)
         assertNoEnglish("the verse's sheet"); shot("06-verse-sheet")
@@ -102,7 +102,7 @@ class ReaderTest : AppTest() {
         shot("07-colored")
         app { viewModel.setSelectedVerse(null) }
         assertEquals(listOf(2), runBlocking { viewModel.highlights.first() }.filter { it.book == "John" && it.chapter == 3 }.map { it.verse })
-        shot("08-filled")
+        shot("08-highlighted")
         // A long press (My Bible's way into marking studied) opens the sheet too.
         ui.onNodeWithTag("verse_item_1").performTouchInput { longClick() }; settle(20)
         assertEquals(1, viewModel.selectedVerse.value?.number)

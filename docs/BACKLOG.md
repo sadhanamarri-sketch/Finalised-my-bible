@@ -1452,8 +1452,9 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     - Maroon (#8B2232) on warm paper, so it's told apart from My Bible on the phone.
     *Changed 23 Dec: not that design.* "I want the same ui as original app ... not this". It's My Bible's own
     screens and code with the English taken out, the menus and buttons in Telugu, Search in, and Notes and
-    Studied still out. And: "let highlighted verses be full color... the focused verse will be of an
-    outline" (the Telugu app only), and voice search in Search, in Telugu.
+    Studied still out; and voice search in Search, in Telugu. Highlighted verses filled with their color and
+    the focused verse outlined were tried in step 1 and put back: "let's revert highlighted verses and focus
+    verse to original app".
     *How it's built:* the `telugu` module compiles `app`'s sources with `Edition.TELUGU_ONLY` on; its wording
     is one file, telugu/src/main/resources/wording.txt. A new English label in a shared screen needs its
     line there.
