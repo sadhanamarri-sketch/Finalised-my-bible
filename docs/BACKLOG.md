@@ -1970,9 +1970,10 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     Also, the list of verses printed together is read then too, not as the Telugu is first turned on, on the
     main thread. To time on the phone; the first opening or two after an install can still be slower.
 
-72. **Proposed 23 Dec, waiting for "build".** **Find in this chapter.** "can you add searching feature in a particular chapter?"
-    *Now:* Search covers the Whole Bible, a Testament or a book; not a chapter.
-    *Proposed (preview sent):* Find in this chapter in the Reader's menu, under Search. A bar at the top of the
-    Reader: type, and every match in the chapter is marked, the current one in a stronger color, with "4 of 9",
-    up and down to go between them, and ✕ to close. It finds the letters as typed ("abide" finds "abideth"),
-    capitals or not, in the English, and in the Telugu while it's shown. For another chapter, go there first.
+72. **Proposed 23 Dec, waiting for "build".** **Search in one chapter.** "can you add searching feature in a particular
+    chapter?" ... "no not that... in the search page" (not a find bar in the Reader, first proposed).
+    *Now:* Search's filter goes down to a book, not a chapter.
+    *Proposed (preview sent):* in the filter, with a book picked, a Chapter row under it: All of John, then each
+    chapter the search found verses in, with how many. Picked, the results, their counts and Scroll these are
+    that chapter's, and the label under the search box says John 15.
+    *To mind:* the counts by source (word forms, same meaning) are kept by book only; they'd need them by chapter.
