@@ -1990,7 +1990,7 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     keeps the place. Not taken for a place with no chapter after them: hebrew, number, act, song, judge, king
     ("written in Hebrew"). The counts by source aren't shown anywhere now, so they stay by book.
 
-73. **Suggested 23 Dec, waiting for a choice.** **Reader: how the read aloud pill behaves.** "I wanna change the way read
+73. **1 and 2 chosen 23 Dec ("good"), waiting for "build".** **Reader: how the read aloud pill behaves.** "I wanna change the way read
     aloud pill behaves.. give me suggestions"
     *Now (34, 40, 41):* playing, the full pill (previous, play, next, verse, language, sleep, settings, stop) draws
     in to a round button 4 seconds after it's touched; a tap on that opens it, so a pause takes two taps.
@@ -1998,3 +1998,9 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     verse opens the full pill; (2) the full pill in two parts, the everyday controls and the rest under a ⌃;
     (3) drawn in, only a thin gold line along the bottom, a tap on it opening the pill; (4) the small button
     dragged to either side; (5) it stays open or drawn in as it's left, nothing by itself. 1 and 2 go together.
+    *Previews sent.* Drawn in: "⏸ 3:16", its gold edge filling as the chapter's read, a small moon with a sleep
+    timer set; paused from it, it stays small with ▶. Open: previous, play, next, verse, ⌃, ✕, drawn in again
+    after 4 seconds; ⌃ adds a row over it (language, sleep, settings), 8 seconds.
+    *What it offers* ("what about read here, follow.. these features"): all kept, one tap, just over the pill at
+    its right: Follow; Back and Read here, the mini pill then saying "John 3:16" in full instead of the offer's
+    own "Reading John 3:16"; Undo for 5 seconds, without its "From 3:14"; Next chapter for 8 at a chapter's end.
