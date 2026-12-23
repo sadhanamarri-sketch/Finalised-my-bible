@@ -1989,3 +1989,12 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     The label's ✕ goes back to the whole Bible, and for a typed place, to all the words as typed. "Did you mean"
     keeps the place. Not taken for a place with no chapter after them: hebrew, number, act, song, judge, king
     ("written in Hebrew"). The counts by source aren't shown anywhere now, so they stay by book.
+
+73. **Suggested 23 Dec, waiting for a choice.** **Reader: how the read aloud pill behaves.** "I wanna change the way read
+    aloud pill behaves.. give me suggestions"
+    *Now (34, 40, 41):* playing, the full pill (previous, play, next, verse, language, sleep, settings, stop) draws
+    in to a round button 4 seconds after it's touched; a tap on that opens it, so a pause takes two taps.
+    *Suggested:* (1, recommended) drawn in, a mini pill "⏸ 3:16" in place of the round button: ⏸ pauses, the
+    verse opens the full pill; (2) the full pill in two parts, the everyday controls and the rest under a ⌃;
+    (3) drawn in, only a thin gold line along the bottom, a tap on it opening the pill; (4) the small button
+    dragged to either side; (5) it stays open or drawn in as it's left, nothing by itself. 1 and 2 go together.
