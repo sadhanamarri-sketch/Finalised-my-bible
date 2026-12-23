@@ -1,6 +1,8 @@
 package com.example.mybible.ui.versescroll
 
 import com.example.mybible.edition.Edition
+import com.example.mybible.edition.labelFont
+import com.example.mybible.edition.labelSize
 import com.example.mybible.edition.tr
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -355,10 +357,10 @@ internal object ReferenceType {
 }
 
 private val ReferenceEnglish = SpanStyle(
-    fontFamily = WorkSansFontFamily,
+    fontFamily = labelFont(WorkSansFontFamily),
     fontWeight = FontWeight.SemiBold,
-    fontSize = 12.5.sp,
-    letterSpacing = ReferenceType.ENGLISH_SPACING.em
+    fontSize = labelSize(12.5f, 17f),
+    letterSpacing = (if (Edition.TELUGU_ONLY) 0f else ReferenceType.ENGLISH_SPACING).em
 )
 
 private val ReferenceTelugu = SpanStyle(
@@ -377,7 +379,8 @@ private val ReferenceLineStyle = TextStyle(
 /** [line] in its type: one line of text, so the English and the Telugu stand on one baseline. */
 private fun referenceText(line: ReferenceLine): AnnotatedString = buildAnnotatedString {
     withStyle(ReferenceEnglish) { append(line.text) }
-    line.telugu?.let { addStyle(ReferenceTelugu, it.first, it.last + 1) }
+    // The Telugu app's is all in one font, the verse's.
+    if (!Edition.TELUGU_ONLY) line.telugu?.let { addStyle(ReferenceTelugu, it.first, it.last + 1) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -448,9 +451,9 @@ private fun VerseStack(
                                 Text(
                                     text = word.uppercase(),
                                     color = colors.gold,
-                                    fontFamily = WorkSansFontFamily,
+                                    fontFamily = labelFont(WorkSansFontFamily),
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 10.sp,
+                                    fontSize = labelSize(10f, 14f),
                                     letterSpacing = 0.1.em,
                                     maxLines = 1,
                                     modifier = Modifier
@@ -463,9 +466,9 @@ private fun VerseStack(
                                 Text(
                                     text = colorLabel(chip.hex).uppercase() + chip.verses?.joinToString(", ", prefix = " \u00b7 ").orEmpty(),
                                     color = Color(0xFF2C221E),
-                                    fontFamily = WorkSansFontFamily,
+                                    fontFamily = labelFont(WorkSansFontFamily),
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 10.sp,
+                                    fontSize = labelSize(10f, 14f),
                                     letterSpacing = 0.1.em,
                                     maxLines = 1,
                                     modifier = Modifier
@@ -641,9 +644,9 @@ private fun Eyebrow(text: String, colors: VsColors) {
     Text(
         text = text.uppercase(),
         color = colors.gold,
-        fontFamily = WorkSansFontFamily,
+        fontFamily = labelFont(WorkSansFontFamily),
         fontWeight = FontWeight.SemiBold,
-        fontSize = 10.5.sp,
+        fontSize = labelSize(10.5f, 14f),
         lineHeight = 1.3.em,
         letterSpacing = 0.14.em
     )
@@ -673,9 +676,9 @@ private fun LinkedFromEyebrow(from: LinkedFrom, colors: VsColors, onClick: () ->
             Text(
                 text = "Linked from ${from.label}".uppercase(),
                 color = colors.gold,
-                fontFamily = WorkSansFontFamily,
+                fontFamily = labelFont(WorkSansFontFamily),
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 10.5.sp,
+                fontSize = labelSize(10.5f, 14f),
                 lineHeight = 1.3.em,
                 letterSpacing = 0.14.em,
                 textDecoration = TextDecoration.Underline
@@ -685,9 +688,9 @@ private fun LinkedFromEyebrow(from: LinkedFrom, colors: VsColors, onClick: () ->
             Text(
                 text = "\u00b7 ${from.nth} of ${from.of}".uppercase(),
                 color = colors.soft,
-                fontFamily = WorkSansFontFamily,
+                fontFamily = labelFont(WorkSansFontFamily),
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 10.5.sp,
+                fontSize = labelSize(10.5f, 14f),
                 letterSpacing = 0.14.em
             )
         }

@@ -1,5 +1,6 @@
 package com.example.mybible.ui.versescroll
 
+import com.example.mybible.edition.labelSize
 import com.example.mybible.edition.tr
 import com.example.mybible.edition.Edition
 import android.content.ContentValues
@@ -75,6 +76,8 @@ internal data class SharePalette(val dark: Boolean, val ink: Int, val soft: Int,
 internal class SharePictureMaker(context: Context) {
     private val serif = ResourcesCompat.getFont(context, R.font.gelasio_regular) ?: Typeface.SERIF
     private val sans = ResourcesCompat.getFont(context, R.font.work_sans_variable) ?: Typeface.SANS_SERIF
+    // The small type above and below the verse: in the Telugu app, in the verse's own font.
+    private val labels = if (Edition.TELUGU_ONLY) Typeface.create(Typeface.DEFAULT, Typeface.BOLD) else sans
     private val chathura = ResourcesCompat.getFont(context, R.font.chathura_bold) ?: Typeface.DEFAULT_BOLD
 
     /**
@@ -220,10 +223,10 @@ internal class SharePictureMaker(context: Context) {
             }
             // The small type above and below grows with the verse, but shrinks less.
             val small = unit * scale.coerceIn(MIN_LABEL_SCALE, MAX_LABEL_SCALE)
-            val eyebrow = Line(tr(verse.eyebrow).uppercase(), paint(sans, 11 * small, gold, weight = 600, spacing = if (Edition.TELUGU_ONLY) 0f else 0.14f))
+            val eyebrow = Line(tr(verse.eyebrow).uppercase(), paint(labels, labelSize(11f, 14.5f).value * small, gold, weight = 600, spacing = if (Edition.TELUGU_ONLY) 0f else 0.14f))
             val reference = referenceLayout(
                 referenceLineOf(verse.reference, withTelugu = teluguLayout != null),
-                paint(sans, 13.5f * small, gold, weight = 600, spacing = ReferenceType.ENGLISH_SPACING)
+                paint(labels, labelSize(13.5f, 18f).value * small, gold, weight = 600, spacing = if (Edition.TELUGU_ONLY) 0f else ReferenceType.ENGLISH_SPACING)
             )
             return Block(eyebrow, verseLayout, teluguLayout, reference, STACK_GAP * small, width)
         }
@@ -247,7 +250,7 @@ internal class SharePictureMaker(context: Context) {
         // long one goes on under the dot.
         private fun referenceLayout(line: ReferenceLine, paint: TextPaint): StaticLayout {
             val text = SpannableString(line.text)
-            line.telugu?.let {
+            if (!Edition.TELUGU_ONLY) line.telugu?.let {
                 text.setSpan(TeluguNameSpan(chathura, paint.textSize * ReferenceType.TELUGU_SCALE), it.first, it.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             return StaticLayout.Builder.obtain(text, 0, text.length, paint, width)

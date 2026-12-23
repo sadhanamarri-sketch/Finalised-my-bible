@@ -1,5 +1,7 @@
 package com.example.mybible.ui.versescroll
 
+import com.example.mybible.edition.labelFont
+import com.example.mybible.edition.labelSize
 import com.example.mybible.edition.tr
 import com.example.mybible.edition.Edition
 import androidx.compose.animation.core.animateFloat
@@ -225,10 +227,10 @@ internal fun SleepButton(
                 Text(
                     text = sleepLeftLabel(sleep, left),
                     color = colors.gold,
-                    fontFamily = WorkSansFontFamily,
+                    fontFamily = labelFont(WorkSansFontFamily),
                     fontWeight = FontWeight.Medium,
-                    fontSize = 10.sp,
-                    lineHeight = 11.sp,
+                    fontSize = labelSize(10f, 12f),
+                    lineHeight = labelSize(11f, 15f),
                     letterSpacing = 0.sp,
                     maxLines = 1
                 )
@@ -264,9 +266,9 @@ private fun BackToChip(label: String, colors: VsColors, scenes: Boolean, onClick
                 }
             },
             color = colors.soft,
-            fontFamily = WorkSansFontFamily,
+            fontFamily = labelFont(WorkSansFontFamily),
             fontWeight = FontWeight.Medium,
-            fontSize = 12.sp,
+            fontSize = labelSize(12f, 14f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -294,12 +296,12 @@ private fun Tab(label: String, selected: Boolean, colors: VsColors, menu: Boolea
             Text(
                 text = label,
                 color = if (selected) colors.ink else colors.soft,
-                fontFamily = WorkSansFontFamily,
+                fontFamily = labelFont(WorkSansFontFamily),
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 15.sp,
+                fontSize = labelSize(15f, 17f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false).widthIn(max = 150.dp)
+                modifier = Modifier.weight(1f, fill = false).widthIn(max = if (Edition.TELUGU_ONLY) 170.dp else 150.dp)
             )
             if (menu) {
                 Icon(
@@ -405,7 +407,7 @@ private fun BarButton(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp),
         modifier = Modifier
-            .width(62.dp)
+            .width(if (Edition.TELUGU_ONLY) 92.dp else 62.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = tr(description) }
@@ -423,10 +425,10 @@ private fun BarButton(
         Text(
             text = label,
             color = colors.soft,
-            fontFamily = WorkSansFontFamily,
+            fontFamily = labelFont(WorkSansFontFamily),
             fontWeight = FontWeight.Medium,
-            fontSize = 11.sp,
-            lineHeight = 1.15.em,
+            fontSize = labelSize(11f, 14f),
+            lineHeight = (if (Edition.TELUGU_ONLY) 1.4f else 1.15f).em,
             textAlign = TextAlign.Center,
             // The highlight's name can be two words: "Prayer request".
             maxLines = 2,
@@ -472,9 +474,9 @@ internal fun BoxScope.VersesTodayCounter(count: Int, colors: VsColors) {
     Text(
         text = "$count verse${if (count == 1) "" else "s"} today",
         color = colors.soft,
-        fontFamily = WorkSansFontFamily,
+        fontFamily = labelFont(WorkSansFontFamily),
         fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
+        fontSize = labelSize(12f, 14f),
         modifier = Modifier
             .align(Alignment.BottomStart)
             .padding(start = 22.dp, bottom = 92.dp + bottom)
@@ -564,11 +566,11 @@ private fun BoxItem(
         Text(
             text = label,
             color = if (selected) colors.ink else colors.soft,
-            fontFamily = WorkSansFontFamily,
+            fontFamily = labelFont(WorkSansFontFamily),
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            fontSize = 9.5.sp,
+            fontSize = labelSize(9.5f, 13.5f),
             letterSpacing = (-0.01).em,
-            lineHeight = 1.15.em,
+            lineHeight = (if (Edition.TELUGU_ONLY) 1.4f else 1.15f).em,
             textAlign = TextAlign.Center,
             // A name of two words, "Prayer request", on two lines rather than cut off, and a word
             // too long for the line broken with a hyphen.
