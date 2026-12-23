@@ -12,6 +12,11 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -24,7 +29,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -151,8 +155,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * there is ([more], over it: the language it's read in, a tap changing it, the sleep timer, the time left
  * while one's set, and the settings), and stop.
  *
- * Given [compact] (over the pill; not with a verse's sheet), it's drawn in to a mini pill at its right while
- * that's true: play or pause and the verse ("3:16"), a gold edge going round it as the chapter's read
+ * Given [drawnIn] (over the pill; not with a verse's sheet), it's drawn in as far as that says, from 0, in full,
+ * to 1, a mini pill at its right: play or pause and the verse ("3:16"), a gold edge going round it as the chapter's read
  * ([progress], 0 to 1), the bar laid across the whole width ([modifier]'s) for it. A tap on the verse asks for
  * the full bar ([onOpen]), as a video player's controls; [elsewhere], another chapter being on screen, it
  * says which it is ("John 3:16") and goes back to it ([onBack]). [onUsed] is told of each touch on the full
@@ -178,7 +182,7 @@ fun ReadAloudBar(
     more: Boolean,
     onMore: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    compact: Boolean? = null,
+    drawnIn: (() -> Float)? = null,
     progress: Float = 0f,
     elsewhere: Boolean = false,
     onOpen: () -> Unit = {},
@@ -298,12 +302,12 @@ fun ReadAloudBar(
             }
         }
     }
-    if (compact == null) {
+    if (drawnIn == null) {
         Surface(shape = RoundedCornerShape(BAR_CORNER), color = color, shadowElevation = 8.dp, modifier = modifier) { controls() }
     } else {
         val ring by animateFloatAsState(progress.coerceIn(0f, 1f), tween(600), label = "readingRing")
         BarOrMini(
-            compact, onUsed, color, controls,
+            drawnIn, onUsed, color, controls,
             mini = { MiniReadingPill(state, playing, elsewhere, { ring }, onPlayPause, if (elsewhere) onBack else onOpen) },
             modifier
         )
@@ -313,7 +317,7 @@ fun ReadAloudBar(
 private fun playPauseLabel(playing: Boolean) = if (playing) "Pause reading aloud" else "Go on reading aloud"
 
 /** How long the bar takes to draw in to its mini pill, or out again: as long as the pill's slide. */
-private const val BAR_MORPH_MS = 280
+const val BAR_MORPH_MS = 280
 
 /** How long the row of the other controls takes to open over the bar. */
 private const val MORE_MS = 180
@@ -333,14 +337,14 @@ private val TOUCH_HEIGHT = 44.dp
 private val MINI_REACH = 8.dp
 
 /**
- * The bar across the width given, centred, or drawn in to the [mini] pill near the right ([compact]): its
+ * The bar across the width given, centred, or drawn in to the [mini] pill near the right ([drawnIn]): its
  * body narrowing in from the left to the pill's size, the controls in it fading first (cut to it as it
  * narrows), the mini pill's own fading in as it lands. Only what shows takes a tap; each touch on the bar
  * is [onUsed].
  */
 @Composable
 private fun BarOrMini(
-    compact: Boolean,
+    drawnIn: () -> Float,
     onUsed: () -> Unit,
     color: Color,
     controls: @Composable () -> Unit,
@@ -348,11 +352,7 @@ private fun BarOrMini(
     modifier: Modifier
 ) {
     // Time through the change, evenly: 0 the bar, 1 the mini pill. The body moves along it eased.
-    val time by animateFloatAsState(
-        targetValue = if (compact) 1f else 0f,
-        animationSpec = tween(BAR_MORPH_MS, easing = LinearEasing),
-        label = "barToMini"
-    )
+    val time = drawnIn()
     val used by rememberUpdatedState(onUsed)
     val shape = remember { BarShape() }
     Layout(
@@ -732,6 +732,57 @@ fun ReadAloudOffer(label: String, onClick: () -> Unit, modifier: Modifier = Modi
         }
     }
 }
+
+// How far in the bar's drawn when it has left the middle, for what's offered there to come down beside it.
+private const val MIDDLE_CLEAR = 0.7f
+
+/**
+ * The reading [bar] (while [reading]) and what it offers for now, in the middle: Undo, after a tap moved the
+ * reading, and Next chapter, once one's been read through. Undo is over the bar in full, and comes down
+ * level with the mini pill only once the bar, drawing in ([drawnIn]), has left the middle; opening, it's up
+ * again before the bar gets there. Over a mini pill naming another chapter's verse too ([elsewhere]), which
+ * needs the room. Next chapter waits for the bar to have gone.
+ */
+@Composable
+fun ReadingBarAndOffers(
+    reading: Boolean,
+    drawnIn: () -> Float,
+    elsewhere: Boolean,
+    onUndo: (() -> Unit)?,
+    onNextChapter: (() -> Unit)?,
+    onBarHeight: (Int) -> Unit,
+    bar: @Composable () -> Unit
+) {
+    var barHeight by remember { mutableIntStateOf(0) }
+    val keptUp by animateFloatAsState(if (elsewhere) 1f else 0f, tween(BAR_MORPH_MS), label = "offerKeptUp")
+    Box(contentAlignment = Alignment.BottomCenter, modifier = Modifier.fillMaxWidth()) {
+        // Coming as a reading starts, and, as it stops, fading and dropping away as it was.
+        AnimatedVisibility(
+            visible = reading,
+            enter = fadeIn(tween(BAR_GONE_MS)) + slideInVertically(tween(BAR_GONE_MS)) { it / 2 },
+            exit = fadeOut(tween(BAR_GONE_MS)) + slideOutVertically(tween(BAR_GONE_MS)) { it / 2 }
+        ) {
+            // Its height as it's laid out, so Undo moves with it, not a frame behind.
+            Box(Modifier.onSizeChanged { barHeight = it.height; onBarHeight(it.height) }) { bar() }
+        }
+        if (reading && onUndo != null) {
+            ReadAloudOffer("Undo", onUndo, Modifier.offset {
+                val up = maxOf(1f - ((drawnIn() - MIDDLE_CLEAR) / (1f - MIDDLE_CLEAR)).coerceIn(0f, 1f), keptUp)
+                IntOffset(0, -(barHeight * up).roundToInt())
+            })
+        }
+        AnimatedVisibility(
+            visible = !reading && onNextChapter != null,
+            enter = fadeIn(tween(BAR_GONE_MS, delayMillis = BAR_GONE_MS)),
+            exit = fadeOut(tween(100))
+        ) {
+            ReadAloudOffer("Next chapter", { onNextChapter?.invoke() })
+        }
+    }
+}
+
+/** How long the bar takes to come as a reading starts, and to go as it stops. */
+private const val BAR_GONE_MS = 200
 
 /** A line of help over the reading bar, shown once: "Tap a verse to hear it · Pause for highlights and notes". */
 @Composable

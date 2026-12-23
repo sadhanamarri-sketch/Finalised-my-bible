@@ -2020,3 +2020,7 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     *Tried here* on the real pill, drawn and tapped with Robolectric (added for that alone, not kept): the taps
     on it, just past its edge, on ⌃'s row and on Undo; long names; a sleep timer; its drawing in. Not the Reader
     around it: the 3, 4 and 8 seconds, Back, and Undo and Next chapter coming up.
+    *Undo kept clear of the bar* ("will undo button overlap the pill for a second if pill is in full position?"): it
+    did, coming down as the bar began to draw in. Its place now goes by the bar's own movement: over it until
+    it has left the middle, then down; up again before it's back; and up and down with ⌃'s row. Next chapter
+    waits for the bar to have gone, and Undo goes with a reading stopped. Checked frame by frame on the real pill.
