@@ -1977,3 +1977,7 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     chapter the search found verses in, with how many. Picked, the results, their counts and Scroll these are
     that chapter's, and the label under the search box says John 15.
     *To mind:* the counts by source (word forms, same meaning) are kept by book only; they'd need them by chapter.
+    *Typed too (proposed 23 Dec):* "can i search like love in psalms?" Not now: "psalms" is searched for as a word.
+    Ending a search with "in" and a book, or a book and chapter ("love in psalms", "love in psalm 119", "love in
+    ps 119"), would search for "love" and set the filter there, its label shown. Taking the label off (✕) searches
+    all the words as typed, for a name that's also a book's ("faith in John").
