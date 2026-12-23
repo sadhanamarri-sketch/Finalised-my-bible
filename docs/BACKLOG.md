@@ -587,7 +587,9 @@ debug key). (Before it, 30 Oct: 61c9b8b, Done up to 53, the Share button.)
     chapter and out under the first of the next: there a chapter starts with its first verse. Ruth
     was the sample, checked by ear first ("I have corrected Ruth": 4 of its 85 verses given new
     starts, now in); against it the new timing put 84 starts within 0.3 s. All 1,189 chapters.
-    The verses most likely to be off are to go on a page for checking by ear. *To use it:* the 36 M4As unzipped into one folder, named as they came, chosen under
+    The 817 verses most
+    likely to be off are on a page for checking by ear (23 Dec, "English Timing Check"); the answers
+    are to be folded in. *To use it:* the 36 M4As unzipped into one folder, named as they came, chosen under
     Reading aloud › English › Recording.
     *Fixed 20 Oct, Both stopping after a verse's English:* "a bug that stops the playing abruptly
     ... like john 9 ... if I play both english and telugu ... english plays and it doesn't move to

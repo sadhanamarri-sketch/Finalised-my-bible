@@ -264,5 +264,10 @@ chapter by chapter (book by book for Telugu), so a run that stops can be started
   Corinthians, Ephesians, Hebrews); each now starts at its title, as a transcript shows. In 19 psalms
   verse 1 had started on the reader's title for the psalm, or after its own first words, and now starts
   after the title; Psalm 18's still starts too early, as the reading goes on to the KJV's own title
-  ("To the chief Musician … And he said,") before verse 1. The verses most
-  likely to be off are to go on a page for checking by ear.
+  ("To the chief Musician … And he said,") before verse 1. In four
+  chapters whose heading has a pause inside ("Joshua, | chapter two") verse 1 had been put on "chapter
+  two" (Joshua 2, Isaiah 7, Jeremiah 3 and 4), and two files' first chapters had started away from
+  their heading (Psalm 1, Song of Solomon 1); both fixed. The 817 verses most likely to be off, in 551
+  chapters, are on a page for checking by ear: those where the matching disagreed most, the refining
+  moved the start far or the length is odd for the words, less any that speech recognition hears just
+  where it starts.
