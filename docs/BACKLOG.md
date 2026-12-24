@@ -2024,3 +2024,6 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     did, coming down as the bar began to draw in. Its place now goes by the bar's own movement: over it until
     it has left the middle, then down; up again before it's back; and up and down with ⌃'s row. Next chapter
     waits for the bar to have gone, and Undo goes with a reading stopped. Checked frame by frame on the real pill.
+74. **Reviewed 24 Dec, nothing built yet.** **The whole app looked over.** "Deeply evaluate the app .. check for any gaps or
+    any improvement required like downloading in the background ... signing in earlier than in settings, notifications
+    permission earlier etc along with UI, animations". Findings and the order proposed: [APP_REVIEW.md](APP_REVIEW.md).
