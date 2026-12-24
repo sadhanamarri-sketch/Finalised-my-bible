@@ -2027,3 +2027,15 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
 74. **Reviewed 24 Dec, nothing built yet.** **The whole app looked over.** "Deeply evaluate the app .. check for any gaps or
     any improvement required like downloading in the background ... signing in earlier than in settings, notifications
     permission earlier etc along with UI, animations". Findings and the order proposed: [APP_REVIEW.md](APP_REVIEW.md).
+
+75. **Preview sent 24 Dec, to choose.** **A sign-in page at the first opening.** "make a preview of sign-in page with logo
+    and everything" (from 74: signing in sooner than in Settings).
+    *Drawn, two looks, the same words and buttons:* (A, recommended) the cross and book large in the middle, on the
+    icon's own light from the top left (#CB5A22 down to #1D120E), "My Bible" under it; (B) Verse Scroll's sunset
+    (light-1472120435266), small logo and name at the top, Psalm 119:105 in the sky, the rest on the dark ground.
+    *Says:* "Sign in to keep your notes, highlights and progress safe, even if you change phones." and "They're saved
+    in your own Google Drive. The app can't see your other files." Then Google's white button, as Google draws it,
+    and Not now. True of the backup today: notes, tags, highlights, studied verses, saved words and word links; not
+    settings or the place being read.
+    *For the build:* the icon is only a 432 px picture, so A's cross and book were traced from it into shapes. New
+    installs only; signed in, it looks for a backup and offers to bring it back. After the backup fixes (B1 to B6).
