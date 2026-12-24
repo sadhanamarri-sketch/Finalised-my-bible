@@ -2024,7 +2024,8 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     did, coming down as the bar began to draw in. Its place now goes by the bar's own movement: over it until
     it has left the middle, then down; up again before it's back; and up and down with ⌃'s row. Next chapter
     waits for the bar to have gone, and Undo goes with a reading stopped. Checked frame by frame on the real pill.
-74. **Reviewed 24 Dec; the sign-in page (75) and four backup faults done.** **The whole app looked over.**
+74. **Reviewed 24 Dec; the sign-in page (75), four backup faults and the first download (76) done.** **The whole
+    app looked over.**
     "Deeply evaluate the app .. check for any gaps or any improvement required like downloading in the
     background ... signing in earlier than in settings, notifications permission earlier etc along with UI,
     animations". Findings and the order proposed: [APP_REVIEW.md](APP_REVIEW.md).
@@ -2057,8 +2058,7 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     description too. A word, tag or studied verse taken off, backed up, then put on again was left out on a
     new phone: what the backup holds now comes back whatever it says was once deleted, and only what was
     deleted on this phone stays deleted. The app and the daily backup share one copy of the lists (they each
-    had their own, and wrote over the other's changes). Notes brought back while the Bible is still
-    downloading wait for all of it before their verses are worked out.
+    had their own, and wrote over the other's changes).
     *Checked here:* unit tests for the steps, the backup's rules and the words; and, with Robolectric (added
     for that alone, not kept), the page drawn in every step, on a small phone, a tablet, sideways and with the
     largest text; the whole app opened as a new install, to Google's page and back, from Settings, and as a
@@ -2067,3 +2067,30 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     For those outside the test accounts to sign in, the app's sign-in screen in Google Cloud has to be
     published ("In production"), and the release key's fingerprint added.
     *Left:* Google's newer sign-in method (APP_REVIEW B8).
+
+76. **Built 24 Dec, to try on a phone.** **Nothing to download at the first opening.** "now first download" (from
+    74: APP_REVIEW A).
+    The King James, the Telugu, the Greek and Hebrew words, the cross references and the three dictionaries come
+    with the app, in seven packed files (15 MB) read where they are, a chapter or an entry at a time. How they're
+    made, from what and under which licenses: [tools/bible](../tools/bible/README.md). Everything works at once
+    with no internet, the Greek and Hebrew dictionaries too (they used to come at the first word tapped).
+    *Size:* the Dev app goes from 41.3 to 50.8 MB. On the phone it takes about 100 MB less: the first opening after
+    the update removes the 108 MB the old download left. Notes and studied verses are in a file of their own.
+    *Every verse, word, link and entry checked* against what the old download made: the same, but for faults of
+    the old one put right on the way:
+    - 350 Greek words were missing, in 48 verses STEPBible numbers as newer Bibles do. Eight had none at all: John
+      7:53, Romans 16:25-27, 2 Corinthians 13:13-14, Philippians 1:16-17. Search missed the same words: 161 of
+      them gain verses, and 5 couldn't be found ("refreshing", Acts 3:19).
+    - A verse with no cross references was given made-up ones. It says there are none now.
+    - Ten people who share a name with more than twenty others (the prophet Zechariah, King Azariah) showed another
+      one's entry, and two words had none (the "city" of Isaiah 60:14, the town Rimmon).
+    - Five Telugu verses had a footnote's number stuck to a word (2 Corinthians 3:11, 9:6, 12:14, 1 John 5:6,
+      Revelation 12:10).
+    *Gone with it:* the download, its banner and notification, the "still downloading" messages, and the permission
+    it needed. *New:* Sources, a few lines at the end of Settings, as the licenses ask.
+    *Checked here* with Robolectric (added for that alone, not kept): a new install with no internet, through the
+    Reader, a word's page, the dictionary, links, Search in both languages, Verse Scroll and Settings; and an update
+    of an old one, its notes and studied verses there and the 108 MB gone.
+    *To see on the phone:* the update's first opening, and how quickly Search and Telugu words are found.
+    *Left as they are:* Exodus 7:25 has no Telugu of its own (BSI prints it with 8:1); the notes old Bibles print at
+    the end of a letter ("Written to the Romans from Corinthus…") are with the Greek of its last verse.

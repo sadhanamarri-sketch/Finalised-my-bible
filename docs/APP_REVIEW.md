@@ -5,6 +5,8 @@ page was looked at on screen. First launch, downloads, backup, reminders, Settin
 the audio service were read through; the Reader, Verse Scroll, Notes and Search were only checked in parts.
 
 ## A. First launch and the download
+*Done 24 Dec (backlog 76): the Bible comes with the app, packed much smaller than measured here (15 MB). Nothing
+downloads, so 1 to 8 are gone, and an update removes the 108 MB the old download left on the phone.*
 1. **The download stops if Android closes the app.** `BibleDataImportWorker`: restarted in the background, it
    asks for a foreground service, which Android 12+ refuses there, so the work fails until the app is opened again.
 2. **It isn't tried again.** `doWork` always reports success, there's no network condition and no backoff.
@@ -24,7 +26,8 @@ from about 41 MB to about 70 MB before any shrinking (see E2). It removes 1 to 5
 ## B. Notes and backup
 *Done 24 Dec with the sign-in page (backlog 75): 2, 3, 4 and 6.*
 1. **Android's own backup probably isn't working.** Its limit is 25 MB an app, and the Bible database (about
-   108 MB) isn't left out, so notes likely aren't backed up either. Leave `my_bible.db` out.
+   108 MB) isn't left out, so notes likely aren't backed up either. *Gone with A: that database is no more, and
+   what the app keeps is well under 1 MB. To see on a phone: Settings, Google, Backup lists the app.*
 2. **Drive's permission screen comes back when refused.** `driveConsentLauncher` tries again whatever was answered.
 3. **"Back up" can replace a Drive copy it couldn't read.** If the download fails or can't be read it uploads
    anyway, dropping notes only another phone had. (The daily backup stops on a failed download, but not on an unreadable copy.)
@@ -61,16 +64,16 @@ from about 41 MB to about 70 MB before any shrinking (see E2). It removes 1 to 5
 
 ## E. Release
 1. **Google Play:** new apps and updates must target Android 16 (API 36) since 31 August 2026; this targets 35.
-2. **The release isn't shrunk.** Code is 15.6 MB of the 41 MB; turning shrinking on should cut much of it. Needs a careful test.
+2. **The release isn't shrunk.** Code is 15.6 MB of the 41 MB (51 MB since A); turning shrinking on should cut much of it. Needs a careful test.
 3. The version is always 1 (1.0.0); Play needs a higher number each time.
 4. No crash reports, so a phone's crash is only known if someone says so.
-5. Unused: the old widget's code, and "Re-check Greek/Hebrew data", which no button reaches.
+5. Unused: the old widget's code.
 
 ## Already good
 Notes save as they're written; reading aloud handles calls, unplugged headphones and the lock screen; deletes have
 Undo; backups merge and remember deletions; most text contrast is good, and Classic Dark's all is.
 
 ## Order proposed
-1. Data inside the app (A). 2. The backup fixes left (B1, B5). 3. The welcome steps left, the new sign-in method, and
+1. Data inside the app (A): done. 2. The backup fix left (B5). 3. The welcome steps left, the new sign-in method, and
 reminders (B8, C, D1 to D3).
 4. Looks and accessibility (D4 to D12). 5. Release (E), sooner if it's going on Play.

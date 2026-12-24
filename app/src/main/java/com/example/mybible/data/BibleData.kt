@@ -75,7 +75,7 @@ class BibleData(private val open: (name: String) -> ByteBuffer) {
 
     /**
      * The verses with any of [words], or a part of one, in their Telugu, in Bible order. The invisible joiners the
-     * text has in a few words (ఆమేన్‌) don't count: what's typed doesn't have them.
+     * text has in a few words (between the halves of బేత్‌హోరోను) don't count: what's typed doesn't have them.
      */
     fun teluguWith(words: List<String>): List<Verse> {
         val out = ArrayList<Verse>()
