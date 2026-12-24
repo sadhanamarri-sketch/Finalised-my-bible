@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -27,6 +28,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.mybible.audio.ReadAloudService
 import com.example.mybible.model.SavedWordItem
@@ -34,6 +38,8 @@ import com.example.mybible.model.SavedWordLanguage
 import com.example.mybible.ui.MainViewModel
 import com.example.mybible.ui.NavTab
 import com.example.mybible.ui.ReaderPickMode
+import com.example.mybible.ui.SignInFlow
+import com.example.mybible.ui.SignInStep
 import com.example.mybible.ui.TourMode
 import com.example.mybible.ui.components.*
 import com.example.mybible.ui.screens.*
@@ -212,15 +218,31 @@ class MainActivity : ComponentActivity() {
 
             val driveConsentLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.StartActivityForResult()
-            ) { _ ->
+            ) { result ->
                 val retry = pendingDriveRetry
                 pendingDriveRetry = null
-                retry?.invoke()
+                // Refused, tried again it would only ask again.
+                if (result.resultCode == RESULT_OK) retry?.invoke() else viewModel.driveNotAllowed()
             }
 
             val driveSignInLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.StartActivityForResult()
             ) { result -> viewModel.handleDriveSignInResult(result.data) }
+
+            // Google's pages for the sign-in page (see SignInFlow). Only while the app's in front: from
+            // behind, Android wouldn't open one.
+            val allowDriveLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartActivityForResult()
+            ) { result -> viewModel.signIn.driveAnswered(allowed = result.resultCode == RESULT_OK) }
+            val lifecycleOwner = LocalLifecycleOwner.current
+            LaunchedEffect(lifecycleOwner) {
+                lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    for (page in viewModel.signIn.pages) when (page) {
+                        SignInFlow.Page.Accounts -> driveSignInLauncher.launch(viewModel.getDriveSignInIntent())
+                        is SignInFlow.Page.AllowDrive -> allowDriveLauncher.launch(page.intent)
+                    }
+                }
+            }
 
             fun runDriveBackup() {
                 viewModel.backupToDrive(onNeedsConsent = { intent ->
@@ -407,6 +429,9 @@ class MainActivity : ComponentActivity() {
                 viewModel.cancelPicking()
             }
 
+            // The page for signing in with Google, over everything (see SignInFlow). Null when it isn't up.
+            val signInStep by viewModel.signIn.step.collectAsState()
+
             MyBibleTheme(themeMode = themeMode) {
                 // Status/navigation bar icons default to the system's own
                 // dark/light setting (via enableEdgeToEdge() above), not
@@ -417,7 +442,8 @@ class MainActivity : ComponentActivity() {
                 // icon color from the *actual* resolved background every
                 // time the theme changes instead.
                 val view = LocalView.current
-                val isLightBackground = MaterialTheme.colorScheme.background.luminance() > 0.5f
+                // The sign-in page is dark in every theme.
+                val isLightBackground = signInStep == null && MaterialTheme.colorScheme.background.luminance() > 0.5f
                 SideEffect {
                     val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
                     val insetsController = WindowCompat.getInsetsController(window, view)
@@ -507,7 +533,7 @@ class MainActivity : ComponentActivity() {
                                     exportLauncher.launch("mybible_backup_$stamp.json")
                                 },
                                 onImportLocal = { importLauncher.launch(arrayOf("application/json")) },
-                                onDriveSignIn = { driveSignInLauncher.launch(viewModel.getDriveSignInIntent()) },
+                                onDriveSignIn = { viewModel.signIn.open(firstOpening = false) },
                                 onDriveBackup = { runDriveBackup() },
                                 onDriveRestore = { runDriveRestore() }
                             )
@@ -741,13 +767,41 @@ class MainActivity : ComponentActivity() {
                         SavedWordsScreen(viewModel = viewModel)
                     }
 
+                    // The sign-in page, over everything, fading away to the app under it. Its last step is
+                    // kept for that, as the note editor's draft is.
+                    var lastSignInStep by remember { mutableStateOf(signInStep) }
+                    if (signInStep != null) lastSignInStep = signInStep
+                    val signInPage = remember { MutableTransitionState(signInStep != null) }
+                    signInPage.targetState = signInStep != null
+                    AnimatedVisibility(
+                        visibleState = signInPage,
+                        enter = fadeIn(tween(250)),
+                        exit = fadeOut(tween(350))
+                    ) {
+                        // Back is its "Not now". As the first page of a new install, asking, it's left as
+                        // any app's first page is. (In here, so it's ahead of those of the pages under it.)
+                        BackHandler(enabled = signInStep != null && !(viewModel.signIn.firstOpening && signInStep is SignInStep.Ask)) {
+                            viewModel.signIn.skip()
+                        }
+                        lastSignInStep?.let { step ->
+                            SignInScreen(
+                                step = step,
+                                firstOpening = viewModel.signIn.firstOpening,
+                                onNext = { viewModel.signIn.next() },
+                                onSkip = { viewModel.signIn.skip() }
+                            )
+                        }
+                    }
+
                     // Guided app tour — see MainViewModel's TourMode doc and
                     // ui/components/GuidedTourComponents.kt for the step
                     // content/overlay UI. Switches the real active tab to
                     // match the current step (see the LaunchedEffect below)
                     // so the tour walks the user to each feature's actual
-                    // location instead of just describing it.
-                    when (tourMode) {
+                    // location instead of just describing it. A new install's is
+                    // offered once its sign-in page is gone.
+                    val signInGone = !signInPage.currentState && !signInPage.targetState
+                    when (if (signInGone) tourMode else TourMode.NONE) {
                         TourMode.CHOOSING -> TourChoiceDialog(
                             onChooseCurated = { viewModel.chooseTourVariant(TourMode.CURATED) },
                             onChooseEverything = { viewModel.chooseTourVariant(TourMode.FULL) },

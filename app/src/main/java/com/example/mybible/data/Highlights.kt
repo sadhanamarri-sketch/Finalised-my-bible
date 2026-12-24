@@ -1,5 +1,7 @@
 package com.example.mybible.data
 
+import com.example.mybible.model.HIGHLIGHT_COLOR_DEFS
+import com.example.mybible.model.HighlightColorDef
 import com.example.mybible.model.HighlightItem
 
 /**
@@ -82,15 +84,20 @@ fun mergeHighlights(
     tombstones: Map<String, Long>
 ): Pair<List<HighlightItem>, Int> {
     val merged = existing.toMutableList()
+    fun key(h: HighlightItem) = highlightColorTombstoneKey(h.book, h.chapter, h.verse, h.colorHex)
+    // Where each one is: looking through them all for each, thousands would take seconds.
+    val at = HashMap<String, Int>()
+    merged.forEachIndexed { i, h -> at.putIfAbsent(key(h), i) }
     var added = 0
     for (item in incoming) {
         val deletedAt = listOfNotNull(
             tombstones[highlightTombstoneKey(item.book, item.chapter, item.verse)],
-            tombstones[highlightColorTombstoneKey(item.book, item.chapter, item.verse, item.colorHex)]
+            tombstones[key(item)]
         ).maxOrNull()
         if (deletedAt != null && item.updatedAt <= deletedAt) continue
-        val idx = merged.indexOfFirst { it.isOn(item.book, item.chapter, item.verse) && it.isColor(item.colorHex) }
-        if (idx < 0) {
+        val idx = at[key(item)]
+        if (idx == null) {
+            at[key(item)] = merged.size
             merged.add(item)
             added++
         } else if (item.updatedAt >= merged[idx].updatedAt) {
@@ -106,4 +113,15 @@ fun mergeHighlights(
         .toSet()
     if (dropped.isEmpty()) return merged to added
     return merged.filterIndexed { i, _ -> i !in dropped } to (added - dropped.size).coerceAtLeast(0)
+}
+
+/**
+ * The names given to highlight colors ([own], by color) with a backup's merged in. The backup's is taken where it
+ * isn't the usual one; with [phoneWins], only for a color never renamed here (see [BibleRepository.importFromBackup]).
+ */
+fun mergeColorNames(own: Map<String, String>, backup: List<HighlightColorDef>, phoneWins: Boolean): Map<String, String> {
+    val usual = HIGHLIGHT_COLOR_DEFS.associate { it.colorHex to it.label }
+    return own + backup
+        .filter { it.colorHex in usual && it.label != usual[it.colorHex] && !(phoneWins && it.colorHex in own) }
+        .associate { it.colorHex to it.label }
 }

@@ -29,6 +29,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -93,7 +94,11 @@ sealed class LexiconLookupResult {
     object NetworkError : LexiconLookupResult()
 }
 
-class BibleRepository(private val context: Context) {
+/**
+ * One for the whole app ([getInstance]): it holds the highlights, tags and saved words as they are now, so the
+ * daily backup's worker with one of its own wrote over what was changed in the app meanwhile, and the other way round.
+ */
+class BibleRepository private constructor(private val context: Context) {
 
 
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
@@ -330,6 +335,7 @@ class BibleRepository(private val context: Context) {
         val current = _tagDefinitionsFlow.value
         if (current.any { it.name.equals(cleaned, ignoreCase = true) }) return
         saveTagDefinitionsToPrefs(current + TagDefinition(cleaned, description.trim()))
+        clearTombstones(listOf(tagTombstoneKey(cleaned)))
     }
 
     // Renames a tag and/or updates its description in one save — used by
@@ -346,6 +352,9 @@ class BibleRepository(private val context: Context) {
             current.map { if (it.name.equals(oldName, true)) it.copy(name = cleaned, description = description.trim()) else it }
         )
         if (!cleaned.equals(oldName, ignoreCase = true)) {
+            // The old name is in the last backup: not to come back from it.
+            recordTombstone(tagTombstoneKey(oldName))
+            clearTombstones(listOf(tagTombstoneKey(cleaned)))
             updateNotes { note ->
                 if (note.tags.none { it.equals(oldName, true) }) null
                 else note.copy(tags = note.tags.map { if (it.equals(oldName, true)) cleaned else it }.distinct())
@@ -355,11 +364,11 @@ class BibleRepository(private val context: Context) {
 
     suspend fun deleteTag(name: String) {
         saveTagDefinitionsToPrefs(_tagDefinitionsFlow.value.filterNot { it.name.equals(name, true) })
+        recordTombstone(tagTombstoneKey(name))
         updateNotes { note ->
             if (note.tags.none { it.equals(name, true) }) null
             else note.copy(tags = note.tags.filterNot { it.equals(name, true) })
         }
-        recordTombstone(tagTombstoneKey(name))
     }
 
     // ---- Tombstones (deletion tracking for backup/restore merges) ----
@@ -398,24 +407,19 @@ class BibleRepository(private val context: Context) {
     private fun recordTombstones(keys: Collection<String>) {
         if (keys.isEmpty()) return
         val now = System.currentTimeMillis()
-        // From the preferences each time, not this repository's copy: another (a sync worker's) may
-        // have recorded a deletion since, which a stale copy would write over.
-        val updated = loadTombstonesFromPrefs().toMutableMap()
-        for (key in keys) updated[key] = now
-        saveTombstonesToPrefs(updated)
+        saveTombstonesToPrefs(_tombstonesFlow.value + keys.associateWith { now })
     }
 
     // Something deleted is back (a verse marked studied again, an undo): no longer deleted, so a
     // restore or another device's backup doesn't skip it.
     private fun clearTombstones(keys: Collection<String>) {
-        val current = loadTombstonesFromPrefs()
+        val current = _tombstonesFlow.value
         if (keys.none { it in current }) return
         saveTombstonesToPrefs(current - keys.toSet())
     }
 
     private fun noteTombstoneKey(id: Long) = "note:$id"
     private fun completedTombstoneKey(book: String, chapter: Int, verse: Int) = "completed:$book:$chapter:$verse"
-    private fun tagTombstoneKey(name: String) = "tag:${name.lowercase(Locale.US)}"
     private fun savedWordTombstoneKey(dedupeKey: String) = "savedword:$dedupeKey"
 
     /** Every verse marked studied, again each time one is marked or unmarked, here or by a sync. */
@@ -1016,6 +1020,7 @@ class BibleRepository(private val context: Context) {
             recordTombstone(savedWordTombstoneKey(key))
         } else {
             current.add(0, item.copy(id = System.currentTimeMillis()))
+            clearTombstones(listOf(savedWordTombstoneKey(key)))
         }
         saveSavedWordsToPrefs(current)
     }
@@ -1088,6 +1093,7 @@ class BibleRepository(private val context: Context) {
             if (known.none { it.name.equals(tag, true) }) known.add(TagDefinition(tag))
         }
         saveTagDefinitionsToPrefs(known)
+        clearTombstones(tags.map { tagTombstoneKey(it.trim()) })
         return noteId
     }
 
@@ -1139,11 +1145,15 @@ class BibleRepository(private val context: Context) {
         return ref.copy(verseText = if (ref.verseText.isBlank()) text else ref.verseText)
     }
 
-    // How many verses each chapter has, read once the Bible is in: for the verses named in notes.
+    // How many verses each chapter has, for the verses named in notes. Empty until the whole Bible is in: a
+    // new install's notes are brought back while it still comes in, and part of it would be kept as if it were all.
     @Volatile private var verseCountsRead: Map<String, List<Int>> = emptyMap()
 
-    private suspend fun verseCounts(): Map<String, List<Int>> =
-        verseCountsRead.ifEmpty { getChapterVerseCounts().also { verseCountsRead = it } }
+    private suspend fun verseCounts(): Map<String, List<Int>> = verseCountsRead.ifEmpty {
+        val counts = getChapterVerseCounts()
+        if (counts.values.sumOf { it.sum() } < FULL_BIBLE_VERSE_THRESHOLD) return emptyMap()
+        counts.also { verseCountsRead = it }
+    }
 
     // A note's verses (backlog 49): those added with + Verse in [refs], then those named in its
     // title or text, each with its words (kept from [refs] when it was there already).
@@ -1782,10 +1792,21 @@ class BibleRepository(private val context: Context) {
             highlightColorDefs = resolvedHighlightColorDefs(_highlightColorLabelOverridesFlow.value),
             savedWords = _savedWordsFlow.value,
             wordLinks = _wordLinksFlow.value,
-            tombstones = SyncTombstones(loadTombstonesFromPrefs())
+            tombstones = SyncTombstones(_tombstonesFlow.value)
         )
         json.encodeToString(data)
     }
+
+    /** Brings the backup in Google Drive up to date with this phone, for Settings and the daily backup. */
+    suspend fun backUpTo(drive: DriveBackup): DriveBackupManager.BackupResult {
+        val result = drive.update(bringIn = { importFromBackup(it, phoneWins = true) }, export = { exportBackupJson() })
+        if (result is DriveBackupManager.BackupResult.Success) setLastDriveBackupAt(System.currentTimeMillis())
+        return result
+    }
+
+    /** What [jsonText], a backup, holds. Throws as [importFromBackup] does if it can't be read. */
+    suspend fun summaryOfBackup(jsonText: String): BackupSummary =
+        withContext(Dispatchers.Default) { json.decodeFromString<BackupData>(jsonText).summary() }
 
     /** Result of merging an imported [BackupData] into what's already on
      * this device — surfaced in Settings so the user knows the restore
@@ -1801,15 +1822,26 @@ class BibleRepository(private val context: Context) {
         val wordLinksAdded: Int = 0
     )
 
+    // The lists kept in memory are changed on the main thread only, as the screens change them: from
+    // another (the daily backup's), a change made here at the same moment could be written over.
+    private suspend fun <T> changeLists(change: () -> T): T = withContext(Dispatchers.Main.immediate) { change() }
+
     /** Restores from a backup produced by [exportBackupJson] (this device,
      * another device, or a prior Google Drive backup). Adds to or freshens
      * what's on this device, but is no longer purely additive — a key that
      * this device has a *tombstone* for (see the Tombstones section above)
      * is treated as deleted and will not be resurrected by the incoming
-     * copy, except where noted below:
-     *  - tombstones: merged first, union by key, keeping the newer
-     *    `deletedAt` on a same-key collision (both sides agree it's
-     *    deleted; the timestamp only matters for pruning later).
+     * copy, except where noted below.
+     *
+     * [phoneWins]: the backup is only brought in to go up again with this
+     * phone's changes (see [backUpTo]), so what has no date to tell the
+     * newer by — a color's name, a tag's cleared description — stays as
+     * it is here, rather than going back to how it was.
+     *
+     *  - tombstones: unioned by key, keeping the newer `deletedAt`. Only
+     *    those this device had already count against what's brought in: an
+     *    item the backup itself both holds and has a tombstone for was
+     *    marked or saved again after, and comes back.
      *  - notes: unioned by id; on a matching id, whichever copy has the
      *    newer `updatedAt` wins. A tombstoned id is skipped *unless* the
      *    incoming note's `updatedAt` is newer than the tombstone's
@@ -1839,9 +1871,9 @@ class BibleRepository(private val context: Context) {
      *    wins (not "the backup always wins" as before), so restoring an
      *    old backup can't clobber a recolor you made locally since then.
      *  - highlight color defs: unioned by colorHex (a color's identity —
-     *    see model/HighlightColors.kt); a tombstoned hex is skipped. On a
-     *    matching, non-tombstoned hex the backup's label wins, so a custom
-     *    rename made elsewhere and restored here actually takes effect.
+     *    see model/HighlightColors.kt). The backup's label wins, so a custom
+     *    rename made elsewhere and restored here actually takes effect,
+     *    unless [phoneWins].
      *  - saved words: unioned by dedupeKey (see SavedWordItem's doc); a
      *    tombstoned key (unsaved or deleted since) is skipped. No
      *    per-item timestamp to compare on a non-tombstoned collision —
@@ -1850,20 +1882,18 @@ class BibleRepository(private val context: Context) {
      *  - word links: unioned by their two words (see mergeWordLinks); one
      *    removed since is skipped, unless it was linked again after that.
      */
-    suspend fun importFromBackup(jsonText: String): ImportResult = withContext(Dispatchers.IO) {
+    suspend fun importFromBackup(jsonText: String, phoneWins: Boolean = false): ImportResult = withContext(Dispatchers.IO) {
         val data = json.decodeFromString<BackupData>(jsonText)
 
-        // Tombstones are merged first so every entity merge below can
-        // check against the up-to-date combined set in one pass.
-        val mergedTombstones = loadTombstonesFromPrefs().toMutableMap()
-        for ((key, deletedAt) in data.tombstones.entries) {
-            val existingAt = mergedTombstones[key]
-            if (existingAt == null || deletedAt > existingAt) {
-                mergedTombstones[key] = deletedAt
+        val tombstones = changeLists {
+            val here = _tombstonesFlow.value
+            val merged = here.toMutableMap()
+            for ((key, deletedAt) in data.tombstones.entries) {
+                merged[key] = maxOf(deletedAt, merged[key] ?: deletedAt)
             }
+            if (merged != here) saveTombstonesToPrefs(merged)
+            here
         }
-        saveTombstonesToPrefs(mergedTombstones)
-        val tombstones = _tombstonesFlow.value
 
         // Notes: union by id, newest updatedAt wins on collision. A
         // tombstoned id is skipped unless the incoming edit postdates the
@@ -1892,31 +1922,13 @@ class BibleRepository(private val context: Context) {
         // A note from a backup made before verses named in a note counted: those added now.
         if (notesAdded + notesUpdated > 0) addNamedVerses()
 
-        // Tags: union by name, case-insensitive; new names only. Prefers
-        // tagDefs (carries description) over the legacy name-only `tags`
-        // list; if a backup somehow has both, tagDefs' names win so a name
-        // isn't processed twice.
-        val existingTags = _tagDefinitionsFlow.value
-        var tagsAdded = 0
-        val mergedTags = existingTags.toMutableList()
-        val incomingTagDefs = if (data.tagDefs.isNotEmpty()) {
-            data.tagDefs
-        } else {
-            data.tags.map { TagDefinition(it) }
+        // Prefers tagDefs (carries description) over the legacy name-only `tags`.
+        val tagsAdded = changeLists {
+            val incoming = data.tagDefs.ifEmpty { data.tags.map { TagDefinition(it) } }
+            val (merged, added) = mergeTags(_tagDefinitionsFlow.value, incoming, tombstones, phoneWins)
+            if (merged != _tagDefinitionsFlow.value) saveTagDefinitionsToPrefs(merged)
+            added
         }
-        for (incoming in incomingTagDefs) {
-            val cleaned = incoming.name.trim()
-            if (cleaned.isBlank()) continue
-            if (tombstones.containsKey(tagTombstoneKey(cleaned))) continue
-            val idx = mergedTags.indexOfFirst { it.name.equals(cleaned, ignoreCase = true) }
-            if (idx < 0) {
-                mergedTags.add(TagDefinition(cleaned, incoming.description.trim()))
-                tagsAdded++
-            } else if (mergedTags[idx].description.isBlank() && incoming.description.isNotBlank()) {
-                mergedTags[idx] = mergedTags[idx].copy(description = incoming.description.trim())
-            }
-        }
-        saveTagDefinitionsToPrefs(mergedTags)
 
         // Completed verses: union by (book, chapter, verse); keep the
         // earlier completedAt on collision. A tombstoned key is skipped —
@@ -1949,27 +1961,22 @@ class BibleRepository(private val context: Context) {
         // rule notes use), and a collision is resolved by whichever copy is
         // newer — not "the backup always wins" — so restoring an old backup
         // can't clobber a change made locally since. See mergeHighlights.
-        val (mergedHighlights, highlightsAdded) = mergeHighlights(_highlightsFlow.value, data.highlights, tombstones)
-        saveHighlightsToPrefs(mergedHighlights)
+        val highlightsAdded = changeLists {
+            val (merged, added) = mergeHighlights(_highlightsFlow.value, data.highlights, tombstones)
+            if (merged != _highlightsFlow.value) saveHighlightsToPrefs(merged)
+            added
+        }
 
         // Highlight colors are fixed now (see model/HighlightColors.kt) —
         // only a label can still differ from the default, so this merges
         // label overrides by colorHex rather than whole defs. A hex the
-        // fixed palette no longer has is dropped rather than resurrected;
-        // a matching hex with a non-default label applies as an override,
-        // same "restoring is deliberate, backup wins" rule labels used
-        // before this feature was briefly removed and re-added.
-        val knownHexes = HIGHLIGHT_COLOR_DEFS.associateBy { it.colorHex }
-        val mergedOverrides = _highlightColorLabelOverridesFlow.value.toMutableMap()
-        var colorsRelabeled = 0
-        for (incoming in data.highlightColorDefs) {
-            val default = knownHexes[incoming.colorHex] ?: continue
-            if (incoming.label != default.label && mergedOverrides[incoming.colorHex] != incoming.label) {
-                mergedOverrides[incoming.colorHex] = incoming.label
-                colorsRelabeled++
-            }
+        // fixed palette no longer has is dropped rather than resurrected.
+        val colorsRelabeled = changeLists {
+            val own = _highlightColorLabelOverridesFlow.value
+            val merged = mergeColorNames(own, data.highlightColorDefs, phoneWins)
+            if (merged != own) saveHighlightColorLabelOverridesToPrefs(merged)
+            merged.count { (colorHex, label) -> own[colorHex] != label }
         }
-        saveHighlightColorLabelOverridesToPrefs(mergedOverrides)
 
         // Saved words: unioned by dedupeKey (see SavedWordItem's doc) — no
         // updatedAt to compare on a collision since a saved word is never
@@ -1977,22 +1984,19 @@ class BibleRepository(private val context: Context) {
         // beyond identity. A tombstoned key (explicitly unsaved or deleted
         // since) is skipped, same "deliberate delete isn't resurrected by
         // an old backup" rule every other collection above follows.
-        val existingSavedWords = _savedWordsFlow.value
-        val existingSavedWordKeys = existingSavedWords.map { it.dedupeKey() }.toHashSet()
-        var savedWordsAdded = 0
-        val mergedSavedWords = existingSavedWords.toMutableList()
-        for (incoming in data.savedWords) {
-            val key = incoming.dedupeKey()
-            if (key in existingSavedWordKeys) continue
-            if (tombstones.containsKey(savedWordTombstoneKey(key))) continue
-            mergedSavedWords.add(incoming)
-            existingSavedWordKeys.add(key)
-            savedWordsAdded++
+        val savedWordsAdded = changeLists {
+            val here = _savedWordsFlow.value
+            val keys = here.map { it.dedupeKey() }.toHashSet()
+            val new = data.savedWords.filter { savedWordTombstoneKey(it.dedupeKey()) !in tombstones && keys.add(it.dedupeKey()) }
+            if (new.isNotEmpty()) saveSavedWordsToPrefs(here + new)
+            new.size
         }
-        saveSavedWordsToPrefs(mergedSavedWords)
 
-        val (mergedWordLinks, wordLinksAdded) = mergeWordLinks(_wordLinksFlow.value, data.wordLinks, tombstones)
-        if (wordLinksAdded > 0) saveWordLinksToPrefs(mergedWordLinks)
+        val wordLinksAdded = changeLists {
+            val (merged, added) = mergeWordLinks(_wordLinksFlow.value, data.wordLinks, tombstones)
+            if (added > 0) saveWordLinksToPrefs(merged)
+            added
+        }
 
         ImportResult(
             notesAdded = notesAdded,
@@ -2006,10 +2010,18 @@ class BibleRepository(private val context: Context) {
         )
     }
 
+    // Whether the sign-in page has been shown on this install's first opening (see SignInFlow).
+    fun wasSignInOffered(): Boolean = prefs.getBoolean("sign_in_offered", false)
+    fun setSignInOffered() = prefs.edit().putBoolean("sign_in_offered", true).apply()
+
     // Last successful Drive backup/restore timestamps, surfaced in Settings
     // so "Backup to Drive" doesn't feel like it vanished into a void.
-    fun getLastDriveBackupAt(): Long = prefs.getLong("last_drive_backup_at", 0L)
-    fun setLastDriveBackupAt(millis: Long) = prefs.edit().putLong("last_drive_backup_at", millis).apply()
+    private val _lastDriveBackupAt = MutableStateFlow(prefs.getLong("last_drive_backup_at", 0L))
+    val lastDriveBackupAt: StateFlow<Long> = _lastDriveBackupAt.asStateFlow()
+    fun setLastDriveBackupAt(millis: Long) {
+        _lastDriveBackupAt.value = millis
+        prefs.edit().putLong("last_drive_backup_at", millis).apply()
+    }
 
     fun getLastDriveRestoreAt(): Long = prefs.getLong("last_drive_restore_at", 0L)
     fun setLastDriveRestoreAt(millis: Long) = prefs.edit().putLong("last_drive_restore_at", millis).apply()
@@ -2020,22 +2032,28 @@ class BibleRepository(private val context: Context) {
     fun getAutoBackupEnabled(): Boolean = prefs.getBoolean("auto_backup_enabled", false)
     fun setAutoBackupEnabled(enabled: Boolean) = prefs.edit().putBoolean("auto_backup_enabled", enabled).apply()
 
-    private companion object {
+    companion object {
+        @Volatile private var instance: BibleRepository? = null
+
+        fun getInstance(context: Context): BibleRepository =
+            instance ?: synchronized(this) {
+                instance ?: BibleRepository(context.applicationContext).also { instance = it }
+            }
+
         // Where studied verses were kept before the database (see moveLegacyCompletedVerses).
-        const val LEGACY_COMPLETED_KEY = "saved_completed_json"
+        private const val LEGACY_COMPLETED_KEY = "saved_completed_json"
 
         // Where notes were kept before the database (see moveLegacyNotes).
-        const val LEGACY_NOTES_KEY = "saved_notes_json"
+        private const val LEGACY_NOTES_KEY = "saved_notes_json"
 
-        // One change to the notes at a time, across every BibleRepository in the process.
-        val notesMutex = Mutex()
+        // One change to the notes at a time.
+        private val notesMutex = Mutex()
 
-        // One change to the studied verses at a time, across every BibleRepository in the
-        // process (the app's, and a sync worker's): a mark, an undo, a restore's merge.
-        val studiedMutex = Mutex()
+        // One change to the studied verses at a time: a mark, an undo, a restore's merge.
+        private val studiedMutex = Mutex()
 
-        fun StudiedVerseEntity.toItem() = CompletedVerseItem(book, chapter, verse, completedAt)
-        fun CompletedVerseItem.toEntity() = StudiedVerseEntity(book, chapter, verse, completedAt)
+        private fun StudiedVerseEntity.toItem() = CompletedVerseItem(book, chapter, verse, completedAt)
+        private fun CompletedVerseItem.toEntity() = StudiedVerseEntity(book, chapter, verse, completedAt)
     }
 
 }

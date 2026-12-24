@@ -11,6 +11,12 @@ All fonts in this directory are licensed under the SIL Open Font License
     letters are kept and its line height is set to fit the 66 book names
     (tools/fonts/make_reference_fonts.py); the letters are unchanged. Its
     license, with its copyright notice, is docs/OFL-Chathura.txt.
+  - Google Sans Medium (The Google Sans Project Authors,
+    github.com/googlefonts/googlesans) — google_sans_button.ttf, for the
+    words on the sign-in page's Google button. A Modified Version under the
+    OFL: only the letters of "Sign in with Google" are kept, unchanged, from
+    @fontsource/google-sans 5.3.5 (google-sans-latin-500-normal). Its
+    license, with its copyright notice, is docs/OFL-GoogleSans.txt.
 
 The garamond/merriweather/playfair files are open-license stand-ins,
 not the exact named Google Fonts (see AppFonts.kt for why, and how to swap

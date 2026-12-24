@@ -14,6 +14,7 @@ import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.Scope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.BufferedOutputStream
 import java.io.IOException
@@ -63,6 +64,9 @@ class DriveBackupManager(private val context: Context) {
      * just cancelling the picker. */
     sealed class SignInResult {
         data class Success(val account: GoogleSignInAccount) : SignInResult()
+
+        /** Went back from Google's page without choosing an account, or it was open already (tapped twice). */
+        data object Cancelled : SignInResult()
         data class Failure(val statusCode: Int, val message: String) : SignInResult()
     }
 
@@ -76,7 +80,10 @@ class DriveBackupManager(private val context: Context) {
                 SignInResult.Failure(-1, "No account returned")
             }
         } catch (e: ApiException) {
-            SignInResult.Failure(e.statusCode, GoogleSignInStatusCodes.getStatusCodeString(e.statusCode))
+            val cancelled = data == null || e.statusCode == GoogleSignInStatusCodes.SIGN_IN_CANCELLED ||
+                e.statusCode == GoogleSignInStatusCodes.SIGN_IN_CURRENTLY_IN_PROGRESS
+            if (cancelled) SignInResult.Cancelled
+            else SignInResult.Failure(e.statusCode, GoogleSignInStatusCodes.getStatusCodeString(e.statusCode))
         } catch (e: Exception) {
             SignInResult.Failure(-1, e.message ?: "Unknown error")
         }
@@ -102,20 +109,27 @@ class DriveBackupManager(private val context: Context) {
     sealed class TokenResult {
         data class Success(val token: String) : TokenResult()
         data class RecoverableConsent(val intent: Intent) : TokenResult()
-        data object Failure : TokenResult()
+        /** [offline]: Google couldn't be reached at all. */
+        data class Failure(val message: String, val offline: Boolean) : TokenResult()
     }
 
     private suspend fun getAccessToken(account: GoogleSignInAccount): TokenResult = withContext(Dispatchers.IO) {
-        val androidAccount: Account = account.account ?: return@withContext TokenResult.Failure
+        val androidAccount: Account = account.account
+            ?: return@withContext TokenResult.Failure("No Google account", offline = false)
         try {
             val token = GoogleAuthUtil.getToken(context, androidAccount, OAUTH_SCOPE_PREFIX)
             TokenResult.Success(token)
         } catch (e: UserRecoverableAuthException) {
-            e.intent?.let { TokenResult.RecoverableConsent(it) } ?: TokenResult.Failure
+            e.intent?.let { TokenResult.RecoverableConsent(it) } ?: noAccess(e)
+        } catch (e: IOException) {
+            TokenResult.Failure("No internet", offline = true)
         } catch (e: Exception) {
-            TokenResult.Failure
+            noAccess(e)
         }
     }
+
+    private fun noAccess(e: Exception) =
+        TokenResult.Failure("Google didn\u2019t give access (${e.message ?: e.javaClass.simpleName})", offline = false)
 
     sealed class BackupResult {
         data object Success : BackupResult()
@@ -127,7 +141,14 @@ class DriveBackupManager(private val context: Context) {
         data class Success(val json: String) : RestoreResult()
         data object NotFound : RestoreResult()
         data class NeedsConsent(val intent: Intent) : RestoreResult()
-        data class Failure(val message: String) : RestoreResult()
+        data class Failure(val message: String, val offline: Boolean = false) : RestoreResult()
+    }
+
+    /** The backup in [account]'s Google Drive, to look at and bring up to date (see [update]). */
+    fun backupOf(account: GoogleSignInAccount): DriveBackup = object : DriveBackup {
+        override suspend fun download() = downloadBackup(account)
+        override suspend fun upload(json: String) = uploadBackup(account, json)
+        override suspend fun setAside() = setBackupAside(account)
     }
 
     /** Uploads [jsonContent] as the single backup file in the appdata
@@ -138,7 +159,7 @@ class DriveBackupManager(private val context: Context) {
         withContext(Dispatchers.IO) {
             when (val tokenResult = getAccessToken(account)) {
                 is TokenResult.RecoverableConsent -> return@withContext BackupResult.NeedsConsent(tokenResult.intent)
-                is TokenResult.Failure -> return@withContext BackupResult.Failure("Couldn't get Drive access token")
+                is TokenResult.Failure -> return@withContext BackupResult.Failure(tokenResult.message)
                 is TokenResult.Success -> {
                     try {
                         val existingId = findBackupFileId(tokenResult.token)
@@ -160,7 +181,7 @@ class DriveBackupManager(private val context: Context) {
     suspend fun downloadBackup(account: GoogleSignInAccount): RestoreResult = withContext(Dispatchers.IO) {
         when (val tokenResult = getAccessToken(account)) {
             is TokenResult.RecoverableConsent -> return@withContext RestoreResult.NeedsConsent(tokenResult.intent)
-            is TokenResult.Failure -> return@withContext RestoreResult.Failure("Couldn't get Drive access token")
+            is TokenResult.Failure -> return@withContext RestoreResult.Failure(tokenResult.message, tokenResult.offline)
             is TokenResult.Success -> {
                 try {
                     val fileId = findBackupFileId(tokenResult.token)
@@ -168,9 +189,20 @@ class DriveBackupManager(private val context: Context) {
                     val content = downloadFileMedia(tokenResult.token, fileId)
                     RestoreResult.Success(content)
                 } catch (e: Exception) {
-                    RestoreResult.Failure(e.message ?: "Download failed")
+                    RestoreResult.Failure(e.message ?: "Download failed", offline = e is IOException && e !is Refused)
                 }
             }
+        }
+    }
+
+    /** See [DriveBackup.setAside]. */
+    private suspend fun setBackupAside(account: GoogleSignInAccount): Boolean = withContext(Dispatchers.IO) {
+        val token = (getAccessToken(account) as? TokenResult.Success)?.token ?: return@withContext false
+        try {
+            findBackupFileId(token)?.let { rename(token, it, "mybible_backup_unread_${System.currentTimeMillis()}.json") }
+            true
+        } catch (e: Exception) {
+            false
         }
     }
 
@@ -211,8 +243,14 @@ class DriveBackupManager(private val context: Context) {
         conn.readBodyOrThrow()
     }
 
-    private fun updateFileMedia(accessToken: String, fileId: String, content: String) {
-        val conn = (URL("$DRIVE_UPLOAD_URL/$fileId?uploadType=media").openConnection() as HttpURLConnection).apply {
+    private fun updateFileMedia(accessToken: String, fileId: String, content: String) =
+        patch(accessToken, "$DRIVE_UPLOAD_URL/$fileId?uploadType=media", content)
+
+    private fun rename(accessToken: String, fileId: String, name: String) =
+        patch(accessToken, "$DRIVE_FILES_URL/$fileId", JSONObject().put("name", name).toString())
+
+    private fun patch(accessToken: String, url: String, content: String) {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "PATCH"
             doOutput = true
             setRequestProperty("Authorization", "Bearer $accessToken")
@@ -246,15 +284,20 @@ class DriveBackupManager(private val context: Context) {
         return sb.toString().toByteArray(Charsets.UTF_8)
     }
 
-    /** Reads the response body on success, or throws with the server's
-     * error body included so failures surface something diagnosable
-     * instead of a bare HTTP status code. */
+    /** Google Drive was reached, and answered with an error. */
+    private class Refused(message: String) : IOException(message)
+
+    /** Reads the response body on success, or throws [Refused] with what
+     * the server says went wrong ("The user's Drive storage quota has been
+     * exceeded."), so failures surface something diagnosable instead of a
+     * bare HTTP status code. */
     private fun HttpURLConnection.readBodyOrThrow(): String {
         val code = responseCode
         val stream = if (code in 200..299) inputStream else errorStream
         val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
         if (code !in 200..299) {
-            throw IOException("Drive request failed ($code): $text")
+            val why = try { JSONObject(text).getJSONObject("error").getString("message") } catch (e: JSONException) { text }
+            throw Refused("${why.trim()} (code $code)")
         }
         return text
     }

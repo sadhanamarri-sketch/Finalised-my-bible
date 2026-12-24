@@ -2024,18 +2024,46 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     did, coming down as the bar began to draw in. Its place now goes by the bar's own movement: over it until
     it has left the middle, then down; up again before it's back; and up and down with ⌃'s row. Next chapter
     waits for the bar to have gone, and Undo goes with a reading stopped. Checked frame by frame on the real pill.
-74. **Reviewed 24 Dec, nothing built yet.** **The whole app looked over.** "Deeply evaluate the app .. check for any gaps or
-    any improvement required like downloading in the background ... signing in earlier than in settings, notifications
-    permission earlier etc along with UI, animations". Findings and the order proposed: [APP_REVIEW.md](APP_REVIEW.md).
+74. **Reviewed 24 Dec; the sign-in page (75) and four backup faults done.** **The whole app looked over.**
+    "Deeply evaluate the app .. check for any gaps or any improvement required like downloading in the
+    background ... signing in earlier than in settings, notifications permission earlier etc along with UI,
+    animations". Findings and the order proposed: [APP_REVIEW.md](APP_REVIEW.md).
 
-75. **Preview sent 24 Dec, to choose.** **A sign-in page at the first opening.** "make a preview of sign-in page with logo
-    and everything" (from 74: signing in sooner than in Settings).
-    *Drawn, two looks, the same words and buttons:* (A, recommended) the cross and book large in the middle, on the
-    icon's own light from the top left (#CB5A22 down to #1D120E), "My Bible" under it; (B) Verse Scroll's sunset
-    (light-1472120435266), small logo and name at the top, Psalm 119:105 in the sky, the rest on the dark ground.
-    *Says:* "Sign in to keep your notes, highlights and progress safe, even if you change phones." and "They're saved
-    in your own Google Drive. The app can't see your other files." Then Google's white button, as Google draws it,
-    and Not now. True of the backup today: notes, tags, highlights, studied verses, saved words and word links; not
-    settings or the place being read.
-    *For the build:* the icon is only a 432 px picture, so A's cross and book were traced from it into shapes. New
-    installs only; signed in, it looks for a backup and offers to bring it back. After the backup fixes (B1 to B6).
+75. **Built 24 Dec, to try on a phone.** **A sign-in page at the first opening.** "make a preview of sign-in
+    page with logo and everything" (from 74: signing in sooner than in Settings), then "go with the logo one".
+    *Drawn, two looks, the same words and buttons:* (A, recommended) the cross and book large in the middle,
+    on the icon's own light from the top left (#CB5A22 down to #1D120E), "My Bible" under it; (B) Verse
+    Scroll's sunset (light-1472120435266), small logo and name at the top, Psalm 119:105 in the sky, the rest
+    on the dark ground.
+    *Says:* "Sign in to keep your notes, highlights and progress safe, even if you change phones." and
+    "They're saved in your own Google Drive. The app can't see your other files." Then Google's white button,
+    as Google draws it, and Not now. True of the backup today: notes, tags, highlights, studied verses, saved
+    words and word links; not settings or the place being read.
+    *Built, look A* (`ui/SignInFlow.kt` for the steps, `ui/screens/SignInScreen.kt`). A new install opens with
+    it, once; people who have the app already don't get it, and Settings' "Sign in to Google Drive" opens the
+    same page. The cross and book are drawn as shapes on the icon's own edges (`logo_mark.xml`), within half a
+    pixel of it at 432 px.
+    *Signed in*, it looks in their Google Drive. A backup there: "Welcome back", its date and what's in it,
+    and "Bring it back" or "Not now" (left where it is, and the daily backup left off, which would bring it
+    back all the same). None: "You're all set". Brought back or none there, the daily backup is on from then,
+    and the last step says so. Refusing Google Drive, no internet, and Google Drive saying no each have their
+    own words, a button to try again and a way past. Google's accounts closed without choosing says nothing.
+    The tour's question comes after the page is gone, and not at all with a backup brought back.
+    *Backup faults put right with it* (APP_REVIEW B2, B3, B4, B6): "Back up" and the daily backup are now one
+    (`BibleRepository.backUpTo`): nothing goes up over a copy that couldn't be fetched, and one that can't be
+    read is renamed in Drive, not replaced. Google's permission page, refused, doesn't come straight back.
+    *And found on the way* (the daily backup would have repeated each one every day): a highlight color
+    renamed twice went back to its earlier name; a renamed tag's old name came back; a tag's cleared
+    description too. A word, tag or studied verse taken off, backed up, then put on again was left out on a
+    new phone: what the backup holds now comes back whatever it says was once deleted, and only what was
+    deleted on this phone stays deleted. The app and the daily backup share one copy of the lists (they each
+    had their own, and wrote over the other's changes). Notes brought back while the Bible is still
+    downloading wait for all of it before their verses are worked out.
+    *Checked here:* unit tests for the steps, the backup's rules and the words; and, with Robolectric (added
+    for that alone, not kept), the page drawn in every step, on a small phone, a tablet, sideways and with the
+    largest text; the whole app opened as a new install, to Google's page and back, from Settings, and as a
+    screen reader finds it; and everything backed up from one "phone" and brought back on another, the same.
+    *Only on a phone:* choosing an account, Google Drive's own permission page, and a real backup coming back.
+    For those outside the test accounts to sign in, the app's sign-in screen in Google Cloud has to be
+    published ("In production"), and the release key's fingerprint added.
+    *Left:* Google's newer sign-in method (APP_REVIEW B8).

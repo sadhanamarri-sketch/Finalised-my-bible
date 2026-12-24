@@ -44,6 +44,7 @@ import com.example.mybible.ui.components.BOOK_CHAPTER_COUNTS
 import com.example.mybible.foundBy
 import com.example.mybible.within
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount
+import com.google.android.gms.common.api.CommonStatusCodes
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -139,7 +140,7 @@ private const val AFTER_FIRST_PAGE_MS = 500L
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val repository = BibleRepository(application)
+    private val repository = BibleRepository.getInstance(application)
     private val appContext: Application = application
     private val driveBackupManager = DriveBackupManager(application)
 
@@ -3987,8 +3988,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isDriveSyncing = MutableStateFlow(false)
     val isDriveSyncing: StateFlow<Boolean> = _isDriveSyncing.asStateFlow()
 
-    private val _lastDriveBackupAt = MutableStateFlow(repository.getLastDriveBackupAt())
-    val lastDriveBackupAt: StateFlow<Long> = _lastDriveBackupAt.asStateFlow()
+    val lastDriveBackupAt: StateFlow<Long> = repository.lastDriveBackupAt
 
     private val _lastDriveRestoreAt = MutableStateFlow(repository.getLastDriveRestoreAt())
     val lastDriveRestoreAt: StateFlow<Long> = _lastDriveRestoreAt.asStateFlow()
@@ -4033,22 +4033,57 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * Activity calls this to get the [Intent] to launch. */
     fun getDriveSignInIntent(): Intent = driveBackupManager.getSignInIntent()
 
+    /** Back from Google's page of accounts, opened from the sign-in page (see [signIn]). */
     fun handleDriveSignInResult(data: Intent?) {
         when (val result = driveBackupManager.signInResultFromIntent(data)) {
             is DriveBackupManager.SignInResult.Success -> {
                 _driveAccount.value = result.account
-                _backupStatusMessage.value = "Signed in as ${result.account.email ?: "Google account"}"
+                signIn.signedIn()
             }
-            is DriveBackupManager.SignInResult.Failure -> {
-                _driveAccount.value = null
-                // Surfacing the raw status code/message here (rather than a
-                // flat "cancelled") is deliberate — a status 10
-                // (DEVELOPER_ERROR) means the OAuth client in Google Cloud
-                // Console doesn't match this app's package name + signing
-                // certificate SHA-1, which looks identical to a user
-                // cancelling unless this is visible.
-                _backupStatusMessage.value = "Google sign-in failed: ${result.message} (code ${result.statusCode})"
+            is DriveBackupManager.SignInResult.Cancelled -> signIn.notSignedIn(null)
+            is DriveBackupManager.SignInResult.Failure -> signIn.notSignedIn(
+                // The code is shown on purpose: 10 means the app's package name and signing certificate
+                // don't match what's registered in Google Cloud Console.
+                if (result.statusCode == CommonStatusCodes.NETWORK_ERROR) "No internet. Check the connection and try again."
+                else "Google sign-in didn\u2019t work: ${result.message} (code ${result.statusCode})"
+            )
+        }
+    }
+
+    /**
+     * The sign-in page: on a new install's first opening, before the tour's offered (see [tourMode]), and from
+     * Settings' "Sign in to Google Drive".
+     */
+    val signIn = SignInFlow(viewModelScope, object : SignInFlow.App {
+        override suspend fun download(): DriveBackupManager.RestoreResult =
+            _driveAccount.value?.let { driveBackupManager.downloadBackup(it) }
+                ?: DriveBackupManager.RestoreResult.Failure("Not signed in")
+
+        override suspend fun summaryOf(backup: String) = repository.summaryOfBackup(backup)
+
+        override suspend fun bringBack(backup: String) {
+            repository.importFromBackup(backup)
+            driveRestored()
+        }
+
+        override fun backUpDaily() = setAutoBackupEnabled(true)
+
+        override fun answered(firstOpening: Boolean, broughtBack: Boolean) {
+            if (!firstOpening) return
+            repository.setSignInOffered()
+            // With their notes back, they know the app: no tour offered (it's in Settings).
+            if (broughtBack) {
+                _tourMode.value = TourMode.NONE
+                repository.setFirstLaunchCompleted()
             }
+        }
+    })
+
+    init {
+        if (repository.isFirstLaunch() && !repository.wasSignInOffered()) {
+            signIn.open(firstOpening = true)
+            // Signed in on the page already, and the app closed before it was done.
+            if (_driveAccount.value != null) signIn.signedIn()
         }
     }
 
@@ -4097,7 +4132,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * merged them in first. Restore already merges (see
      * [BibleRepository.importFromBackup]); this makes backup use the exact
      * same merge on the way up, so the two devices actually converge
-     * instead of whichever backs up last winning outright. */
+     * instead of whichever backs up last winning outright. Nothing's uploaded
+     * over a copy that couldn't be looked at (see [BibleRepository.backUpTo]). */
     fun backupToDrive(onNeedsConsent: (Intent) -> Unit) {
         val account = _driveAccount.value ?: run {
             _backupStatusMessage.value = "Sign in to Google Drive first"
@@ -4105,46 +4141,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             _isDriveSyncing.value = true
-            when (val downloadResult = driveBackupManager.downloadBackup(account)) {
-                is DriveBackupManager.RestoreResult.Success -> {
-                    try {
-                        repository.importFromBackup(downloadResult.json)
-                    } catch (e: Exception) {
-                        // Remote copy is unreadable (corrupt/foreign
-                        // format) — proceed with a local-only backup
-                        // rather than blocking the whole operation on it.
-                    }
-                }
-                is DriveBackupManager.RestoreResult.NeedsConsent -> {
-                    onNeedsConsent(downloadResult.intent)
-                    _isDriveSyncing.value = false
-                    return@launch
-                }
-                is DriveBackupManager.RestoreResult.NotFound -> {
-                    // Nothing remote yet — this is the first backup, no merge needed.
-                }
-                is DriveBackupManager.RestoreResult.Failure -> {
-                    // Couldn't reach Drive to check the remote copy at all.
-                    // Still proceed and upload local state rather than
-                    // blocking the backup entirely on a transient network
-                    // failure at just this one step.
-                }
-            }
-
-            val json = repository.exportBackupJson()
-            when (val result = driveBackupManager.uploadBackup(account, json)) {
-                is DriveBackupManager.BackupResult.Success -> {
-                    val now = System.currentTimeMillis()
-                    repository.setLastDriveBackupAt(now)
-                    _lastDriveBackupAt.value = now
-                    _backupStatusMessage.value = "Backed up to Google Drive"
-                }
+            when (val result = repository.backUpTo(driveBackupManager.backupOf(account))) {
+                is DriveBackupManager.BackupResult.Success -> _backupStatusMessage.value = "Backed up to Google Drive"
                 is DriveBackupManager.BackupResult.NeedsConsent -> onNeedsConsent(result.intent)
                 is DriveBackupManager.BackupResult.Failure -> _backupStatusMessage.value =
                     "Drive backup failed: ${result.message}"
             }
             _isDriveSyncing.value = false
         }
+    }
+
+    private fun driveRestored() {
+        val now = System.currentTimeMillis()
+        repository.setLastDriveRestoreAt(now)
+        _lastDriveRestoreAt.value = now
+    }
+
+    /** Google Drive's permission was refused, on the page a backup or restore opened. */
+    fun driveNotAllowed() {
+        _backupStatusMessage.value = "Google Drive wasn\u2019t allowed, so nothing was backed up or restored"
     }
 
     /** Restores from Google Drive's appdata folder, merging into whatever
@@ -4161,9 +4176,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 is DriveBackupManager.RestoreResult.Success -> {
                     try {
                         val importResult = repository.importFromBackup(result.json)
-                        val now = System.currentTimeMillis()
-                        repository.setLastDriveRestoreAt(now)
-                        _lastDriveRestoreAt.value = now
+                        driveRestored()
                         _backupStatusMessage.value = "Restored from Drive: ${importResult.notesAdded} new notes, " +
                             "${importResult.notesUpdated} updated, ${importResult.highlightsAdded} new highlights, " +
                             "${importResult.savedWordsAdded} new saved words, ${importResult.wordLinksAdded} new word links, " +

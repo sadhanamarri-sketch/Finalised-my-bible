@@ -22,6 +22,7 @@ the audio service were read through; the Reader, Verse Scroll, Notes and Search 
 from about 41 MB to about 70 MB before any shrinking (see E2). It removes 1 to 5, 7 and 8, and most of 6.
 
 ## B. Notes and backup
+*Done 24 Dec with the sign-in page (backlog 75): 2, 3, 4 and 6.*
 1. **Android's own backup probably isn't working.** Its limit is 25 MB an app, and the Bible database (about
    108 MB) isn't left out, so notes likely aren't backed up either. Leave `my_bible.db` out.
 2. **Drive's permission screen comes back when refused.** `driveConsentLauncher` tries again whatever was answered.
@@ -45,7 +46,7 @@ from about 41 MB to about 70 MB before any shrinking (see E2). It removes 1 to 5
 
 ## D. Welcome, looks and movement
 1. **No setup.** First launch is only "quick tour or everything?". Proposed, each step skippable: looks and Telugu,
-   sign in and restore, reminders (asking permission there).
+   sign in and restore (done 24 Dec, backlog 75), reminders (asking permission there).
 2. **Skip on the short tour still says "That's the essentials!"**
 3. **The tour leaves out Verse Scroll and reading aloud.** Back during it isn't handled.
 4. **No "follow the phone" theme**; the app always starts dark.
@@ -70,6 +71,6 @@ Notes save as they're written; reading aloud handles calls, unplugged headphones
 Undo; backups merge and remember deletions; most text contrast is good, and Classic Dark's all is.
 
 ## Order proposed
-1. Data inside the app (A). 2. Backup fixes (B1 to B6). 3. Welcome steps with the new sign-in, and reminders
-(B8, C, D1 to D3).
+1. Data inside the app (A). 2. The backup fixes left (B1, B5). 3. The welcome steps left, the new sign-in method, and
+reminders (B8, C, D1 to D3).
 4. Looks and accessibility (D4 to D12). 5. Release (E), sooner if it's going on Play.

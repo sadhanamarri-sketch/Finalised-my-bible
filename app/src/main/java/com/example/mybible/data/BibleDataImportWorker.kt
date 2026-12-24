@@ -40,7 +40,7 @@ class BibleDataImportWorker(
 
     override suspend fun doWork(): Result {
         setForeground(createForegroundInfo())
-        val repository = BibleRepository(applicationContext)
+        val repository = BibleRepository.getInstance(applicationContext)
         when {
             inputData.getBoolean(KEY_FORCE_GREEK_HEBREW_REIMPORT, false) ->
                 repository.dataInitializer.forceReimportGreekAndHebrew()

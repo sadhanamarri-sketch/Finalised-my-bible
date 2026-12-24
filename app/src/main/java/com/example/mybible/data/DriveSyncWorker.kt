@@ -11,9 +11,8 @@ import androidx.work.Constraints
 import java.util.concurrent.TimeUnit
 
 /**
- * Daily background counterpart to [MainViewModel.backupToDrive] — same
- * download-merge-upload flow (see that function's doc for why the merge
- * happens before uploading), but silent: it can't launch UI, so if Drive
+ * Daily background counterpart to [MainViewModel.backupToDrive] — the same
+ * [BibleRepository.backUpTo], but silent: it can't launch UI, so if Drive
  * needs the user to (re-)consent to the appdata scope, this run just does
  * nothing and the next scheduled run tries again. The manual "Back up" /
  * "Restore" buttons in Settings remain the way to resolve a stuck consent
@@ -29,7 +28,7 @@ class DriveSyncWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        val repository = BibleRepository(applicationContext)
+        val repository = BibleRepository.getInstance(applicationContext)
         val driveBackupManager = DriveBackupManager(applicationContext)
 
         // Respect the toggle even if a stale periodic request somehow
@@ -41,39 +40,10 @@ class DriveSyncWorker(
         val account = driveBackupManager.getLastSignedInAccount()
             ?: return Result.success() // Not signed in — nothing to do, not an error.
 
-        val downloadResult = driveBackupManager.downloadBackup(account)
-        when (downloadResult) {
-            is DriveBackupManager.RestoreResult.Success -> {
-                try {
-                    repository.importFromBackup(downloadResult.json)
-                } catch (e: Exception) {
-                    // Remote copy unreadable — proceed with a local-only
-                    // backup rather than failing the whole sync on it.
-                }
-            }
-            is DriveBackupManager.RestoreResult.NeedsConsent -> {
-                // Can't show the consent dialog from the background.
-                // Retry on the next scheduled run.
-                return Result.success()
-            }
-            is DriveBackupManager.RestoreResult.NotFound -> {
-                // First backup ever for this account — no merge needed.
-            }
-            is DriveBackupManager.RestoreResult.Failure -> {
-                // Couldn't reach Drive for the pre-upload merge check.
-                // Let WorkManager retry with backoff rather than silently
-                // uploading over a remote copy we never actually checked.
-                return Result.retry()
-            }
-        }
-
-        val json = repository.exportBackupJson()
-        return when (val result = driveBackupManager.uploadBackup(account, json)) {
-            is DriveBackupManager.BackupResult.Success -> {
-                repository.setLastDriveBackupAt(System.currentTimeMillis())
-                Result.success()
-            }
-            is DriveBackupManager.BackupResult.NeedsConsent -> Result.success() // retry next scheduled run
+        return when (repository.backUpTo(driveBackupManager.backupOf(account))) {
+            is DriveBackupManager.BackupResult.Success -> Result.success()
+            // Its permission page can't be shown from here. The next day's run tries again.
+            is DriveBackupManager.BackupResult.NeedsConsent -> Result.success()
             is DriveBackupManager.BackupResult.Failure -> Result.retry()
         }
     }

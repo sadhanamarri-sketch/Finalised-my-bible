@@ -1,5 +1,7 @@
 package com.example.mybible.data
 
+import com.example.mybible.model.HIGHLIGHT_COLOR_DEFS
+import com.example.mybible.model.HighlightColorDef
 import com.example.mybible.model.HighlightItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -111,5 +113,21 @@ class HighlightsTest {
         // The oldest (Promise) gives way; the rest keep their order.
         assertEquals(listOf(prayer, comfort, praise), colors(merged))
         assertEquals(1, added)
+    }
+
+    @Test
+    fun aColorsNameIsTheBackupsWhenRestoring() {
+        val backup = listOf(HighlightColorDef("Hope", promise), HighlightColorDef("Red", "#FF0000"))
+        // A color the app no longer has is left out.
+        assertEquals(mapOf(promise to "Hope"), mergeColorNames(mapOf(promise to "Promise"), backup, phoneWins = false))
+        // The usual names aren't anyone's choice.
+        assertEquals(emptyMap<String, String>(), mergeColorNames(emptyMap(), HIGHLIGHT_COLOR_DEFS, phoneWins = false))
+    }
+
+    @Test
+    fun aColorRenamedHereKeepsItsNameInABackupGoingUp() {
+        val backup = listOf(HighlightColorDef("Hope", promise), HighlightColorDef("Amen", prayer))
+        val merged = mergeColorNames(mapOf(promise to "Promise"), backup, phoneWins = true)
+        assertEquals(mapOf(promise to "Promise", prayer to "Amen"), merged)
     }
 }
