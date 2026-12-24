@@ -31,7 +31,12 @@ from about 41 MB to about 70 MB before any shrinking (see E2). It removes 1 to 5
 5. **"Export file" says nothing**, saved or failed.
 6. **Cancelling sign-in shows an error with a code.**
 7. App settings (theme, sizes, reminders) aren't in the backup.
-8. Google has deprecated this sign-in method and scheduled its removal; move to AuthorizationClient.
+8. **The sign-in method is the old one** (`GoogleSignIn`). Google took it out of its sign-in library in version
+   22.0.0; the app is on 21.2.0, which still has it, so it works but the library can't be updated. The new way is
+   in two parts: AuthorizationClient for permission to use Drive (all the backup needs), and Credential Manager for
+   who's signed in (AuthorizationClient doesn't give the email that Settings shows). AuthorizationClient can be had
+   without a screen open, as the daily backup needs, and gives a token without asking again once allowed; not tried
+   yet. Only `DriveBackupManager` and `MainViewModel` use the old one.
 
 ## C. Notifications and reminders
 1. **Refused permission, reminders still show as on**, and nothing ever arrives. Say so, with a button to phone settings.
@@ -65,5 +70,6 @@ Notes save as they're written; reading aloud handles calls, unplugged headphones
 Undo; backups merge and remember deletions; most text contrast is good, and Classic Dark's all is.
 
 ## Order proposed
-1. Data inside the app (A). 2. Backup fixes (B1 to B6). 3. Welcome steps and reminders (C, D1 to D3).
+1. Data inside the app (A). 2. Backup fixes (B1 to B6). 3. Welcome steps with the new sign-in, and reminders
+(B8, C, D1 to D3).
 4. Looks and accessibility (D4 to D12). 5. Release (E), sooner if it's going on Play.
