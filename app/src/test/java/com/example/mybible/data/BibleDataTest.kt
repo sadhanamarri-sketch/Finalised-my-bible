@@ -1,5 +1,7 @@
 package com.example.mybible.data
 
+import com.example.mybible.search.BibleIndex
+import com.example.mybible.search.SearchLexicon
 import com.example.mybible.ui.components.BIBLE_BOOKS
 import com.example.mybible.ui.components.BOOK_CHAPTER_COUNTS
 import kotlinx.serialization.json.Json
@@ -105,6 +107,26 @@ class BibleDataTest {
         assertNull(bible.chapter("Genesis", 1, withTelugu = false).first().greekWords)
     }
 
+    // Search has its own list of the verses each Greek and Hebrew word is in (tools/search): it says the same.
+    @Test
+    fun searchHasTheWordsInTheSameVerses() {
+        val lexicon = SearchLexicon.load { name -> File("src/main/assets/search/$name").inputStream() }
+        val verses = HashMap<String, MutableSet<Int>>()
+        for ((book, chapter, _) in chapters()) {
+            val words = bible.greekWords(book, chapter).mapValues { (_, words) -> words.map { it.strongs } } +
+                bible.hebrewWords(book, chapter).mapValues { (_, words) -> words.map { it.strongs } }
+            // (A psalm's title, verse 0, isn't searched; two people of a name, H2148V and H2148v, are one there.)
+            for ((verse, numbers) in words - 0) for (number in numbers.filterNotNull()) {
+                verses.getOrPut(number.uppercase()) { HashSet() } += BibleIndex.packRef(BIBLE_BOOKS.indexOf(book), chapter, verse)
+            }
+        }
+        val known = verses.filterKeys { lexicon.original(it) != null }
+        assertTrue(known.size > 0.99 * verses.size)
+        assertEquals(emptyList<String>(), known.filter { (number, at) -> lexicon.original(number)!!.verses.toSet() != at }.map { it.key })
+        // "Refreshing": newer Bibles have it in Acts 3:20.
+        assertEquals(listOf(BibleIndex.packRef(BIBLE_BOOKS.indexOf("Acts"), 3, 19)), lexicon.original("G0403")!!.verses.toList())
+    }
+
     @Test
     fun linksGoToVersesThereAre() {
         var links = 0
@@ -133,6 +155,9 @@ class BibleDataTest {
         assertTrue(bible.lexicon("H7225G")!!.gloss.contains("beginning"))
         // Two words of one number.
         assertFalse(bible.lexicon("G0001G") == bible.lexicon("G0001H"))
+        // Two people of one name: the prophet, and a man of Nehemiah's time.
+        assertTrue(bible.lexicon("H2148v")!!.definition.startsWith("A prophet"))
+        assertTrue(bible.lexicon("H2148V")!!.definition.startsWith("A man"))
         // A number, or a sense of it, without an entry of its own: the number's first.
         assertEquals(bible.lexicon("H0430G"), bible.lexicon("H0430J"))
         assertEquals(bible.lexicon("G0001G"), bible.lexicon("G0001"))

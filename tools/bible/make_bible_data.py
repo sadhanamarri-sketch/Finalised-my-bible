@@ -440,8 +440,9 @@ def strongs(folder):
             number = re.match(r"[GH]\d+[A-Za-z]*", cells[0])
             if len(cells) < 8 or not number or number[0][0] != letter:
                 continue
-            own = (re.match(r"[GH]\d+[A-Za-z]*", cells[1]) or number)[0].upper()
-            assert own[0] == letter and re.fullmatch(r"[GH]\d{4,5}[A-Z]?", own), own
+            # (A name more than twenty people have goes on after Z with small letters: H2148v is the prophet Zechariah.)
+            own = (re.match(r"[GH]\d+[A-Za-z]*", cells[1]) or number)[0]
+            assert own not in entries and own[0] == letter and re.fullmatch(r"[GH]\d{4,5}[A-Za-z]?", own), own
             entries[own] = [own, *cells[3:6], dictionary_text(cells[6], credits), dictionary_text(cells[7], credits)]
     for number, own in SAME_WORD.items():
         assert number not in entries, number

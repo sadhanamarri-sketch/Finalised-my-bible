@@ -193,7 +193,9 @@ print(f"{len(modern_lines)} modern wording entries", file=sys.stderr)
 # ---- Greek and Hebrew words: where they occur, what they mean, how the KJV renders them ----
 # Keyed by STEPBible's sense-level number (dStrong): G0863H is aphiemi where it means "forgive",
 # G0863G where it means "leave". The app's search treats each sense as its own word.
-REF = re.compile(r"^([0-9A-Za-z]+)\.(\d+)\.(\d+)(?:\([^)]*\))?#(\d+)=(\S*)$")
+# A word's place: its verse, where other Bibles have it if that's elsewhere ([] the King James, () the Hebrew or
+# Nestle-Aland, {} others), its number in the verse, and which Bibles' text has it.
+REF = re.compile(r"^([0-9A-Za-z]+)\.(\d+)\.(\d+)(?:\[(\d+)\.(\d+)\]|\{[^}]*\}|\([^)]*\))?#\d+=(\S*)$")
 DSTRONG = re.compile(r"^([HG])(\d+)([A-Za-z]?)$")
 # Hebrew letters' final forms, and Greek's final sigma, as the letter itself.
 FINAL_LETTERS = str.maketrans("\u05da\u05dd\u05df\u05e3\u05e5\u03c2", "\u05db\u05de\u05e0\u05e4\u05e6\u03c3")
@@ -238,9 +240,10 @@ def read_step_words(pattern, strongs_column):
             if not key:
                 continue
             forms_of_number.setdefault(key[:5], set()).add(script_key(spelled(cols[1], cell)))
-            if pattern.startswith("TAGNT") and not re.search("[NnKk]", m.group(5)):
+            if pattern.startswith("TAGNT") and not re.search("[NnKk]", m.group(6)):
                 continue  # a word only some other manuscripts have, not the KJV's
-            verses_of.setdefault(key, set()).add((BOOK_OF_STEP[m.group(1)], int(m.group(2)), int(m.group(3))))
+            verse = (m.group(4), m.group(5)) if m.group(4) else (m.group(2), m.group(3))
+            verses_of.setdefault(key, set()).add((BOOK_OF_STEP[m.group(1)], *map(int, verse)))
 
 
 def spelled(word, strongs):

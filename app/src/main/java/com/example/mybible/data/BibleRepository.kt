@@ -1140,9 +1140,10 @@ class BibleRepository private constructor(private val context: Context) {
     suspend fun getHebrewLexiconEntry(strongs: String?): LexiconLookupResult = lookUpStrongs(strongs, 'H')
 
     // By the number the word is tagged with, its letter included: two words that have nothing to do with each other
-    // can share a number (G0001G is the letter alpha, G0001H "ah!").
+    // can share a number (G0001G is the letter alpha, G0001H "ah!"). A small letter isn't its capital: H2148V is one
+    // Zechariah, H2148v another, the prophet.
     private suspend fun lookUpStrongs(strongs: String?, language: Char): LexiconLookupResult = withContext(Dispatchers.IO) {
-        val number = strongs?.trim()?.uppercase()?.takeIf { it.length > 1 && it[0] == language && it[1].isDigit() }
+        val number = strongs?.trim()?.takeIf { it.length > 1 && it[0] == language && it[1].isDigit() }
             ?: return@withContext LexiconLookupResult.NoStrongsNumber
         bible.lexicon(number)?.takeIf { it.definition.isNotBlank() || it.gloss.isNotBlank() }
             ?.let { LexiconLookupResult.Found(it) } ?: LexiconLookupResult.NotFound
