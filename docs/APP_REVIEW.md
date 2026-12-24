@@ -49,6 +49,7 @@ from about 41 MB to about 70 MB before any shrinking (see E2). It removes 1 to 5
 3. Phones that put apps to sleep (Samsung) can stop reminders and the daily backup. A short help note.
 
 ## D. Welcome, looks and movement
+*1 to 3: what's left is drawn, to choose from (backlog 78).*
 1. **No setup.** First launch is only "quick tour or everything?". Proposed, each step skippable: looks and Telugu,
    sign in and restore (done 24 Dec, backlog 75), reminders (done 24 Dec, backlog 77). Left: looks and Telugu.
 2. **Skip on the short tour still says "That's the essentials!"**

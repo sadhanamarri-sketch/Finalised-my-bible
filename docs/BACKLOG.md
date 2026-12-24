@@ -2125,3 +2125,24 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     ordinary phone, but for "Next" on its last step; on a very small one its logo is a little lower.
     *Only on a phone:* Android's own question and settings pages, reminders arriving through a day, and Samsung's
     sleep.
+
+78. **Drawn 24 Dec, to choose.** **The rest of the welcome: the look, Telugu and the tour** (from 74: APP_REVIEW D1 to
+    D3). "next pending item".
+    *Now:* the pages a new install opens with end in a question, "quick tour or everything?". Nothing asks how they'd
+    like to read: it's Classic Dark, in English. The tour's 6 stops leave out reading aloud and Verse Scroll, and never
+    say where a page is opened from, while its card covers the bar that opens them. The first one says to tap the book
+    name "at the top", where nothing happens; it's the name in the bar that opens the list.
+    *Drawn, two looks* of "How would you like to read?" (the five looks, the text's size, Telugu under each verse):
+    (A, recommended) a sheet over the Reader itself, on Genesis 1, which changes with each tap. Its buttons, Show me
+    around and Start reading, take the place of the tour's question, so there's no step more than now.
+    (B) a page of its own, like the sign-in and reminders pages, with a verse to look at; the tour's question stays.
+    *Telugu, to agree:* the app opens in English every time (decided 15 Oct). Proposed: turned on here or in Settings,
+    it's kept from one opening to the next; అ in the bar is for the moment, as now. Nobody else's app changes.
+    *The tour, drawn:* the same sheet, a stop at a time, each with where to find it ("Find it in ≡ › Read aloud").
+    Seven stops: Reading, Tap a verse, Read aloud, Verse Scroll, Search, Highlights and notes (one for the two),
+    Settings. Verse Scroll's is on Psalm 23:1, and its own first-time tip waits for the reader's first visit. The full
+    tour, from Settings, has the new stops too.
+    *With it:* the first stop's words; Skip without "That's the essentials!"; the phone's Back goes a stop back, and
+    from the first one out of the tour.
+    *Found on the way:* a backup doesn't hold the look, the text's size or the font, so someone coming back on a new
+    phone gets this step as well.
