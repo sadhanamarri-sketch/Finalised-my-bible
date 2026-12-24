@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -32,19 +34,24 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.example.mybible.model.ThemeMode
+import com.example.mybible.reminders.NotificationsOff
 import com.example.mybible.reminders.ReminderFrequency
 import com.example.mybible.reminders.ReminderScheduler
 import com.example.mybible.reminders.ReminderTheme
 import com.example.mybible.ui.MainViewModel
 import com.example.mybible.ui.NavTab
 import com.example.mybible.ui.components.BackTopBar
+import com.example.mybible.ui.components.DsNote
+import com.example.mybible.ui.components.DsNotice
 import com.example.mybible.ui.components.DsOutlineAccentButton
 import com.example.mybible.ui.components.DsSectionLabel
 import com.example.mybible.ui.components.DsSegmentedRow
 import com.example.mybible.ui.components.DsSizeAdjustRow
 import com.example.mybible.ui.components.DsSwitch
 import com.example.mybible.ui.components.DsToggleRow
+import com.example.mybible.ui.components.ReminderHour
 import com.example.mybible.ui.components.ReminderTimePickerDialog
 import com.example.mybible.ui.components.formatMinutesLabel
 import com.example.mybible.ui.components.ReadAloudSheet
@@ -91,6 +98,8 @@ fun SettingsScreen(
     viewModel: MainViewModel,
     onShowTour: () -> Unit,
     onToggleReminders: (Boolean) -> Unit = { viewModel.setRemindersEnabled(it) },
+    onAllowNotifications: () -> Unit = {},
+    onOpenAppPage: () -> Unit = {},
     onExportLocal: () -> Unit = {},
     onImportLocal: () -> Unit = {},
     onDriveSignIn: () -> Unit = {},
@@ -118,8 +127,13 @@ fun SettingsScreen(
     val reminderStartMinutes by viewModel.reminderStartMinutes.collectAsState()
     val reminderEndMinutes by viewModel.reminderEndMinutes.collectAsState()
     val reminderEnabledThemes by viewModel.reminderEnabledThemes.collectAsState()
-    var showStartTimePicker by remember { mutableStateOf(false) }
-    var showEndTimePicker by remember { mutableStateOf(false) }
+    var choosingHour by remember { mutableStateOf<ReminderHour?>(null) }
+    val notificationsOff by viewModel.notificationsOff.collectAsState()
+    val mayBePutToSleep by viewModel.mayBePutToSleep.collectAsState()
+    LifecycleResumeEffect(Unit) {
+        viewModel.checkPhoneSettings()
+        onPauseOrDispose { }
+    }
     var readAloudOpen by remember { mutableStateOf(false) }
 
     val driveAccount by viewModel.driveAccount.collectAsState()
@@ -406,23 +420,26 @@ fun SettingsScreen(
 
         // ---- Reminders ----
         DsSectionLabel("Reminders")
-        val startMinutesForSummary = reminderStartMinutes
-        val endMinutesForSummary = reminderEndMinutes
         DsToggleRow(
             label = "Reading reminders",
-            subLabel = if (startMinutesForSummary != null && endMinutesForSummary != null) {
-                val notificationsPerDay = (endMinutesForSummary - startMinutesForSummary) / (reminderFrequency.stepHours * 60) + 1
-                "$notificationsPerDay ${if (notificationsPerDay == 1) "nudge" else "nudges"} a day, " +
-                    "every ${reminderFrequency.stepHours}h from ${formatMinutesLabel(startMinutesForSummary)}\u2013" +
-                    "${formatMinutesLabel(endMinutesForSummary)}, pointing back to where you left off"
-            } else {
-                "Choose active hours below to turn these on"
-            },
+            subLabel = "${ReminderScheduler.slots(reminderStartMinutes, reminderEndMinutes, reminderFrequency).size} nudges a day, " +
+                "every ${reminderFrequency.stepHours}h from ${formatMinutesLabel(reminderStartMinutes)}\u2013" +
+                "${formatMinutesLabel(reminderEndMinutes)}, pointing back to where you left off",
             checked = remindersEnabled,
             onCheckedChange = onToggleReminders
         )
 
         if (remindersEnabled) {
+            if (notificationsOff != null) {
+                DsNotice(
+                    icon = Icons.Outlined.NotificationsOff,
+                    text = if (notificationsOff == NotificationsOff.ALL) "Notifications are off for My Bible, so reminders can\u2019t reach you."
+                        else "Reading reminders are off in your phone\u2019s settings, so they can\u2019t reach you.",
+                    button = "Allow notifications",
+                    onClick = onAllowNotifications,
+                    modifier = Modifier.padding(top = 10.dp)
+                )
+            }
             Spacer(modifier = Modifier.height(16.dp))
 
             Text(
@@ -450,14 +467,14 @@ fun SettingsScreen(
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = reminderStartMinutes?.let { formatMinutesLabel(it) } ?: "Select",
+                    text = formatMinutesLabel(reminderStartMinutes),
                     fontSize = 14.5.sp,
                     fontFamily = FontFamily.SansSerif,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
-                        .clickable { showStartTimePicker = true }
+                        .clickable { choosingHour = ReminderHour.START }
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 )
                 Text(
@@ -466,21 +483,15 @@ fun SettingsScreen(
                     fontFamily = FontFamily.SansSerif,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                // Disabled (no click, dimmed) until Start has a value —
-                // there's no valid End range to offer otherwise.
                 Text(
-                    text = reminderEndMinutes?.let { formatMinutesLabel(it) } ?: "Select",
+                    text = formatMinutesLabel(reminderEndMinutes),
                     fontSize = 14.5.sp,
                     fontFamily = FontFamily.SansSerif,
-                    color = if (reminderStartMinutes != null) MaterialTheme.colorScheme.onSurface
-                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
-                        .then(
-                            if (reminderStartMinutes != null) Modifier.clickable { showEndTimePicker = true }
-                            else Modifier
-                        )
+                        .clickable { choosingHour = ReminderHour.END }
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 )
             }
@@ -513,34 +524,34 @@ fun SettingsScreen(
                     )
                 }
             }
+
+            // Until it's done, and once the phone shows them at all.
+            if (notificationsOff == null && mayBePutToSleep) {
+                DsNote(
+                    text = "Not arriving? Some phones, like Samsung\u2019s, put apps to sleep. Set My Bible\u2019s Battery to " +
+                        "Unrestricted in the phone\u2019s settings.",
+                    modifier = Modifier.padding(top = 10.dp)
+                )
+                Text(
+                    text = "Open phone settings",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = FontFamily.SansSerif,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clickable(role = Role.Button, onClick = onOpenAppPage)
+                        .padding(vertical = 14.dp)
+                )
+            }
         }
 
-        if (showStartTimePicker) {
-            // Capped at WINDOW_END_MINUTES - MIN_GAP_MINUTES (5:00 PM) so a
-            // valid 4h+ End always exists within the 6am-9pm window,
-            // whatever Start ends up being.
-            val startOptions = generateSequence(ReminderScheduler.WINDOW_START_MINUTES) { it + ReminderScheduler.MINUTE_STEP }
-                .takeWhile { it <= ReminderScheduler.WINDOW_END_MINUTES - ReminderScheduler.MIN_GAP_MINUTES }
-                .toList()
+        choosingHour?.let { hour ->
             ReminderTimePickerDialog(
-                title = "Start time",
-                options = startOptions,
-                selectedMinutes = reminderStartMinutes,
-                onDismiss = { showStartTimePicker = false },
-                onSelect = { viewModel.setReminderStartMinutes(it) }
-            )
-        }
-        val startMinutesForEndPicker = reminderStartMinutes
-        if (showEndTimePicker && startMinutesForEndPicker != null) {
-            val endOptions = generateSequence(startMinutesForEndPicker + ReminderScheduler.MIN_GAP_MINUTES) { it + ReminderScheduler.MINUTE_STEP }
-                .takeWhile { it <= ReminderScheduler.WINDOW_END_MINUTES }
-                .toList()
-            ReminderTimePickerDialog(
-                title = "End time",
-                options = endOptions,
-                selectedMinutes = reminderEndMinutes,
-                onDismiss = { showEndTimePicker = false },
-                onSelect = { viewModel.setReminderEndMinutes(it) }
+                hour = hour,
+                startMinutes = reminderStartMinutes,
+                endMinutes = reminderEndMinutes,
+                onDismiss = { choosingHour = null },
+                onSelect = { if (hour == ReminderHour.START) viewModel.setReminderStartMinutes(it) else viewModel.setReminderEndMinutes(it) }
             )
         }
 

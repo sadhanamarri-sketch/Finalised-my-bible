@@ -2,6 +2,7 @@ package com.example.mybible.ui
 
 import android.app.Application
 import android.content.Intent
+import android.os.PowerManager
 import android.util.Log
 import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.AndroidViewModel
@@ -18,6 +19,8 @@ import com.example.mybible.data.BibleRepository
 import com.example.mybible.data.DriveBackupManager
 import com.example.mybible.data.DriveSyncWorker
 import com.example.mybible.data.Pronunciation
+import com.example.mybible.reminders.NotificationHelper
+import com.example.mybible.reminders.NotificationsOff
 import com.example.mybible.reminders.ReminderFrequency
 import com.example.mybible.reminders.ReminderScheduler
 import com.example.mybible.reminders.ReminderTheme
@@ -63,6 +66,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -1632,6 +1636,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // Notes saved before the verses named in a note counted as its verses (backlog 49).
             repository.addNamedVerses()
             repository.removeDownloadedBible()
+            // A phone that stops the app (Samsung's deep sleep, "Force stop") drops its alarms: set again, the
+            // reminders go on.
+            if (_remindersEnabled.value) withContext(Dispatchers.Default) { ReminderScheduler.scheduleAll(appContext) }
         }
 
         viewModelScope.launch {
@@ -2009,11 +2016,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _isBlurModeEnabled.value = false
     }
 
-    // Reading reminders. Actually turning notifications ON also needs the
-    // POST_NOTIFICATIONS runtime permission on Android 13+, which requires
-    // an Activity — that's requested by MainActivity, which calls this only
-    // once permission is granted (or immediately, on older Android where no
-    // such permission exists).
+    // Reading reminders. They can be on with the phone not showing the
+    // app's notifications: Settings says so (see notificationsOff), and
+    // they show once that's allowed. Asking the phone to is MainActivity's.
     private val _remindersEnabled = MutableStateFlow(ReminderScheduler.isEnabled(appContext))
     val remindersEnabled: StateFlow<Boolean> = _remindersEnabled.asStateFlow()
 
@@ -2035,15 +2040,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _reminderFrequency.value = frequency
     }
 
-    // Minutes-since-midnight, null until the user has actually picked a
-    // value — no silent 6am-9pm default (see ReminderScheduler.getStartMinutes's
-    // doc). End is re-synced after every start change since setStartMinutes
-    // may have cleared a now-too-close end time server-side.
+    // Minutes since midnight. A start too close to the end moves the end along.
     private val _reminderStartMinutes = MutableStateFlow(ReminderScheduler.getStartMinutes(appContext))
-    val reminderStartMinutes: StateFlow<Int?> = _reminderStartMinutes.asStateFlow()
+    val reminderStartMinutes: StateFlow<Int> = _reminderStartMinutes.asStateFlow()
 
     private val _reminderEndMinutes = MutableStateFlow(ReminderScheduler.getEndMinutes(appContext))
-    val reminderEndMinutes: StateFlow<Int?> = _reminderEndMinutes.asStateFlow()
+    val reminderEndMinutes: StateFlow<Int> = _reminderEndMinutes.asStateFlow()
 
     fun setReminderStartMinutes(startMinutes: Int) {
         ReminderScheduler.setStartMinutes(appContext, startMinutes)
@@ -2063,6 +2065,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ReminderScheduler.setThemeEnabled(appContext, theme, enabled)
         _reminderEnabledThemes.value = ReminderScheduler.getEnabledThemes(appContext)
     }
+
+    // What keeps the phone from showing the reminders, and whether it may put the app to sleep, which can keep them
+    // from being sent. Both are changed in the phone's settings, so a page that tells of them has them looked at
+    // each time it's in front (checkPhoneSettings).
+    private val _notificationsOff = MutableStateFlow<NotificationsOff?>(null)
+    val notificationsOff: StateFlow<NotificationsOff?> = _notificationsOff.asStateFlow()
+
+    private val _mayBePutToSleep = MutableStateFlow(false)
+    val mayBePutToSleep: StateFlow<Boolean> = _mayBePutToSleep.asStateFlow()
+
+    fun checkPhoneSettings() {
+        _notificationsOff.value = NotificationHelper.whatsOff(appContext)
+        _mayBePutToSleep.value =
+            appContext.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(appContext.packageName) == false
+        // Allowed there since.
+        if (reminders.step.value == RemindersStep.NOTIFICATIONS_OFF) reminders.remind()
+    }
+
+    /** The page offering the reminders, once a new install's sign-in page has gone. */
+    val reminders = RemindersFlow(object : RemindersFlow.App {
+        override fun notificationsOn() = NotificationHelper.whatsOff(appContext) == null
+        override fun turnOnReminders() = setRemindersEnabled(true)
+        override fun answered() = repository.setRemindersOffered()
+    })
 
     fun adjustFontSize(deltaSp: Int) {
         _fontSizeSp.value = (_fontSizeSp.value + deltaSp).coerceIn(15, 26)
@@ -4030,6 +4056,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 repository.setFirstLaunchCompleted()
             }
         }
+
+        override fun closed(firstOpening: Boolean) {
+            if (firstOpening) reminders.open()
+        }
     })
 
     init {
@@ -4037,6 +4067,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             signIn.open(firstOpening = true)
             // Signed in on the page already, and the app closed before it was done.
             if (_driveAccount.value != null) signIn.signedIn()
+        } else if (repository.wasSignInOffered() && !repository.wereRemindersOffered()) {
+            // The app closed on the reminders' page.
+            reminders.open()
         }
     }
 
@@ -4055,6 +4088,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * since the ViewModel shouldn't hold a `Uri`. */
     suspend fun exportBackupJson(): String = repository.exportBackupJson()
 
+    /** The file the reader chose has been written, or couldn't be. */
+    fun backupFileWritten(saved: Boolean) {
+        _backupStatusMessage.value = if (saved) "Backup file saved" else "The backup file couldn\u2019t be saved"
+    }
+
+    /** The file the reader chose couldn't be opened. */
+    fun backupFileNotRead() {
+        _backupStatusMessage.value = "Couldn\u2019t read that backup file"
+    }
+
     /** Restores from a backup JSON string (read from a SAF `OpenDocument`
      * result by the caller). */
     fun importFromBackupJson(jsonText: String) {
@@ -4067,7 +4110,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     "${result.savedWordsAdded} new saved words, ${result.wordLinksAdded} new word links, " +
                     "${result.colorsRelabeled} colors relabeled"
             } catch (e: Exception) {
-                _backupStatusMessage.value = "Couldn't read that backup file"
+                backupFileNotRead()
             }
         }
     }

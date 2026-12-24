@@ -1440,6 +1440,10 @@ class BibleRepository private constructor(private val context: Context) {
     fun wasSignInOffered(): Boolean = prefs.getBoolean("sign_in_offered", false)
     fun setSignInOffered() = prefs.edit().putBoolean("sign_in_offered", true).apply()
 
+    // The same for the page after it, which offers the reminders (see RemindersFlow).
+    fun wereRemindersOffered(): Boolean = prefs.getBoolean("reminders_offered", false)
+    fun setRemindersOffered() = prefs.edit().putBoolean("reminders_offered", true).apply()
+
     // Last successful Drive backup/restore timestamps, surfaced in Settings
     // so "Backup to Drive" doesn't feel like it vanished into a void.
     private val _lastDriveBackupAt = MutableStateFlow(prefs.getLong("last_drive_backup_at", 0L))

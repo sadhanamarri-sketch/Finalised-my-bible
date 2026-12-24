@@ -2,7 +2,9 @@ package com.example.mybible.ui.theme
 
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import com.example.mybible.model.ThemeMode
 
 // tertiary = Capacitor's "--gold" (uppercase section-label color in Display
@@ -154,12 +156,22 @@ fun MyBibleTheme(
     themeMode: ThemeMode = ThemeMode.CLASSIC_DARK,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when (themeMode) {
-        ThemeMode.PAPER -> PaperColorScheme
-        ThemeMode.SEPIA -> SepiaColorScheme
-        ThemeMode.LIGHT -> LightColorScheme
-        ThemeMode.DARK -> DarkColorScheme
-        ThemeMode.CLASSIC_DARK -> ClassicDarkColorScheme
+    val colorScheme = remember(themeMode) {
+        val scheme = when (themeMode) {
+            ThemeMode.PAPER -> PaperColorScheme
+            ThemeMode.SEPIA -> SepiaColorScheme
+            ThemeMode.LIGHT -> LightColorScheme
+            ThemeMode.DARK -> DarkColorScheme
+            ThemeMode.CLASSIC_DARK -> ClassicDarkColorScheme
+        }
+        // Short messages ("Backup file saved", and those with "Undo"): the page's ink and paper the
+        // other way round, and gold for what's tapped. Material's own are purple-gray.
+        val inkIsDark = scheme.onBackground.luminance() < 0.5f
+        scheme.copy(
+            inverseSurface = scheme.onBackground,
+            inverseOnSurface = scheme.background,
+            inversePrimary = if (inkIsDark) Color(0xFFD2A94F) else Color(0xFF6B5218)
+        )
     }
 
     MaterialTheme(

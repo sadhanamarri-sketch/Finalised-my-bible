@@ -13,7 +13,6 @@ private const val KEY_START_MINUTES = "reminders_start_minutes"
 private const val KEY_END_MINUTES = "reminders_end_minutes"
 private const val KEY_ENABLED_THEMES = "reminders_enabled_themes"
 private const val REQUEST_CODE_BASE = 78000
-private const val UNSET = -1
 
 /** How far apart notifications land within the active-hours window —
  *  replaces the old hardcoded "every 3 hours." */
@@ -26,9 +25,9 @@ enum class ReminderFrequency(val label: String, val stepHours: Int) {
 /**
  * Schedules the reading reminders. Originally matched the Capacitor app's
  * hourly `READING_REMINDER_HOURS`/`scheduleReadingReminders` (16/day);
- * reduced to a default of every 3 hours, 6am-9pm, to be less intrusive —
- * both the cadence (see [ReminderFrequency]) and the active-hours window
- * are now user-configurable in Settings instead of that fixed default.
+ * reduced to 4 a day, 8am-8pm, to be less intrusive — both the cadence
+ * (see [ReminderFrequency]) and the active-hours window are changed in
+ * Settings, and the window on the page that offers them (see RemindersFlow).
  *
  * These are normal scheduled notifications, not exact alarms — `setAndAllowWhileIdle`
  * still wakes the device from Doze, but Android is free to batch/delay delivery by
@@ -53,6 +52,10 @@ object ReminderScheduler {
     const val MINUTE_STEP = 30
     const val MIN_GAP_MINUTES = 4 * 60
 
+    // The window until another's chosen.
+    private const val FIRST_START_MINUTES = 8 * 60
+    private const val FIRST_END_MINUTES = 20 * 60
+
     // Used only for cancellation, so that changing the window or frequency
     // can't leave orphaned alarms self-rearming forever for a slot that's no
     // longer part of the current schedule. Covers every half-hour slot the
@@ -66,7 +69,9 @@ object ReminderScheduler {
 
     fun getFrequency(context: Context): ReminderFrequency {
         val stored = prefs(context).getString(KEY_FREQUENCY, null)
-        return ReminderFrequency.entries.find { it.name == stored } ?: ReminderFrequency.REGULAR
+        return ReminderFrequency.entries.find { it.name == stored }
+            // Regular was the first one while the hours still had to be chosen: it stays so for those who chose them.
+            ?: if (prefs(context).contains(KEY_START_MINUTES)) ReminderFrequency.REGULAR else ReminderFrequency.GENTLE
     }
 
     fun setFrequency(context: Context, frequency: ReminderFrequency) {
@@ -74,37 +79,35 @@ object ReminderScheduler {
         if (isEnabled(context)) scheduleAll(context)
     }
 
-    /** Minutes-since-midnight, or null if the user has never picked a start
-     *  time. Deliberately no silent 6am default — a brand-new user (or
-     *  anyone who hasn't configured this yet) sees an explicit "Select"
-     *  state in Settings rather than a guessed window nobody chose; see
-     *  [slotsMinutes], which schedules nothing until this is set. */
-    fun getStartMinutes(context: Context): Int? =
-        prefs(context).getInt(KEY_START_MINUTES, UNSET).takeIf { it != UNSET }
+    /** When the first one of the day comes, in minutes since midnight. */
+    fun getStartMinutes(context: Context): Int = prefs(context).getInt(KEY_START_MINUTES, FIRST_START_MINUTES)
 
-    /** Same as [getStartMinutes] but for the end time. Also cleared back to
-     *  null whenever [setStartMinutes] moves the start late enough that the
-     *  previously-chosen end no longer satisfies the 4-hour minimum gap —
-     *  forcing an explicit re-pick rather than silently keeping an
-     *  now-invalid window. */
-    fun getEndMinutes(context: Context): Int? =
-        prefs(context).getInt(KEY_END_MINUTES, UNSET).takeIf { it != UNSET }
+    /** When they end, in minutes since midnight: the last one comes then, or less than a step before. */
+    fun getEndMinutes(context: Context): Int =
+        prefs(context).getInt(KEY_END_MINUTES, maxOf(FIRST_END_MINUTES, getStartMinutes(context) + MIN_GAP_MINUTES))
 
-    fun setStartMinutes(context: Context, startMinutes: Int) {
-        val p = prefs(context)
-        val editor = p.edit().putInt(KEY_START_MINUTES, startMinutes)
-        val currentEnd = getEndMinutes(context)
-        if (currentEnd != null && currentEnd < startMinutes + MIN_GAP_MINUTES) {
-            editor.remove(KEY_END_MINUTES)
-        }
-        editor.apply()
+    /** The end moves along with a start less than [MIN_GAP_MINUTES] before it. */
+    fun setStartMinutes(context: Context, startMinutes: Int) =
+        setHours(context, startMinutes, maxOf(getEndMinutes(context), startMinutes + MIN_GAP_MINUTES))
+
+    fun setEndMinutes(context: Context, endMinutes: Int) = setHours(context, getStartMinutes(context), endMinutes)
+
+    private fun setHours(context: Context, startMinutes: Int, endMinutes: Int) {
+        prefs(context).edit()
+            .putInt(KEY_START_MINUTES, startMinutes)
+            .putInt(KEY_END_MINUTES, endMinutes)
+            // As it's been so far, chosen or not (see getFrequency).
+            .putString(KEY_FREQUENCY, getFrequency(context).name)
+            .apply()
         if (isEnabled(context)) scheduleAll(context)
     }
 
-    fun setEndMinutes(context: Context, endMinutes: Int) {
-        prefs(context).edit().putInt(KEY_END_MINUTES, endMinutes).apply()
-        if (isEnabled(context)) scheduleAll(context)
-    }
+    /** The times a start can be chosen from. */
+    fun startChoices(): List<Int> = (WINDOW_START_MINUTES..WINDOW_END_MINUTES - MIN_GAP_MINUTES step MINUTE_STEP).toList()
+
+    /** The times an end can be chosen from, when they start at [startMinutes]. */
+    fun endChoices(startMinutes: Int): List<Int> =
+        (startMinutes + MIN_GAP_MINUTES..WINDOW_END_MINUTES step MINUTE_STEP).toList()
 
     fun getEnabledThemes(context: Context): Set<ReminderTheme> {
         val stored = prefs(context).getStringSet(KEY_ENABLED_THEMES, null) ?: return ReminderTheme.entries.toSet()
@@ -126,16 +129,13 @@ object ReminderScheduler {
         prefs(context).edit().putStringSet(KEY_ENABLED_THEMES, current.map { it.name }.toSet()).apply()
     }
 
-    /** The actual minute-of-day slots notifications fire at today, derived
-     *  from the configured frequency + active-hours window. Empty until the
-     *  user has picked both a start and an end time (see [getStartMinutes]/
-     *  [getEndMinutes]) — nothing is scheduled on their behalf until then. */
-    fun slotsMinutes(context: Context): List<Int> {
-        val start = getStartMinutes(context) ?: return emptyList()
-        val end = getEndMinutes(context) ?: return emptyList()
-        val stepMinutes = getFrequency(context).stepHours * 60
-        return generateSequence(start) { it + stepMinutes }.takeWhile { it <= end }.toList()
-    }
+    /** The times of day, in minutes since midnight, they come at with this window and [frequency]. */
+    fun slots(startMinutes: Int, endMinutes: Int, frequency: ReminderFrequency): List<Int> =
+        (startMinutes..endMinutes step frequency.stepHours * 60).toList()
+
+    /** The times of day they come at as they're set now. */
+    fun slotsMinutes(context: Context): List<Int> =
+        slots(getStartMinutes(context), getEndMinutes(context), getFrequency(context))
 
     /** Persists the flag and (re)schedules or cancels the alarms to match. Does NOT request
      *  the POST_NOTIFICATIONS permission — that's the caller's job (needs an Activity). */

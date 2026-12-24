@@ -1,9 +1,13 @@
 package com.example.mybible
 
 import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -21,23 +25,24 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.mybible.audio.ReadAloudService
 import com.example.mybible.model.SavedWordItem
 import com.example.mybible.model.SavedWordLanguage
+import com.example.mybible.reminders.NotificationHelper
 import com.example.mybible.ui.MainViewModel
 import com.example.mybible.ui.NavTab
 import com.example.mybible.ui.ReaderPickMode
+import com.example.mybible.ui.RemindersStep
 import com.example.mybible.ui.SignInFlow
 import com.example.mybible.ui.SignInStep
 import com.example.mybible.ui.TourMode
@@ -46,7 +51,10 @@ import com.example.mybible.ui.screens.*
 import com.example.mybible.ui.theme.MyBibleTheme
 import com.example.mybible.ui.versescroll.VerseScrollScreen
 import com.example.mybible.widget.WidgetActionKeys
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -137,6 +145,55 @@ class MainActivity : ComponentActivity() {
         instantNavigationTo = tab
     }
 
+    // The phone's own question about notifications (Android 13 and later). It's put twice at most: after that, being
+    // asked changes nothing, and with settingsIfNotAsked the phone's settings are opened in its place.
+    private var settingsIfNotAsked = false
+    private val notificationsQuestion = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (!allowed && settingsIfNotAsked && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
+            openNotificationSettings()
+        }
+        notificationsAnswered()
+    }
+
+    /**
+     * Has the phone ask whether to show the app's notifications, if it's still to be asked. [orSettings]: when it
+     * isn't, its settings are where that's changed.
+     */
+    private fun askForNotifications(orSettings: Boolean) {
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED
+        ) {
+            // Refused once, it still asks; so a refusal now is an answer, not a question that never came.
+            settingsIfNotAsked = orSettings && !shouldShowRequestPermissionRationale(permission)
+            notificationsQuestion.launch(permission)
+        } else {
+            if (orSettings) openNotificationSettings()
+            notificationsAnswered()
+        }
+    }
+
+    private fun notificationsAnswered() {
+        viewModel.reminders.remind()
+        viewModel.checkPhoneSettings()
+    }
+
+    private fun openNotificationSettings() = openPhoneSettings(NotificationHelper.settingsPage(this), appPage())
+
+    /** The app's own page in the phone's settings, with its battery use. */
+    private fun appPage() = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+
+    /** Opens the first of these [pages] the phone has. */
+    private fun openPhoneSettings(vararg pages: Intent) {
+        for (page in pages) {
+            try {
+                return startActivity(page)
+            } catch (e: ActivityNotFoundException) {
+                // The next one.
+            }
+        }
+    }
+
     // Fires synchronously the moment this Activity loses the foreground —
     // unlike MainViewModel's ProcessLifecycleOwner observer (used for
     // study-time tracking), which debounces by ~700ms to ignore brief
@@ -162,16 +219,6 @@ class MainActivity : ComponentActivity() {
             val viewModel: MainViewModel = viewModel()
             val context = LocalContext.current
 
-            // POST_NOTIFICATIONS (Android 13+) is required for the reminder
-            // notifications to actually display; ReminderScheduler.setEnabled
-            // itself doesn't request it since that needs an Activity. Alarms
-            // still get scheduled either way — if permission is denied here,
-            // they'll just silently not show until the user grants it later
-            // (e.g. from system Settings), no re-toggle needed.
-            val notificationPermissionLauncher = rememberLauncherForActivityResult(
-                ActivityResultContracts.RequestPermission()
-            ) { _ -> viewModel.setRemindersEnabled(true) }
-
             val coroutineScope = rememberCoroutineScope()
 
             // ---- Backup & Sync: local file (SAF) + Google Drive ----
@@ -181,15 +228,19 @@ class MainActivity : ComponentActivity() {
             ) { uri ->
                 if (uri != null) {
                     coroutineScope.launch {
-                        val backupJson = viewModel.exportBackupJson()
-                        try {
-                            context.contentResolver.openOutputStream(uri)?.use { out ->
-                                out.write(backupJson.toByteArray(Charsets.UTF_8))
+                        val saved = try {
+                            val backup = viewModel.exportBackupJson()
+                            withContext(Dispatchers.IO) {
+                                // "wt", as with "w" an older, longer backup it's saved over can keep its end.
+                                checkNotNull(contentResolver.openOutputStream(uri, "wt")).use { it.write(backup.toByteArray()) }
                             }
+                            true
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
-                            // Nothing more actionable to do — the file picker itself
-                            // already handles permission/cancel cases before this runs.
+                            false
                         }
+                        viewModel.backupFileWritten(saved)
                     }
                 }
             }
@@ -200,12 +251,13 @@ class MainActivity : ComponentActivity() {
                 if (uri != null) {
                     coroutineScope.launch {
                         val text = try {
-                            context.contentResolver.openInputStream(uri)
-                                ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                            withContext(Dispatchers.IO) { contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } }
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             null
                         }
-                        if (text != null) viewModel.importFromBackupJson(text)
+                        if (text != null) viewModel.importFromBackupJson(text) else viewModel.backupFileNotRead()
                     }
                 }
             }
@@ -258,19 +310,10 @@ class MainActivity : ComponentActivity() {
                 })
             }
 
-            val onToggleReminders: (Boolean) -> Unit = onToggle@{ enabled ->
-                if (!enabled) {
-                    viewModel.setRemindersEnabled(false)
-                    return@onToggle
-                }
-                val needsRuntimePermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-                    PackageManager.PERMISSION_GRANTED
-                if (needsRuntimePermission) {
-                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                } else {
-                    viewModel.setRemindersEnabled(true)
-                }
+            // On whatever the phone answers: refused, Settings says they can't show, and they do once that's allowed.
+            val onToggleReminders: (Boolean) -> Unit = { enabled ->
+                viewModel.setRemindersEnabled(enabled)
+                if (enabled) askForNotifications(orSettings = false)
             }
 
             val themeMode by viewModel.themeMode.collectAsState()
@@ -429,6 +472,7 @@ class MainActivity : ComponentActivity() {
 
             // The page for signing in with Google, over everything (see SignInFlow). Null when it isn't up.
             val signInStep by viewModel.signIn.step.collectAsState()
+            val remindersStep by viewModel.reminders.step.collectAsState()
 
             MyBibleTheme(themeMode = themeMode) {
                 // Status/navigation bar icons default to the system's own
@@ -440,8 +484,9 @@ class MainActivity : ComponentActivity() {
                 // icon color from the *actual* resolved background every
                 // time the theme changes instead.
                 val view = LocalView.current
-                // The sign-in page is dark in every theme.
-                val isLightBackground = signInStep == null && MaterialTheme.colorScheme.background.luminance() > 0.5f
+                // The sign-in page and the reminders' are dark in every theme.
+                val isLightBackground = signInStep == null && remindersStep == null &&
+                    MaterialTheme.colorScheme.background.luminance() > 0.5f
                 SideEffect {
                     val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
                     val insetsController = WindowCompat.getInsetsController(window, view)
@@ -526,6 +571,8 @@ class MainActivity : ComponentActivity() {
                                 viewModel = viewModel,
                                 onShowTour = { viewModel.startTour() },
                                 onToggleReminders = onToggleReminders,
+                                onAllowNotifications = { askForNotifications(orSettings = true) },
+                                onOpenAppPage = { openPhoneSettings(appPage()) },
                                 onExportLocal = {
                                     val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
                                     exportLauncher.launch("mybible_backup_$stamp.json")
@@ -746,30 +793,50 @@ class MainActivity : ComponentActivity() {
                         SavedWordsScreen(viewModel = viewModel)
                     }
 
-                    // The sign-in page, over everything, fading away to the app under it. Its last step is
-                    // kept for that, as the note editor's draft is.
-                    var lastSignInStep by remember { mutableStateOf(signInStep) }
-                    if (signInStep != null) lastSignInStep = signInStep
+                    // What a new install opens with, over everything: the sign-in page, then the reminders',
+                    // which is there under it already. They have the same ground, so only what's on it changes.
+                    val remindersPage = remember { MutableTransitionState(remindersStep != null) }
+                    PageOfSteps(remindersStep, remindersPage, enter = EnterTransition.None, exit = fadeOut(tween(350))) { step ->
+                        BackHandler(enabled = remindersStep != null) { viewModel.reminders.notNow() }
+                        // Notifications are allowed in the phone's settings too.
+                        LifecycleResumeEffect(Unit) {
+                            viewModel.checkPhoneSettings()
+                            onPauseOrDispose { }
+                        }
+                        val currentChapter by viewModel.currentChapter.collectAsState()
+                        val startMinutes by viewModel.reminderStartMinutes.collectAsState()
+                        val endMinutes by viewModel.reminderEndMinutes.collectAsState()
+                        val frequency by viewModel.reminderFrequency.collectAsState()
+                        RemindersScreen(
+                            step = step,
+                            reading = "$currentBook $currentChapter",
+                            startMinutes = startMinutes,
+                            endMinutes = endMinutes,
+                            frequency = frequency,
+                            onStart = { viewModel.setReminderStartMinutes(it) },
+                            onEnd = { viewModel.setReminderEndMinutes(it) },
+                            onNext = { askForNotifications(orSettings = step == RemindersStep.NOTIFICATIONS_OFF) },
+                            onNotNow = { viewModel.reminders.notNow() },
+                            contents = Modifier.animateEnterExit(enter = fadeIn(tween(260, delayMillis = 90)), exit = ExitTransition.None)
+                        )
+                    }
                     val signInPage = remember { MutableTransitionState(signInStep != null) }
-                    signInPage.targetState = signInStep != null
-                    AnimatedVisibility(
-                        visibleState = signInPage,
+                    PageOfSteps(
+                        signInStep, signInPage,
                         enter = fadeIn(tween(250)),
-                        exit = fadeOut(tween(350))
-                    ) {
+                        exit = fadeOut(tween(if (remindersStep != null) 90 else 350))
+                    ) { step ->
                         // Back is its "Not now". As the first page of a new install, asking, it's left as
                         // any app's first page is. (In here, so it's ahead of those of the pages under it.)
                         BackHandler(enabled = signInStep != null && !(viewModel.signIn.firstOpening && signInStep is SignInStep.Ask)) {
                             viewModel.signIn.skip()
                         }
-                        lastSignInStep?.let { step ->
-                            SignInScreen(
-                                step = step,
-                                firstOpening = viewModel.signIn.firstOpening,
-                                onNext = { viewModel.signIn.next() },
-                                onSkip = { viewModel.signIn.skip() }
-                            )
-                        }
+                        SignInScreen(
+                            step = step,
+                            firstOpening = viewModel.signIn.firstOpening,
+                            onNext = { viewModel.signIn.next() },
+                            onSkip = { viewModel.signIn.skip() }
+                        )
                     }
 
                     // Guided app tour — see MainViewModel's TourMode doc and
@@ -778,9 +845,8 @@ class MainActivity : ComponentActivity() {
                     // match the current step (see the LaunchedEffect below)
                     // so the tour walks the user to each feature's actual
                     // location instead of just describing it. A new install's is
-                    // offered once its sign-in page is gone.
-                    val signInGone = !signInPage.currentState && !signInPage.targetState
-                    when (if (signInGone) tourMode else TourMode.NONE) {
+                    // offered once the pages it opens with are gone.
+                    when (if (signInPage.isGone && remindersPage.isGone) tourMode else TourMode.NONE) {
                         TourMode.CHOOSING -> TourChoiceDialog(
                             onChooseCurated = { viewModel.chooseTourVariant(TourMode.CURATED) },
                             onChooseEverything = { viewModel.chooseTourVariant(TourMode.FULL) },
@@ -828,19 +894,28 @@ class MainActivity : ComponentActivity() {
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
                             .padding(bottom = if (activeTab == NavTab.READER) 84.dp else 16.dp)
-                    ) { data ->
-                        // The page's ink and paper the other way round, and "Undo" in gold, not
-                        // Material's default purple-gray (the themes don't set its inverse colors).
-                        val inkIsDark = MaterialTheme.colorScheme.onBackground.luminance() < 0.5f
-                        Snackbar(
-                            snackbarData = data,
-                            containerColor = MaterialTheme.colorScheme.onBackground,
-                            contentColor = MaterialTheme.colorScheme.background,
-                            actionColor = if (inkIsDark) PickerDarkGold else Color(0xFF6B5218)
-                        )
-                    }
+                    )
                 }
             }
         }
     }
 }
+
+/** A page over everything while there's a [step] of it to show ([shown]), fading away with the last one still on it. */
+@Composable
+private fun <T : Any> PageOfSteps(
+    step: T?,
+    shown: MutableTransitionState<Boolean>,
+    enter: EnterTransition,
+    exit: ExitTransition,
+    page: @Composable AnimatedVisibilityScope.(T) -> Unit
+) {
+    var last by remember { mutableStateOf(step) }
+    if (step != null) last = step
+    shown.targetState = step != null
+    AnimatedVisibility(visibleState = shown, enter = enter, exit = exit) {
+        last?.let { page(it) }
+    }
+}
+
+private val MutableTransitionState<Boolean>.isGone get() = !currentState && !targetState

@@ -2049,7 +2049,7 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     back all the same). None: "You're all set". Brought back or none there, the daily backup is on from then,
     and the last step says so. Refusing Google Drive, no internet, and Google Drive saying no each have their
     own words, a button to try again and a way past. Google's accounts closed without choosing says nothing.
-    The tour's question comes after the page is gone, and not at all with a backup brought back.
+    The reminders' page comes next (77), then the tour's question, but not with a backup brought back.
     *Backup faults put right with it* (APP_REVIEW B2, B3, B4, B6): "Back up" and the daily backup are now one
     (`BibleRepository.backUpTo`): nothing goes up over a copy that couldn't be fetched, and one that can't be
     read is renamed in Drive, not replaced. Google's permission page, refused, doesn't come straight back.
@@ -2095,15 +2095,33 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     *Left as they are:* Exodus 7:25 has no Telugu of its own (BSI prints it with 8:1); the notes old Bibles print at
     the end of a letter ("Written to the Romans from Corinthus…") are with the Greek of its last verse.
 
-77. **Drawn 24 Dec, to choose.** **Reminders at the first opening, and when notifications are refused.** "notifications
-    permission earlier" (from 74: APP_REVIEW C1, C2), then "yes" to seeing it first.
-    *Today:* refused notifications leave the switch on with nothing ever arriving; with no hours chosen, the same.
-    *Drawn:* a step after the sign-in page, on its ground: "A nudge to read", 8:00 AM to 8:00 PM filled in and
-    changed with a tap, "4 a day: 8 AM, 12 PM, 4 PM and 8 PM" (Gentle), Remind me, Not now. Two looks: (A) the
-    logo; (B, recommended) one of the app's own reminders, as the phone would show it.
-    *Refused:* the step says "Notifications are off", with Allow notifications: it asks once more, which is as often
-    as Android lets an app ask, and after that opens the phone's settings. Settings says the same under the
-    switch for as long as they're off, and reminders start by themselves once they're allowed.
-    *With it:* turned on in Settings, the hours are filled in too; a line under the reminders for phones that put
-    apps to sleep (C3); "Export file" says whether it saved (B5).
-    *Who sees the step:* new installs only, as with the sign-in page.
+77. **Built 24 Dec, to try on a phone.** **Reminders at the first opening, and when notifications are refused.**
+    "notifications permission earlier" (from 74: APP_REVIEW C1, C2), then "yes" to seeing it first and "go with the
+    reminder one".
+    *Before:* refused notifications left the switch on with nothing ever arriving; with no hours chosen, the same.
+    *Drawn, two looks:* (A) the logo; (B, picked) one of the app's own reminders, as the phone would show it.
+    *Built, look B* (`ui/RemindersFlow.kt` for the steps, `ui/screens/RemindersScreen.kt`; what it shares with the
+    sign-in page is in `WelcomePage.kt`). New installs only, right after the sign-in page and before the tour's
+    question: "A nudge to read", 8:00 AM to 8:00 PM filled in and changed with a tap, "4 a day: 8 AM, 12 PM, 4 PM and
+    8 PM" (Gentle), Remind me, Not now. The reminder shown is one of the app's messages, with the chapter they're on
+    and the hour chosen.
+    *Refused:* the page says "Notifications are off", and Allow notifications asks once more, which is as often as
+    Android lets an app ask; after that it opens the phone's settings. Come back with them allowed and the reminders
+    are on. "Not now" leaves them off.
+    *In Settings:* the switch turns them on whatever the phone answers, and a note under it says so for as long as
+    they can't show (all of the app's notifications off, or the reminders' own), with the same button. The hours are
+    filled in, a start too close to the end moves the end along, and the list of hours opens at the one chosen. Under
+    the reminders, a line on phones that put apps to sleep, like Samsung's, with a way to the app's page in the
+    phone's settings; it goes once the battery is Unrestricted.
+    *With it:* a reminder tapped with another page open goes to the Reader (it stayed on that page). Opening the app
+    sets the reminders again, as a phone that puts it to sleep drops them. "Export file" says whether it saved, and
+    writes over an older file whole (B5); a file that can't be opened to import says so. Messages at the foot of
+    Settings and Verse Scroll's pictures are in the theme's colors, not Material's lilac.
+    *Those who had reminders on without choosing hours* start getting them, 8 AM to 8 PM. Hours already chosen stay.
+    *Checked here:* unit tests for the steps and the hours; and, with Robolectric (added for that alone, not kept), a
+    new install on Android 14 (refused twice, then allowed in the phone's settings; and allowed at once) and on
+    Android 11, the page on a small phone, a tablet, sideways and with the largest text, Settings in all five themes,
+    a reminder tapped, and files saved, not saved, read and not read. The sign-in page is the same to the pixel on an
+    ordinary phone, but for "Next" on its last step; on a very small one its logo is a little lower.
+    *Only on a phone:* Android's own question and settings pages, reminders arriving through a day, and Samsung's
+    sleep.

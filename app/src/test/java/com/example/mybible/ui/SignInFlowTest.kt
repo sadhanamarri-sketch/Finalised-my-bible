@@ -29,6 +29,7 @@ class SignInFlowTest {
         val broughtBack = mutableListOf<String>()
         var daily = false
         val answers = mutableListOf<Pair<Boolean, Boolean>>()
+        val closings = mutableListOf<Boolean>()
 
         override suspend fun download() = held?.await() ?: downloads.removeFirst()
         override suspend fun summaryOf(backup: String) = summaries(backup)
@@ -39,6 +40,7 @@ class SignInFlowTest {
         }
         override fun backUpDaily() { daily = true }
         override fun answered(firstOpening: Boolean, broughtBack: Boolean) { answers += firstOpening to broughtBack }
+        override fun closed(firstOpening: Boolean) { closings += firstOpening }
     }
 
     private val app = FakeApp()
@@ -67,9 +69,11 @@ class SignInFlowTest {
         signIn(RestoreResult.NotFound)
         assertEquals(SignInStep.Ready(), step)
         assertTrue(app.daily)
+        assertTrue("its last step is still up", app.closings.isEmpty())
         flow.next()
         assertNull(step)
         assertEquals(listOf(true to false), app.answers)
+        assertEquals("what comes next is told once", listOf(true), app.closings)
     }
 
     @Test
@@ -80,6 +84,7 @@ class SignInFlowTest {
         assertNull(step)
         assertFalse(app.daily)
         assertEquals(listOf(true to false), app.answers)
+        assertEquals(listOf(true), app.closings)
     }
 
     @Test
@@ -235,6 +240,7 @@ class SignInFlowTest {
         flow.skip()
         assertNull(step)
         assertEquals(listOf(false to false), app.answers)
+        assertEquals("nothing comes after it there", listOf(false), app.closings)
     }
 
     @Test

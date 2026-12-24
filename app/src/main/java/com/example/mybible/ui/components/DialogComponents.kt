@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -38,6 +39,7 @@ import java.time.format.DateTimeFormatter
 import com.example.mybible.model.EnglishDictionaryEntry
 import com.example.mybible.model.HighlightColorDef
 import com.example.mybible.model.RefRange
+import com.example.mybible.reminders.ReminderScheduler
 import com.example.mybible.ui.theme.FrauncesFontFamily
 import com.example.mybible.ui.theme.LiterataFontFamily
 import com.example.mybible.ui.theme.WorkSansFontFamily
@@ -421,7 +423,7 @@ fun RenameHighlightColorDialog(
 
 /** "6:00 AM" / "6:30 AM" / "9:00 PM" style label for a minutes-since-
  *  midnight value, at the 30-minute granularity the reminder window picker
- *  uses (see [ReminderTimePickerDialog]). */
+ *  uses (see [ReminderTimePickerDialog]). Its space keeps it on one line. */
 fun formatMinutesLabel(minutesOfDay: Int): String {
     val hour = minutesOfDay / 60
     val minute = minutesOfDay % 60
@@ -432,33 +434,40 @@ fun formatMinutesLabel(minutesOfDay: Int): String {
         else -> hour
     }
     val minuteStr = if (minute == 0) "00" else minute.toString()
-    return "$display:$minuteStr $period"
+    return "$display:$minuteStr\u00A0$period"
 }
+
+/** The two ends of the reminders' day. */
+enum class ReminderHour { START, END }
 
 /**
  * Purpose-built 30-minute-step time-of-day picker (see [formatMinutesLabel])
- * — Settings' "Active hours" reminder window uses two of these (start/end)
- * instead of Material3's full TimePicker. `options` is supplied by the
- * caller rather than a fixed 0-23 range, since Start and End each need a
- * different valid range (see ReminderScheduler.WINDOW_START_MINUTES /
- * MIN_GAP_MINUTES) — Start is capped so a valid End always exists, and
- * End's own options depend on whatever Start currently is. Tapping a row
+ * for the reminders' [hour], instead of Material3's full TimePicker. Start
+ * is capped so there's always an End to choose, and End's times depend on
+ * Start's (see ReminderScheduler.startChoices/endChoices). Tapping a row
  * selects it and dismisses immediately, matching how a single-value picker
  * list is expected to work.
  */
 @Composable
 fun ReminderTimePickerDialog(
-    title: String,
-    options: List<Int>,
-    selectedMinutes: Int?,
+    hour: ReminderHour,
+    startMinutes: Int,
+    endMinutes: Int,
     onDismiss: () -> Unit,
     onSelect: (Int) -> Unit
 ) {
+    val start = hour == ReminderHour.START
+    val options = if (start) ReminderScheduler.startChoices() else ReminderScheduler.endChoices(startMinutes)
+    val selectedMinutes = if (start) startMinutes else endMinutes
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        title = { Text(if (start) "Start time" else "End time") },
         text = {
-            LazyColumn(modifier = Modifier.heightIn(max = 340.dp)) {
+            LazyColumn(
+                // The one chosen in sight, with a few before it.
+                state = rememberLazyListState(maxOf(0, options.indexOf(selectedMinutes) - 3)),
+                modifier = Modifier.heightIn(max = 340.dp)
+            ) {
                 items(options) { minutesOfDay ->
                     val isSelected = minutesOfDay == selectedMinutes
                     Row(

@@ -55,6 +55,9 @@ class SignInFlow(private val scope: CoroutineScope, private val app: App) {
 
         /** They've answered, one way or the other: the page isn't shown by itself again. */
         fun answered(firstOpening: Boolean, broughtBack: Boolean)
+
+        /** The page is going, for what comes after it to take its place. */
+        fun closed(firstOpening: Boolean)
     }
 
     /** One of Google's own pages, for the activity to open. */
@@ -166,6 +169,7 @@ class SignInFlow(private val scope: CoroutineScope, private val app: App) {
     private fun close() {
         work?.cancel()
         backup = ""
+        app.closed(firstOpening)
         _step.value = null
     }
 }

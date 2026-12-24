@@ -8,10 +8,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.mybible.MainActivity
 import com.example.mybible.R
+import com.example.mybible.widget.WidgetActionKeys
 
 // NOTE: channel importance is locked in at creation time — Android will not
 // let the app raise or lower it later via code, only the user can via system
@@ -21,7 +24,32 @@ import com.example.mybible.R
 // anyone who already has the app installed with the old channel present.
 private const val CHANNEL_ID = "bible_reading_reminders_v2"
 
+/** What's off in the phone's settings, when it doesn't show the reminders. */
+enum class NotificationsOff {
+    /** All of the app's: refused, not asked for yet, or turned off since. */
+    ALL,
+
+    /** The reminders alone, which have a switch of their own there. */
+    REMINDERS
+}
+
 object NotificationHelper {
+
+    /** What keeps the phone from showing the reminders; null when nothing does. */
+    fun whatsOff(context: Context): NotificationsOff? {
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return NotificationsOff.ALL
+        val channel = context.getSystemService(NotificationManager::class.java)?.getNotificationChannel(CHANNEL_ID)
+        return if (channel?.importance == NotificationManager.IMPORTANCE_NONE) NotificationsOff.REMINDERS else null
+    }
+
+    /** The page of the phone's settings where they're turned on again. */
+    fun settingsPage(context: Context): Intent =
+        Intent(
+            if (whatsOff(context) == NotificationsOff.REMINDERS) Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
+            else Settings.ACTION_APP_NOTIFICATION_SETTINGS
+        )
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            .putExtra(Settings.EXTRA_CHANNEL_ID, CHANNEL_ID)
 
     fun ensureChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -40,8 +68,10 @@ object NotificationHelper {
     fun show(context: Context, notificationId: Int, body: String) {
         ensureChannel(context)
 
+        // The Reader where it was left, as the message says, whichever page the app's on.
         val contentIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(WidgetActionKeys.EXTRA_CONTINUE_READING, true)
         }
         val pendingIntent = PendingIntent.getActivity(
             context,
