@@ -2094,3 +2094,16 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     *To see on the phone:* the update's first opening, and how quickly Search and Telugu words are found.
     *Left as they are:* Exodus 7:25 has no Telugu of its own (BSI prints it with 8:1); the notes old Bibles print at
     the end of a letter ("Written to the Romans from Corinthus…") are with the Greek of its last verse.
+
+77. **Drawn 24 Dec, to choose.** **Reminders at the first opening, and when notifications are refused.** "notifications
+    permission earlier" (from 74: APP_REVIEW C1, C2), then "yes" to seeing it first.
+    *Today:* refused notifications leave the switch on with nothing ever arriving; with no hours chosen, the same.
+    *Drawn:* a step after the sign-in page, on its ground: "A nudge to read", 8:00 AM to 8:00 PM filled in and
+    changed with a tap, "4 a day: 8 AM, 12 PM, 4 PM and 8 PM" (Gentle), Remind me, Not now. Two looks: (A) the
+    logo; (B, recommended) one of the app's own reminders, as the phone would show it.
+    *Refused:* the step says "Notifications are off", with Allow notifications: it asks once more, which is as often
+    as Android lets an app ask, and after that opens the phone's settings. Settings says the same under the
+    switch for as long as they're off, and reminders start by themselves once they're allowed.
+    *With it:* turned on in Settings, the hours are filled in too; a line under the reminders for phones that put
+    apps to sleep (C3); "Export file" says whether it saved (B5).
+    *Who sees the step:* new installs only, as with the sign-in page.
