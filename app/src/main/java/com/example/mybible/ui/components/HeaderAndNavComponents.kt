@@ -466,12 +466,7 @@ internal fun ChapterGridStep(
  * Verse-level step, after Book -> Chapter. Matches Capacitor's
  * `openVerseGrid`: a "Start of chapter" row preserves the old
  * one-tap-per-screen behavior for anyone not hunting a specific verse,
- * followed by a verse-number grid once the count's known. Unlike
- * Capacitor (which fetches over the network to learn the verse count),
- * [getVerseCount] reads from the bundled/imported Room data directly —
- * see BibleRepository.getVerseCount — so this is normally instant with no
- * real loading state, but the brief-loading and not-yet-available paths
- * are kept for parity and as a safety net.
+ * followed by a verse-number grid once the count's known, an instant later.
  */
 // `onStartOfChapter` is nullable so callers that don't want that row can
 // omit it. `cellBackground`/`cellContent` let the Studied browser fill+badge
@@ -498,13 +493,7 @@ internal fun VerseGridStep(
     }
 ) {
     var verseCount by remember(bookName, chapter) { mutableStateOf<Int?>(null) }
-    LaunchedEffect(bookName, chapter) {
-        verseCount = try {
-            getVerseCount(bookName, chapter)
-        } catch (e: Exception) {
-            0
-        }
-    }
+    LaunchedEffect(bookName, chapter) { verseCount = getVerseCount(bookName, chapter) }
 
     Column(
         modifier = Modifier
@@ -537,24 +526,8 @@ internal fun VerseGridStep(
             )
         }
 
-        when (val count = verseCount) {
-            null -> Text(
-                text = "Loading verses\u2026",
-                fontSize = 14.sp,
-                fontFamily = WorkSansFontFamily,
-                letterSpacing = 0.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp)
-            )
-            0 -> Text(
-                text = "Verse numbers need this chapter downloaded first \u2014 tap Start of chapter above.",
-                fontSize = 14.sp,
-                fontFamily = WorkSansFontFamily,
-                letterSpacing = 0.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp)
-            )
-            else -> LazyVerticalGrid(
+        verseCount?.let { count ->
+            LazyVerticalGrid(
                 columns = GridCells.Fixed(6),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),

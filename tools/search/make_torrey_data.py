@@ -2,7 +2,7 @@
 
     python3 make_torrey_data.py KJV_OSIS_XML TORREY_ZIP APP_ASSETS_DIR
 
-KJV_OSIS_XML is the file the app downloads (see KjvImporter). TORREY_ZIP is The SWORD Project's
+KJV_OSIS_XML is the file the app's King James text is made from (see tools/bible). TORREY_ZIP is The SWORD Project's
 module of it (www.crosswire.org/ftpmirror/pub/sword/packages/rawzip/Torrey.zip: version 1.3,
 "R. A. Torrey's New Topical Textbook", public domain, from the Bible Foundation's text).
 APP_ASSETS_DIR is app/src/main/assets/search.

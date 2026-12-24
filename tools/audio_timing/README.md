@@ -137,28 +137,28 @@ python3 apply_refine_kjv.py results/kjv kjv.tsv 4 ENGKJVN1DA.zip replacements.zi
 python3 export.py kjv results/kjv kjv.tsv ../../data/audio_timing/kjv.json
 
 # Telugu, one file per book (Psalms in two)
-python3 run_telugu.py ../../app/src/main/assets/telugu kjv.tsv results/te 4 telugu_*.zip
-python3 apply_refine_te.py results/te ../../app/src/main/assets/telugu 4 telugu_*.zip
-python3 voice_check.py results/te ../../app/src/main/assets/telugu 4 telugu_*.zip
+python3 run_telugu.py ../bible/telugu kjv.tsv results/te 4 telugu_*.zip
+python3 apply_refine_te.py results/te ../bible/telugu 4 telugu_*.zip
+python3 voice_check.py results/te ../bible/telugu 4 telugu_*.zip
 
 # ...then word by word, with the Montreal Forced Aligner 3 (conda-forge), about 2 hours in all
 conda create -p ./mfa -c conda-forge montreal-forced-aligner && export PATH=$PWD/mfa/bin:$PATH
 mfa configure --disable_use_postgres -j 4
 python3 telugu_words/to_flac.py results/te audio telugu_*.zip
-python3 telugu_words/build_corpus.py results/te ../../app/src/main/assets/telugu corpus 7000
+python3 telugu_words/build_corpus.py results/te ../bible/telugu corpus 7000
 mfa train corpus/train corpus/dict.txt te_model.zip --audio_directory audio --single_speaker -j 4 \
     --config_path telugu_words/train.yaml
 mfa align corpus/align corpus/dict.txt te_model.zip aligned --audio_directory audio --single_speaker \
     -j 4 --output_format json --beam 20 --retry_beam 100
 # (15 chapters were given up on at that beam: aligned again alone with --beam 400 --retry_beam 2000,
 # their words added to aligned/)
-python3 telugu_words/words_to_verses.py aligned results/te ../../app/src/main/assets/telugu results/te_words
+python3 telugu_words/words_to_verses.py aligned results/te ../bible/telugu results/te_words
 python3 export.py te results/te_words kjv.tsv ../../data/audio_timing/telugu.json
 
 # 15 Nov 2026: the app's Telugu became BSI's own text (backlog 56), which moved some verses' boundaries.
 # Those verses timed again between the boundaries that didn't move (retime_moved.py), from the 34 files
 # with such verses in one folder, named as they came; then written into the timings.
-python3 retime_moved.py ../../data/audio_timing/telugu.json 00623a8^ ../../app/src/main/assets/telugu \
+python3 retime_moved.py ../../data/audio_timing/telugu.json 00623a8^ ../bible/telugu \
     recordings 3 --test=200
 python3 retime_moved.py ../../data/audio_timing/telugu.json --apply
 

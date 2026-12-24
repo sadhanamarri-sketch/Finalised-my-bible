@@ -459,6 +459,9 @@ data class HighlightItem(
     val noteId: Long? = null
 )
 
+/** A link from a verse to another, or to a passage: through [toVerseEnd] of its chapter. [votes]: how many readers found it good. */
+data class CrossReference(val toBook: String, val toChapter: Int, val toVerse: Int, val toVerseEnd: Int, val votes: Int = 0)
+
 @Serializable
 data class CrossReferenceItem(
     val targetBook: String,

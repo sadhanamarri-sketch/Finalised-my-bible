@@ -19,8 +19,8 @@ python3 make_assets.py eng-kjv.osis.xml cross_references.txt /tmp/photos /tmp/ve
     ../../app/src/main/assets/verse_scroll
 ```
 
-`eng-kjv.osis.xml` and `cross_references.txt` are the same files the app downloads (see
-`KjvImporter` and `CrossReferenceImporter`).
+`eng-kjv.osis.xml` and `cross_references.txt` are the files the app's King James text and cross
+references are made from (`tools/bible/make_bible_data.py` downloads them).
 
 The dimming targets: the verse stands out by at least 4.5:1 and the reference by 3:1, measured over
 the worst 3% of pixels anywhere text can sit. With motion on, the app adds a small margin

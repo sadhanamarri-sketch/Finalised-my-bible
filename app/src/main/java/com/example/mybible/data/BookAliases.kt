@@ -2,11 +2,7 @@ package com.example.mybible.data
 
 /**
  * Resolves a book abbreviation (in whatever casing/spelling scheme a source
- * file happens to use) to a canonical book name. Ported verbatim from the
- * Capacitor app's `BOOK_ALIASES` + `normKey`, which is deliberately more
- * permissive than [OSIS_ID_TO_BOOK] — the cross-reference dataset doesn't
- * necessarily use the same abbreviation scheme as the OSIS KJV file, so this
- * is tried first and falls back to the OSIS ids.
+ * file, a dictionary entry or a note happens to use) to a canonical book name.
  */
 private fun normKey(s: String): String = s.lowercase().replace(Regex("[^a-z0-9]"), "")
 
@@ -80,7 +76,4 @@ private val BOOK_ALIASES: Map<String, String> = mapOf(
 )
 
 /** Book abbreviation (any casing/scheme) -> canonical book name, or null if unrecognized. */
-fun resolveBookName(abbr: String): String? {
-    val key = normKey(abbr)
-    return BOOK_ALIASES[key] ?: OSIS_ID_TO_BOOK[abbr]
-}
+fun resolveBookName(abbr: String): String? = BOOK_ALIASES[normKey(abbr)]

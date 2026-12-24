@@ -194,7 +194,6 @@ class VerseScrollController(
     // A book's or chapter's place, or a shuffled list's round; built as the first card is dealt.
     private var deck: VerseDeck? = null
     private var endShown = false
-    private var verseCounts: Map<String, List<Int>>? = null
 
     /** Shows [next]'s verses from the start, unless they're the ones already showing. */
     fun choose(next: VerseSource) {
@@ -249,10 +248,6 @@ class VerseScrollController(
     var currentIndex by mutableIntStateOf(0)
         private set
 
-    /** True when not a single verse could be loaded — the Bible text hasn't finished downloading yet. */
-    var waitingForBibleText by mutableStateOf(false)
-        private set
-
     /** Verse cards seen today, across visits. */
     var versesToday by mutableIntStateOf(0)
         private set
@@ -296,7 +291,7 @@ class VerseScrollController(
         val stale = leftAtMillis > 0 && System.currentTimeMillis() - leftAtMillis > FRESH_FEED_AFTER_MS
         // A book or chapter keeps its place however long it's been (and resumes there even after the app
         // was closed, see buildDeck); the others start fresh after a while away.
-        if ((stale && !source.inOrder) || waitingForBibleText || sourceEmpty) reset()
+        if ((stale && !source.inOrder) || sourceEmpty) reset()
         leftAtMillis = 0
         versesToday = readTodayCount()
         // Pictures put in the folder since show up; a place's other pictures take their turn.
@@ -328,7 +323,6 @@ class VerseScrollController(
         viewedUids.clear()
         highlightedKeys.clear()
         highlightedThisVisit = 0
-        waitingForBibleText = false
         sourceEmpty = false
         deck = null
         endShown = false
@@ -409,15 +403,14 @@ class VerseScrollController(
 
     // The next of the mode's own verses (Discover's, outside a Rabbit hole).
     private suspend fun sourceCard(newThread: Boolean = false): FeedCard? {
-        // A verse that isn't in the database yet (the Bible text still downloading) is skipped.
+        // A verse this Bible doesn't have (a highlight brought from another, 3 John 1:15) is skipped.
         repeat(MAX_SKIPS) {
             val ref = nextRef() ?: return endOfSource()
             val content = loadContent(ref, 1) ?: return@repeat
             sinceCheckIn++
-            waitingForBibleText = false
             return VerseFeedCard(nextUid++, content, pickScene(content), newThread = newThread, picture = pickPicture(content))
         }
-        if (cards.none { it is VerseFeedCard }) waitingForBibleText = true
+        if (cards.none { it is VerseFeedCard }) sourceEmpty = true
         return null
     }
 
@@ -428,16 +421,11 @@ class VerseScrollController(
     }
 
     // No more verses: a book or chapter read to its end gets one last card; a mode with no verses at all
-    // says so (or, for a book, waits for the Bible text).
+    // says so.
     private fun endOfSource(): FeedCard? {
         val current = deck ?: return null
         if (current.size == 0) {
-            if (source.inOrder) {
-                waitingForBibleText = cards.none { it is VerseFeedCard }
-                deck = null
-            } else {
-                sourceEmpty = true
-            }
+            sourceEmpty = true
             return null
         }
         if (source.inOrder && !endShown) {
@@ -463,11 +451,9 @@ class VerseScrollController(
         VerseSource.Full, VerseSource.Focused -> ShuffledDeck(emptyList())
     }
 
-    // Each chapter of [book] with its verse count; empty until the Bible text has been imported.
-    private suspend fun chaptersOf(book: String): List<Pair<Int, Int>> {
-        val counts = verseCounts ?: repository.getChapterVerseCounts().takeIf { it.isNotEmpty() }?.also { verseCounts = it }
-        return counts?.get(book).orEmpty().mapIndexed { i, n -> (i + 1) to n }.filter { it.second > 0 }
-    }
+    // Each chapter of [book] with its verse count.
+    private suspend fun chaptersOf(book: String): List<Pair<Int, Int>> =
+        repository.getChapterVerseCounts()[book].orEmpty().mapIndexed { i, n -> (i + 1) to n }
 
     private suspend fun startNewThread(): FeedCard? {
         val next = sourceCard(newThread = true)
@@ -701,8 +687,7 @@ class VerseScrollController(
     // A card's verses to read: a group printed together, its English verses and then its Telugu once.
     private suspend fun cardToRead(card: VerseFeedCard): List<VerseToRead> {
         val ref = card.content.ref
-        val bundled = if (card.content.lines.any { it.telugu == null }) repository.getTeluguChapterVerses(ref.book, ref.chapter) else emptyMap()
-        val verses = card.content.lines.map { v -> VerseToRead(ref.book, ref.chapter, v.number, v.text, v.telugu ?: bundled[v.number]) }
+        val verses = card.content.lines.map { v -> VerseToRead(ref.book, ref.chapter, v.number, v.text, v.telugu) }
         return if (repository.getTeluguTogether()) withPrintedTogether(verses, repository.printedTogether(ref.book, ref.chapter)) else verses
     }
 
@@ -889,7 +874,7 @@ class VerseScrollController(
     }
 
     /**
-     * The card content for [count] verses from [ref], or null if any of them isn't in the database yet. With
+     * The card content for [count] verses from [ref], or null if this Bible doesn't have all of them. With
      * the Telugu on, a group the Telugu Bible prints together is shown whole (backlog 56): its English
      * verses, then its Telugu once.
      */
@@ -905,7 +890,7 @@ class VerseScrollController(
             }
         }
         val start = if (first == ref.verse) ref else ref.copy(verse = first)
-        val rows = repository.getVerseRange(ref.book, ref.chapter, first, last).associateBy { it.number }
+        val rows = repository.getVerseRange(ref.book, ref.chapter, first, last, withTelugu = true).associateBy { it.number }
         val lines = (first..last).map { n ->
             val row = rows[n] ?: return null
             VerseLine(n, cleanVerseText(row.text), row.teluguText?.trim()?.takeIf { it.isNotEmpty() })
@@ -914,7 +899,7 @@ class VerseScrollController(
         return VerseCardContent(
             ref = start,
             lines = lines,
-            linkCount = repository.countCrossReferencesFrom(start.book, start.chapter, start.verse)
+            linkCount = repository.getCrossReferenceRows(start.book, start.chapter, start.verse).size
         )
     }
 

@@ -298,8 +298,7 @@ fun EnglishDictionarySheet(
 /**
  * Small preview sheet shown when a verse mention inside note text (e.g.
  * "See John 3:16") is tapped — mirrors Capacitor's openVerseTextSheet():
- * reference, verse text (or a "not available offline" fallback while/if it
- * can't be loaded), and an "Open in Reader" button. Deliberately does not
+ * reference, verse text (or that there's no such verse), and an "Open in Reader" button. Deliberately does not
  * navigate to the Reader automatically — matches Capacitor requiring the
  * explicit tap on vtsOpenReader.
  */

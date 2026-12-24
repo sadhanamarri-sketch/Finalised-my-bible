@@ -401,13 +401,6 @@ private fun LexiconWordPageContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            lexiconResult is LexiconLookupResult.NetworkError -> {
-                Text(
-                    text = "Couldn’t load the definition — check your connection and try again.",
-                    fontSize = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
             lexiconResult is LexiconLookupResult.NotFound -> {
                 Text(
                     text = "Full definition not available for this word.",

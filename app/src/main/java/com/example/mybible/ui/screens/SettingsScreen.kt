@@ -22,8 +22,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mybible.model.ThemeMode
@@ -674,6 +680,26 @@ fun SettingsScreen(
             text = "Show app tour",
             onClick = onShowTour,
             modifier = Modifier.testTag("settings_start_tour_button")
+        )
+
+        HorizontalDivider(modifier = Modifier.padding(top = 22.dp), color = MaterialTheme.colorScheme.surfaceVariant)
+
+        // ---- Sources ----
+        // The app comes with these texts (see tools/bible/README.md): their licenses ask for the credit and the links.
+        DsSectionLabel("Sources")
+        val link = TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline))
+        Text(
+            text = buildAnnotatedString {
+                append("English: the King James Version. Telugu: the O.V., from the Bible Society of India. Greek and Hebrew words " +
+                    "and their dictionaries: Tyndale House, Cambridge, and STEPBible.org (CC BY 4.0), from ")
+                withLink(LinkAnnotation.Url("https://stepbible.github.io/STEPBible-Data", link)) { append("STEPBible-Data") }
+                append(", by the King James verse numbers. Cross references: ")
+                withLink(LinkAnnotation.Url("https://www.openbible.info/labs/cross-references/", link)) { append("openbible.info") }
+                append(" (CC BY). English dictionary: Webster’s of 1828.")
+            },
+            fontSize = 13.5.sp,
+            fontFamily = FontFamily.SansSerif,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         Spacer(modifier = Modifier.height(40.dp))

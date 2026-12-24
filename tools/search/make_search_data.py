@@ -4,9 +4,9 @@ forms those words take in the text.
 
     python3 make_search_data.py KJV_OSIS_XML STEP_DIR STRONGS_DIR APP_ASSETS_DIR
 
-KJV_OSIS_XML is the file the app downloads (see KjvImporter). STEP_DIR holds STEPBible's TAGNT
-(2 files), TAHOT (4 files), TBESG and TBESH, under their own names (see GreekImporter,
-HebrewImporter, TbesgImporter, TbeshImporter). STRONGS_DIR holds Open Scriptures'
+KJV_OSIS_XML is the file the app's King James text is made from. STEP_DIR holds STEPBible's TAGNT
+(2 files), TAHOT (4 files), TBESG and TBESH, under their own names (tools/bible/make_bible_data.py
+downloads them all, and KJV_OSIS_XML, into the folder it's given). STRONGS_DIR holds Open Scriptures'
 strongs-greek-dictionary.js and strongs-hebrew-dictionary.js. APP_ASSETS_DIR is
 app/src/main/assets/search.
 """
@@ -28,7 +28,7 @@ OSIS = ["Gen", "Exod", "Lev", "Num", "Deut", "Josh", "Judg", "Ruth", "1Sam", "2S
         "Matt", "Mark", "Luke", "John", "Acts", "Rom", "1Cor", "2Cor", "Gal", "Eph",
         "Phil", "Col", "1Thess", "2Thess", "1Tim", "2Tim", "Titus", "Phlm", "Heb", "Jas",
         "1Pet", "2Pet", "1John", "2John", "3John", "Jude", "Rev"]
-# STEPBible's own book abbreviations, in the same order (see HebrewImporter/GreekImporter).
+# STEPBible's own book abbreviations, in the same order (see tools/bible/make_bible_data.py).
 STEP = ["Gen", "Exo", "Lev", "Num", "Deu", "Jos", "Jdg", "Rut", "1Sa", "2Sa", "1Ki", "2Ki",
         "1Ch", "2Ch", "Ezr", "Neh", "Est", "Job", "Psa", "Pro", "Ecc", "Sng", "Isa", "Jer",
         "Lam", "Ezk", "Dan", "Hos", "Jol", "Amo", "Oba", "Jon", "Mic", "Nam", "Hab", "Zep",

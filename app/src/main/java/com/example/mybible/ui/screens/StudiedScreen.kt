@@ -146,7 +146,7 @@ fun StudiedScreen(
 
     val studiedByBook = remember(completedList) { completedList.groupBy { it.book } }
     val studiedBooks = remember(studiedByBook) { BIBLE_BOOKS.filter { studiedByBook.containsKey(it) } }
-    // Each book's verse counts by chapter, once the import has them; before, its chapters with
+    // Each book's verse counts by chapter, once they've been read; before, its chapters with
     // their counts unknown (zero).
     fun verseCountsOf(book: String): List<Int> =
         chapterVerseCounts[book] ?: List(BOOK_CHAPTER_COUNTS[book] ?: 1) { 0 }
@@ -164,8 +164,8 @@ fun StudiedScreen(
     }
 
     // Old/New Testament progress — studied-verse count (deduped by book
-    // membership against the canonical OT/NT split) over the imported
-    // Bible's actual per-testament verse totals (see MainViewModel's
+    // membership against the canonical OT/NT split) over the Bible's
+    // actual per-testament verse totals (see MainViewModel's
     // otTotalVerses/ntTotalVerses).
     val otStudiedCount = remember(completedList, otCount) {
         completedList.count { BIBLE_BOOKS.indexOf(it.book) < otCount }

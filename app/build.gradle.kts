@@ -128,6 +128,9 @@ android {
 
     // The narrated recordings' verse timings (data/audio_timing, made by tools/audio_timing) go in as
     // assets: audio_timing/kjv.json and audio_timing/telugu.json. Everything under data/ ships in the app.
+    // The Bible's packs (tools/bible) are read where they are in the app, so they mustn't be compressed again.
+    androidResources { noCompress += "pack" }
+
     sourceSets {
         getByName("main") {
             assets.srcDir(rootProject.file("data"))

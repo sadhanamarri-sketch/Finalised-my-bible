@@ -69,7 +69,7 @@ TITLE_REACH = 6.5          # seconds before "Chapter one" to look for it (a titl
 
 
 def kjv_text(osis_path):
-    """From the KJV the app downloads: {(book, chapter): [verse text]}; {(book, chapter): the psalm's
+    """From the app's KJV (see tools/bible): {(book, chapter): [verse text]}; {(book, chapter): the psalm's
     title} ("A Psalm of David, when he fled from Absalom his son.", said before its first verse);
     {book: its title} ("The Book of Ruth"). Psalm 119's letters ("BETH.") go before the verse they head."""
     raw = open(osis_path, encoding="utf-8").read()

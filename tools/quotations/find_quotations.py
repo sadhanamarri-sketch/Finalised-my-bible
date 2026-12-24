@@ -2,8 +2,8 @@
 
     python3 find_quotations.py KJV_OSIS_XML CROSS_REFERENCES TOPICS_TSV OUT_TSV
 
-KJV_OSIS_XML and CROSS_REFERENCES are the files the app downloads (see KjvImporter and
-CrossReferenceImporter); TOPICS_TSV is app/src/main/assets/search/topics.tsv, whose Nave's topic
+KJV_OSIS_XML and CROSS_REFERENCES are the files the app's King James text and cross references are made
+from (tools/bible/make_bible_data.py downloads them); TOPICS_TSV is app/src/main/assets/search/topics.tsv, whose Nave's topic
 "Quotations and allusions" pairs New Testament verses with the Old Testament ones they quote or
 allude to.
 

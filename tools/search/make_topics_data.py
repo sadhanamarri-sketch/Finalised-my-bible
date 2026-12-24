@@ -2,7 +2,7 @@
 
     python3 make_topics_data.py KJV_OSIS_XML NAVES_CSV APP_ASSETS_DIR
 
-KJV_OSIS_XML is the file the app downloads (see KjvImporter). NAVES_CSV is BibleData's
+KJV_OSIS_XML is the file the app's King James text is made from (see tools/bible). NAVES_CSV is BibleData's
 NavesTopicalDictionary.csv (github.com/BradyStephenson/bible-data, CC BY 4.0). APP_ASSETS_DIR is
 app/src/main/assets/search.
 

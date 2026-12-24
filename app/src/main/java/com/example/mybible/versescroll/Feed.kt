@@ -3,7 +3,7 @@ package com.example.mybible.versescroll
 import com.example.mybible.model.TeluguBooks
 import kotlin.random.Random
 
-/** A verse as the app's database names it, e.g. Isaiah 41:10. */
+/** A verse by its book, chapter and number, e.g. Isaiah 41:10. */
 data class VerseRef(val book: String, val chapter: Int, val verse: Int) {
     val key: String get() = "$book $chapter:$verse"
 }

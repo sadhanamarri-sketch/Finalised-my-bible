@@ -49,8 +49,10 @@ def load_text(text_dir, book, rev=None):
     path = os.path.join(text_dir, book + '.json')
     if rev:
         top = subprocess.run(['git', '-C', text_dir, 'rev-parse', '--show-toplevel'], capture_output=True, text=True, check=True).stdout.strip()
-        rel = os.path.relpath(os.path.abspath(path), top)
-        raw = subprocess.run(['git', '-C', top, 'show', f'{rev}:{rel}'], capture_output=True, text=True, check=True).stdout
+        # Before the Bible was packed into the app (backlog 76), the Telugu was in its assets.
+        shown = [subprocess.run(['git', '-C', top, 'show', f'{rev}:{rel}'], capture_output=True, text=True)
+                 for rel in (os.path.relpath(os.path.abspath(path), top), f'app/src/main/assets/telugu/{book}.json')]
+        raw = next(s.stdout for s in shown if s.returncode == 0)
     else:
         raw = open(path, encoding='utf-8').read()
     return {int(c['chapter']): [(int(v['verse']), v['text']) for v in c['verses']] for c in json.loads(raw)['chapters']}

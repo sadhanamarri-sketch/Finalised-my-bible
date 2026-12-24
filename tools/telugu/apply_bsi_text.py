@@ -1,12 +1,12 @@
 """Puts the Bible Society of India's own Telugu text (the Old Version) into the app (backlog 56).
 
     python3 -I tools/telugu/apply_bsi_text.py --check BSI_DIR REPORT_DIR
-    python3 -I tools/telugu/apply_bsi_text.py BSI_DIR KJV REPORT_DIR [ASSETS_DIR]
+    python3 -I tools/telugu/apply_bsi_text.py BSI_DIR KJV REPORT_DIR [TRY_DIR]
 
 BSI_DIR holds BSI's files, one per book ({"book_name", "chapters": {"1": [{"verse", "text"}]}}), which BSI
-gave for the app; they aren't kept in the repository. KJV is the King James text the app downloads
-(eng-kjv.osis.xml, from github.com/seven1m/open-bibles), used for its verses' lengths only. ASSETS_DIR is
-the app's assets folder (app/src/main/assets by default, or a copy of it to try this out first).
+gave for the app; they aren't kept in the repository. KJV is the app's King James text
+(eng-kjv.osis.xml, from github.com/seven1m/open-bibles), used for its verses' lengths only. TRY_DIR, to try
+this out first: a folder with a copy of tools/bible/telugu in it, written to instead of the app's own.
 
 --check: whether BSI's files are whole, each chapter's Telugu letters against the app's. The copy of
 4 Nov 2026 wasn't (6,734 verses had only their first printed line); the copy of 6 Nov is (100.02% of the
@@ -18,6 +18,7 @@ The words are BSI's ("why not use bsi directly"):
   elsewhere (and where BSI never writes it either way, as the app's text before had it).
 - A space inside a word where an older printing's line broke (వెలు గిచ్చుటకును) is taken out where one
   half is no word, neither is a word BSI often uses on its own, and the app had the word whole.
+- The numbers of its footnotes, left behind in a few words (అపవాది1), are taken out.
 Its verses go under the English verses by BSI's own numbers. BSI prints some verses together, as one
 entry numbered by the last (Genesis 1:17-18 as "18"): those are kept whole in telugu_together.json
 ({"Genesis": {"1": [[17, 18, "text"]]}}), for the app to show them together, and cut at the English
@@ -29,7 +30,8 @@ breaks, or shown together, whichever fits, BSI's numbers unless another clearly 
 chapters where BSI's numbers don't line up with the English verses at all, its text is placed by matching
 letters with the app's text before.
 
-Written to ASSETS_DIR: telugu/<Book>.json and telugu_together.json. To REPORT_DIR, to look over:
+Written: tools/bible/telugu/<Book>.json, which tools/bible/make_bible_data.py then packs for the app (run it
+with "telugu"), and the app's telugu_together.json. To REPORT_DIR, to look over:
 placed.tsv (each stretch settled, and how), together.tsv (each group, whole and cut), changed.tsv (verses
 whose Telugu differs much from the app's before), breaks.tsv (line breaks inside words, joined),
 joins.tsv (spaces taken out of words), unsure.tsv (line breaks left as spaces though a half isn't a word).
@@ -53,7 +55,8 @@ else:
     BSI_DIR, KJV, REPORT = args[0], args[1], args[2]
     rest = args[3:]
 REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-ASSETS = rest[0] if rest else os.path.join(REPO, "app", "src", "main", "assets")
+TELUGU = os.path.join(rest[0] if rest else os.path.join(REPO, "tools", "bible"), "telugu")
+TOGETHER = os.path.join(rest[0] if rest else os.path.join(REPO, "app", "src", "main", "assets"), "telugu_together.json")
 os.makedirs(REPORT, exist_ok=True)
 
 # A word: Telugu letters and signs, with the zero-width joiners some words have.
@@ -93,9 +96,11 @@ bsi = {}
 for path in glob.glob(os.path.join(BSI_DIR, "*.json")):
     with open(path, encoding="utf-8") as f:
         book = json.load(f)
+    for v in (v for verses in book["chapters"].values() for v in verses):
+        v["text"] = re.sub("[0-9]+", "", v["text"])
     bsi[book["book_name"]] = book
 
-files = sorted(glob.glob(os.path.join(ASSETS, "telugu", "*.json")))
+files = sorted(glob.glob(os.path.join(TELUGU, "*.json")))
 
 
 def load(path):
@@ -427,7 +432,7 @@ for path in files:
         json.dump(app, f, ensure_ascii=False)
         f.write(ENDING)
 
-with open(os.path.join(ASSETS, "telugu_together.json"), "w", encoding="utf-8") as f:
+with open(TOGETHER, "w", encoding="utf-8") as f:
     json.dump(together, f, ensure_ascii=False)
     f.write("\n")
 for file, rows in (("placed.tsv", placed), ("together.tsv", groups_report), ("changed.tsv", changed_report),

@@ -17,7 +17,7 @@ class IndexedVerse(
 
 /**
  * Every English verse in memory, in Bible order, with the verses each word is in. Built once
- * per app run from the verses Room holds, the first time Search opens (see
+ * per app run, the first time Search opens (see
  * BibleRepository.searchEngine), so a search looks words up instead of scanning all 31,102
  * verses for each of them.
  */

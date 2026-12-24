@@ -335,8 +335,8 @@ fun ReaderScreen(
     // Scroll to top (or the focused cross-reference/search verse) when the
     // chapter changes. Keyed on `verses` too, not just currentBook/
     // currentChapter: those two update synchronously the moment navigation
-    // starts, but the new chapter's verse list arrives later from a
-    // suspend/Room query. Without `verses` as a key this effect ran
+    // starts, but the new chapter's verse list arrives a moment later, once
+    // it's been read. Without `verses` as a key this effect ran
     // immediately against the *previous* chapter's still-loaded list, so
     // indexOfFirst either matched the wrong verse or (usually for higher
     // verse numbers, which are less likely to coincidentally exist at the

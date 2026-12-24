@@ -15,8 +15,8 @@ python3 find_quotations.py eng-kjv.osis.xml cross_references.txt ../../app/src/m
 python3 make_quotations.py eng-kjv.osis.xml cross_references.txt quotations.txt ../../app/src/main/assets
 ```
 
-- `eng-kjv.osis.xml` and `cross_references.txt` are the files the app downloads (see `KjvImporter`
-  and `CrossReferenceImporter`).
+- `eng-kjv.osis.xml` and `cross_references.txt` are the files the app's King James text and cross
+  references are made from (`tools/bible/make_bible_data.py` downloads them).
 - `find_quotations.py` lists the candidates: the cross references between the Testaments that
   Nave's Topical Bible pairs under "Quotations and allusions" (from the app's `topics.tsv`), and
   those whose KJV texts share five words or more in a row, two of them not little words. Nave's

@@ -53,8 +53,8 @@ private fun AnnotatedString.Builder.appendHighlighted(text: String, refColor: Co
     if (last < text.length) append(text.substring(last))
 }
 
-// Matches the "⟦key|display⟧" markers TbesgImporter/TbeshImporter wrap
-// Scripture citations in (see TbesgImporter's REF_TAG_RE doc) — U+27E6/
+// Matches the "⟦key|display⟧" markers the dictionaries' Scripture citations
+// are in (see dictionary_text in tools/bible/make_bible_data.py) — U+27E6/
 // U+27E7 brackets, verified absent from the source lexicon text itself.
 private val REF_MARKER_RE = Regex("⟦([^|⟧]*)\\|([^⟧]*)⟧")
 

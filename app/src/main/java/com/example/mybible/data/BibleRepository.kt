@@ -1,13 +1,9 @@
 package com.example.mybible.data
 
 import android.content.Context
-import com.example.mybible.data.local.AppDatabase
-import com.example.mybible.data.local.BibleDao
-import com.example.mybible.data.local.CrossReferenceEntity
 import com.example.mybible.data.local.NoteEntity
 import com.example.mybible.data.local.StudiedVerseEntity
 import com.example.mybible.data.local.UserDatabase
-import com.example.mybible.data.local.VerseEntity
 import com.example.mybible.model.PrintedTogether
 import com.example.mybible.model.PrintedTogetherData
 import com.example.mybible.model.*
@@ -40,14 +36,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -91,7 +79,6 @@ sealed class LexiconLookupResult {
     data class Found(val entry: LexiconEntry) : LexiconLookupResult()
     object NoStrongsNumber : LexiconLookupResult()
     object NotFound : LexiconLookupResult()
-    object NetworkError : LexiconLookupResult()
 }
 
 /**
@@ -103,7 +90,7 @@ class BibleRepository private constructor(private val context: Context) {
 
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
 
-    private val bibleDao: BibleDao = AppDatabase.getInstance(context).bibleDao()
+    private val bible = BibleData(context)
 
     // The verses marked studied, a row each, in the reader's own database (see UserDatabase).
     private val studiedDao = UserDatabase.getInstance(context).studiedVerseDao()
@@ -111,18 +98,6 @@ class BibleRepository private constructor(private val context: Context) {
     // The notes, a row each, in the same database (see NoteEntity), kept in compact JSON.
     private val noteDao = UserDatabase.getInstance(context).noteDao()
     private val noteJson = Json { ignoreUnknownKeys = true }
-
-    /** Runs the one-time KJV download + Telugu asset import; see [BibleDataInitializer].
-     *  A process-wide singleton (BibleDataInitializer.getInstance), not a fresh
-     *  instance per BibleRepository — MainViewModel and BibleDataImportWorker
-     *  each construct their own BibleRepository but must share the same
-     *  underlying progress/errorMessage state. */
-    val dataInitializer = BibleDataInitializer.getInstance(context, bibleDao)
-
-    // Memory cache for fetched English chapter verses
-    private val kjvCache = mutableMapOf<String, List<Verse>>()
-    // Memory cache for Telugu chapter verses
-    private val teluguCache = mutableMapOf<String, Map<Int, String>>()
 
     // Preferences and Persistence
     private val prefs = context.getSharedPreferences("my_bible_prefs", Context.MODE_PRIVATE)
@@ -597,305 +572,42 @@ class BibleRepository private constructor(private val context: Context) {
         saveHighlightColorLabelOverridesToPrefs(current)
     }
 
-    // Load Telugu translation from assets
-    suspend fun getTeluguChapterVerses(bookName: String, chapter: Int): Map<Int, String> = withContext(Dispatchers.IO) {
-        val cacheKey = "$bookName|$chapter"
-        if (teluguCache.containsKey(cacheKey)) {
-            return@withContext teluguCache[cacheKey]!!
-        }
+    /** [bookName] [chapter] for the Reader, with its Greek or Hebrew words; empty when there's no such chapter. */
+    suspend fun getChapterVerses(bookName: String, chapter: Int, includeTelugu: Boolean = true): List<Verse> =
+        withContext(Dispatchers.IO) { bible.chapter(bookName, chapter, includeTelugu) }
 
-        val result = mutableMapOf<Int, String>()
-        try {
-            val assetPath = "telugu/$bookName.json"
-            val jsonString = context.assets.open(assetPath).bufferedReader().use { it.readText() }
-            val jsonElement = json.parseToJsonElement(jsonString).jsonObject
-            val chapters = jsonElement["chapters"]?.jsonArray ?: return@withContext emptyMap()
-            
-            val targetChapter = chapters.find { 
-                it.jsonObject["chapter"]?.jsonPrimitive?.content == chapter.toString() 
-            }?.jsonObject
+    /** How many verses each chapter has, by book: Genesis to [31, 25, 24…]. */
+    suspend fun getChapterVerseCounts(): Map<String, List<Int>> = withContext(Dispatchers.IO) { bible.verseCounts }
 
-            if (targetChapter != null) {
-                val verses = targetChapter["verses"]?.jsonArray
-                verses?.forEach { vElement ->
-                    val vObj = vElement.jsonObject
-                    val vNum = vObj["verse"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
-                    val vText = vObj["text"]?.jsonPrimitive?.content ?: ""
-                    if (vNum > 0 && vText.isNotEmpty()) {
-                        result[vNum] = vText
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-
-        teluguCache[cacheKey] = result
-        result
-    }
-
-    // Load KJV verses for a chapter. Room (populated by the one-time import
-    // in BibleDataInitializer) is checked first — that's the offline,
-    // zero-network path. If a chapter isn't in Room yet (import still
-    // running, or failed for lack of connectivity), this falls back to the
-    // old per-chapter live fetch below.
-    suspend fun getChapterVerses(
-        bookName: String,
-        chapter: Int,
-        includeTelugu: Boolean = true
-    ): List<Verse> = withContext(Dispatchers.IO) {
-        preloadGreekForChapter(bookName, chapter)
-        preloadHebrewForChapter(bookName, chapter)
-
-        val roomRows = bibleDao.getChapter(bookName, chapter)
-        if (roomRows.isNotEmpty()) {
-            return@withContext roomRows.map { row ->
-                Verse(
-                    book = row.book,
-                    chapter = row.chapter,
-                    number = row.number,
-                    text = row.text,
-                    isRedLetter = row.isRedLetter,
-                    teluguText = if (includeTelugu) row.teluguText else null,
-                    greekWords = generateGreekInterlinearIfNeeded(bookName, row.number, row.text),
-                    hebrewWords = generateHebrewInterlinearIfNeeded(bookName, row.number)
-                )
-            }
-        }
-
-        val cacheKey = "$bookName|$chapter"
-        if (kjvCache.containsKey(cacheKey)) {
-            val cachedVerses = kjvCache[cacheKey]!!
-            if (includeTelugu) {
-                val teluguMap = getTeluguChapterVerses(bookName, chapter)
-                return@withContext cachedVerses.map { v ->
-                    v.copy(teluguText = teluguMap[v.number])
-                }
-            }
-            return@withContext cachedVerses
-        }
-
-        // Try local disk file cache first
-        val diskFile = File(context.cacheDir, "kjv_${bookName.replace(" ", "_")}_$chapter.json")
-        var versesList: List<Verse>? = null
-
-        if (diskFile.exists()) {
-            try {
-                val cachedContent = diskFile.readText()
-                versesList = json.decodeFromString<List<Verse>>(cachedContent)
-            } catch (e: Exception) {
-                diskFile.delete()
-            }
-        }
-
-        if (versesList == null) {
-            // Fetch online from bible-api.com
-            try {
-                val encodedQuery = URLEncoder.encode("$bookName $chapter", "UTF-8")
-                val url = URL("https://bible-api.com/$encodedQuery?translation=kjv")
-                val conn = url.openConnection() as HttpURLConnection
-                conn.connectTimeout = 8000
-                conn.readTimeout = 8000
-                if (conn.responseCode == 200) {
-                    val responseStr = conn.inputStream.bufferedReader().use { it.readText() }
-                    val jsonObj = json.parseToJsonElement(responseStr).jsonObject
-                    val versesArray = jsonObj["verses"]?.jsonArray
-                    if (versesArray != null) {
-                        val fetched = versesArray.map { vElement ->
-                            val vObj = vElement.jsonObject
-                            val vNum = vObj["verse"]?.jsonPrimitive?.content?.toIntOrNull() ?: 1
-                            val vText = vObj["text"]?.jsonPrimitive?.content?.trim() ?: ""
-                            val isJesus = isJesusWordVerse(bookName, chapter, vNum)
-                            Verse(
-                                book = bookName,
-                                chapter = chapter,
-                                number = vNum,
-                                text = vText,
-                                isRedLetter = isJesus,
-                                greekWords = generateGreekInterlinearIfNeeded(bookName, vNum, vText),
-                                hebrewWords = generateHebrewInterlinearIfNeeded(bookName, vNum)
-                            )
-                        }
-                        versesList = fetched
-                        diskFile.writeText(json.encodeToString(fetched))
-                        // Self-heal: write into Room too, so this chapter is
-                        // offline from now on even if the full import never
-                        // completes (e.g. persistently poor connection).
-                        bibleDao.insertVerses(fetched.map { v ->
-                            VerseEntity(
-                                book = v.book,
-                                chapter = v.chapter,
-                                number = v.number,
-                                text = v.text,
-                                isRedLetter = v.isRedLetter
-                            )
-                        })
-                    }
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
-
-        if (versesList == null) {
-            // No data yet (import still running or network unavailable) —
-            // return empty list; ReaderScreen shows loading/empty state.
-            versesList = emptyList()
-        }
-
-        kjvCache[cacheKey] = versesList
-
-        val teluguMap = if (includeTelugu) getTeluguChapterVerses(bookName, chapter) else emptyMap()
-        versesList.map { v ->
-            v.copy(teluguText = teluguMap[v.number])
-        }
-    }
-
-    // Verse count for the picker's verse grid. Reuses getChapterVerses
-    // rather than a separate Room COUNT query, so it goes through the exact
-    // same Room/cache/network fallback chain as what actually renders —
-    // can't disagree with it. Same approach as Capacitor's own
-    // getVerseCount, which fully fetches/caches the chapter to learn its
-    // length rather than trusting a separate source of truth.
-    suspend fun getVerseCount(bookName: String, chapter: Int): Int = withContext(Dispatchers.IO) {
-        getChapterVerses(bookName, chapter, includeTelugu = false).size
-    }
-
-    // Total verse count across a whole testament's worth of books, for the
-    // Studied tab's OT/NT progress bars — a plain Room COUNT unlike
-    // getVerseCount above, since this is a coarse denominator (not
-    // rendered), not something that needs to agree exactly with the
-    // network-fallback chain.
-    suspend fun getVerseCountForBooks(books: List<String>): Int = withContext(Dispatchers.IO) {
-        bibleDao.countVersesForBooks(books)
-    }
-
-    /** How many verses each chapter has, by book: Genesis to [31, 25, 24…]. Empty before the import. */
-    suspend fun getChapterVerseCounts(): Map<String, List<Int>> = withContext(Dispatchers.IO) {
-        bibleDao.chapterVerseCounts().groupBy { it.book }.mapValues { (_, rows) ->
-            val counts = IntArray(rows.maxOf { it.chapter })
-            for (row in rows) counts[row.chapter - 1] = row.verses
-            counts.toList()
-        }
-    }
-
-    // Single-verse text lookup for list cards (Highlighted Verses, and
-    // reused wherever a preview snippet is needed) — doesn't go through the
-    // full getChapterVerses fallback chain since a card just needs
-    // whatever's already in Room; null falls back to "not available offline"
-    // in the UI, same as the cross-reference preview does.
+    /** One verse's words; null when there's no such verse (a highlight can be on one other Bibles have). */
     suspend fun getVerseText(bookName: String, chapter: Int, verse: Int): String? = withContext(Dispatchers.IO) {
-        bibleDao.getVerseText(bookName, chapter, verse)
+        bible.english(bookName, chapter).getOrNull(verse - 1)?.text
     }
 
-    // Verse Scroll's card content: the verses first..last of one chapter
-    // (Room only, like getVerseText — the feed just skips a verse that isn't
-    // there yet rather than going to the network for it).
-    suspend fun getVerseRange(bookName: String, chapter: Int, first: Int, last: Int): List<VerseEntity> =
+    /** Verses [first] to [last] of a chapter, those there are; in Telugu too if [withTelugu]. */
+    suspend fun getVerseRange(bookName: String, chapter: Int, first: Int, last: Int, withTelugu: Boolean = false): List<Verse> =
         withContext(Dispatchers.IO) {
-            bibleDao.getVerseRange(bookName, chapter, first, last)
+            (if (withTelugu) bible.verses(bookName, chapter) else bible.english(bookName, chapter)).filter { it.number in first..last }
         }
 
-    // Every cross-reference row from a verse, strongest first — Verse Scroll's
-    // Links sheet and Rabbit hole pick from these.
     // A verse's cross references, strongest first, and after them the quotations they miss (see
-    // unlinkedQuotations).
-    suspend fun getCrossReferenceRows(bookName: String, chapter: Int, verse: Int): List<CrossReferenceEntity> =
+    // unlinkedQuotations): Verse Scroll's Links sheet and Rabbit hole pick from these.
+    suspend fun getCrossReferenceRows(bookName: String, chapter: Int, verse: Int): List<CrossReference> =
         withContext(Dispatchers.IO) {
-            val rows = bibleDao.getCrossReferences(bookName, chapter, verse)
+            val rows = bible.links(bookName, chapter, verse)
             rows + unlinkedQuotations(bookName, chapter, verse, rows)
-        }
-
-    suspend fun countCrossReferencesFrom(bookName: String, chapter: Int, verse: Int): Int =
-        withContext(Dispatchers.IO) {
-            val missed = if (quotations.hasQuotation(bookName, chapter, verse)) {
-                unlinkedQuotations(bookName, chapter, verse, bibleDao.getCrossReferences(bookName, chapter, verse)).size
-            } else {
-                0
-            }
-            bibleDao.countCrossReferencesFrom(bookName, chapter, verse) + missed
         }
 
     // The quotations of [book] [chapter]:[verse] (either way round) that none of its cross references [rows]
     // go to, as links of their own, so each quotation is listed from both its verses: with no votes, so they
     // come after the rest (and aren't picked for a rabbit hole by themselves), listed first all the same as
     // the quotations they are.
-    private fun unlinkedQuotations(book: String, chapter: Int, verse: Int, rows: List<CrossReferenceEntity>): List<CrossReferenceEntity> =
+    private fun unlinkedQuotations(book: String, chapter: Int, verse: Int, rows: List<CrossReference>): List<CrossReference> =
         quotations.unlinked(book, chapter, verse, rows.map { Quotations.Passage(it.toBook, it.toChapter, it.toVerse, it.toVerseEnd) })
-            .map { CrossReferenceEntity(book, chapter, verse, it.book, it.chapter, it.first, it.last) }
+            .map { CrossReference(it.book, it.chapter, it.first, it.last) }
 
-    // Real interlinear Greek (STEPBible TAGNT), imported by GreekImporter.
-    // Returns null for OT books (Hebrew, not Greek) and for any verse not
-    // yet in Room — no fake/placeholder Greek is generated.
-    private suspend fun generateGreekInterlinearIfNeeded(bookName: String, verseNum: Int, @Suppress("UNUSED_PARAMETER") englishText: String): List<GreekWord>? {
-        val bookIndex = BIBLE_BOOKS.indexOf(bookName)
-        if (bookIndex < 39) return null // Old Testament — no Greek interlinear
-
-        val chapterWords = greekWordsCache.getOrPut(bookName) { mutableMapOf() }
-        val words = chapterWords[verseNum]
-        return words?.ifEmpty { null } // null = nothing to show; empty list same as null
-    }
-
-    // Chapter-scoped Greek word cache, populated by preloadGreekForChapter()
-    // right before getChapterVerses builds its verse list — avoids a Room
-    // query per verse when a per-chapter query gets everything at once.
-    private val greekWordsCache = mutableMapOf<String, MutableMap<Int, List<GreekWord>>>()
-
-    private suspend fun preloadGreekForChapter(bookName: String, chapter: Int) {
-        val bookIndex = BIBLE_BOOKS.indexOf(bookName)
-        if (bookIndex < 39) return
-        val rows = bibleDao.getGreekWordsForChapter(bookName, chapter)
-        val byVerse = rows.groupBy { it.verse }
-            .mapValues { (_, rowsForVerse) ->
-                rowsForVerse.sortedBy { it.orderIndex }.map { row ->
-                    GreekWord(row.greek, row.transliteration, row.gloss, row.strongs, row.morphology)
-                }
-            }
-        greekWordsCache[bookName] = byVerse.toMutableMap()
-    }
-
-    // Real interlinear Hebrew (STEPBible TAHOT), imported by HebrewImporter.
-    // Mirrors generateGreekInterlinearIfNeeded exactly, just the other
-    // testament's book range and cache. Returns null for NT books and for
-    // any verse not yet in Room — no fake/placeholder Hebrew is generated.
-    private suspend fun generateHebrewInterlinearIfNeeded(bookName: String, verseNum: Int): List<HebrewWord>? {
-        val bookIndex = BIBLE_BOOKS.indexOf(bookName)
-        if (bookIndex !in 0..38) return null // New Testament — no Hebrew interlinear
-
-        val chapterWords = hebrewWordsCache.getOrPut(bookName) { mutableMapOf() }
-        val words = chapterWords[verseNum]
-        return words?.ifEmpty { null }
-    }
-
-    // Chapter-scoped Hebrew word cache, populated by preloadHebrewForChapter()
-    // right before getChapterVerses builds its verse list — same reasoning
-    // as greekWordsCache above.
-    private val hebrewWordsCache = mutableMapOf<String, MutableMap<Int, List<HebrewWord>>>()
-
-    private suspend fun preloadHebrewForChapter(bookName: String, chapter: Int) {
-        val bookIndex = BIBLE_BOOKS.indexOf(bookName)
-        if (bookIndex !in 0..38) return
-        val rows = bibleDao.getHebrewWordsForChapter(bookName, chapter)
-        val byVerse = rows.groupBy { it.verse }
-            .mapValues { (_, rowsForVerse) ->
-                rowsForVerse.sortedBy { it.orderIndex }.map { row ->
-                    HebrewWord(row.hebrew, row.transliteration, row.gloss, row.strongs, row.morphology)
-                }
-            }
-        hebrewWordsCache[bookName] = byVerse.toMutableMap()
-    }
-
-    // Jesus words red-letter detection
-    private fun isJesusWordVerse(bookName: String, chapter: Int, verse: Int): Boolean {
-        return when (bookName) {
-            "Matthew" -> chapter in 3..28
-            "Mark" -> chapter in 1..16
-            "Luke" -> chapter in 2..24
-            "John" -> chapter in 1..21
-            "Revelation" -> chapter in 1..3 || chapter in 19..22
-            else -> false
-        }
-    }
+    /** Frees what the app kept when it still downloaded the Bible (see BibleData.removeDownloaded). */
+    suspend fun removeDownloadedBible() = withContext(Dispatchers.IO) { BibleData.removeDownloaded(context) }
 
     // Persistence mutation actions
 
@@ -1145,22 +857,12 @@ class BibleRepository private constructor(private val context: Context) {
         return ref.copy(verseText = if (ref.verseText.isBlank()) text else ref.verseText)
     }
 
-    // How many verses each chapter has, for the verses named in notes. Empty until the whole Bible is in: a
-    // new install's notes are brought back while it still comes in, and part of it would be kept as if it were all.
-    @Volatile private var verseCountsRead: Map<String, List<Int>> = emptyMap()
-
-    private suspend fun verseCounts(): Map<String, List<Int>> = verseCountsRead.ifEmpty {
-        val counts = getChapterVerseCounts()
-        if (counts.values.sumOf { it.sum() } < FULL_BIBLE_VERSE_THRESHOLD) return emptyMap()
-        counts.also { verseCountsRead = it }
-    }
-
     // A note's verses (backlog 49): those added with + Verse in [refs], then those named in its
     // title or text, each with its words (kept from [refs] when it was there already).
     private suspend fun notesVerses(refs: List<NoteReference>, title: String, text: String): List<NoteReference> {
         val added = refs.filterNot { it.named }.distinctBy { Triple(it.book, it.chapter, it.verse) }
         val known = refs.associate { Triple(it.book, it.chapter, it.verse) to it.verseText }
-        val named = namedRefs(title, text, chapterSizes(verseCounts())).map { r ->
+        val named = namedRefs(title, text, chapterSizes(bible.verseCounts)).map { r ->
             known[Triple(r.book, r.chapter, r.verse)]?.takeIf { it.isNotBlank() }?.let { r.copy(verseText = it) } ?: r
         }
         return withNamed(added, withVerseText(named))
@@ -1172,9 +874,8 @@ class BibleRepository private constructor(private val context: Context) {
         if (wanted.isEmpty()) return refs
         val words = HashMap<Triple<String, Int, Int>, String>()
         withContext(Dispatchers.IO) {
-            wanted.groupBy { it.book to it.chapter }.forEach { (at, verses) ->
-                bibleDao.getVerseRange(at.first, at.second, verses.minOf { it.verse }, verses.maxOf { it.verse })
-                    .forEach { words[Triple(it.book, it.chapter, it.number)] = it.text }
+            wanted.map { it.book to it.chapter }.distinct().forEach { at ->
+                bible.english(at.first, at.second).forEach { words[Triple(it.book, it.chapter, it.number)] = it.text }
             }
         }
         return refs.map { r -> if (r.verseText.isBlank()) words[Triple(r.book, r.chapter, r.verse)]?.let { r.copy(verseText = it) } ?: r else r }
@@ -1182,11 +883,9 @@ class BibleRepository private constructor(private val context: Context) {
 
     /**
      * The verses named in each note's title or text (backlog 49), for notes saved before they
-     * counted or brought in by a restore: added to the note, which keeps its edited time. Waits
-     * for the Bible to be in, to know which verses there are.
+     * counted or brought in by a restore: added to the note, which keeps its edited time.
      */
     suspend fun addNamedVerses() {
-        if (verseCounts().isEmpty()) return
         moveLegacyNotes()
         notesMutex.withLock {
             withContext(Dispatchers.IO) {
@@ -1220,23 +919,19 @@ class BibleRepository private constructor(private val context: Context) {
         withContext(Dispatchers.Default) { searchEngine() }
     }
 
-    // Null until the first import has the whole KJV: an index built from part of it would stay
-    // that way for the rest of the run, so until then searches use textSearch.
-    private suspend fun searchEngine(): SearchEngine? = searchEngineMutex.withLock {
+    private suspend fun searchEngine(): SearchEngine = searchEngineMutex.withLock {
         searchEngineCache?.let { return@withLock it }
-        if (bibleDao.countAllVerses() < FULL_BIBLE_VERSE_THRESHOLD) return@withLock null
         val open = { name: String -> context.assets.open("search/$name") }
         coroutineScope {
-            // The word data and the topics are read while Room hands over the verses and they're indexed.
+            // The word data and the topics are read while the verses are read and indexed.
             val lexicon = async(Dispatchers.Default) {
                 SearchLexicon.load(open).apply { ownLinks = { number -> wordLinksByNumber[number].orEmpty() } }
             }
             val topics = async(Dispatchers.Default) { TopicBook.load(open) }
             val bookIndex = BIBLE_BOOKS.withIndex().associate { (i, book) -> book to i }
-            val verses = bibleDao.getAllVerseTexts().mapNotNull { row ->
-                bookIndex[row.book]?.let { IndexedVerse(row.book, it, row.chapter, row.number, row.text, row.isRedLetter) }
-            }
-            val index = BibleIndex(verses)
+            val index = BibleIndex(bible.everyVerse().map {
+                IndexedVerse(it.book, bookIndex.getValue(it.book), it.chapter, it.number, it.text, it.isRedLetter)
+            })
             val smart = SmartSearch(index, lexicon.await())
             SearchEngine(smart, TopicSearch(topics.await(), lexicon.await(), index), PersonSearch(index, lexicon.await(), smart))
         }.also { searchEngineCache = it }
@@ -1258,8 +953,8 @@ class BibleRepository private constructor(private val context: Context) {
         }
 
         if (hasTeluguLetter(q)) return@withContext teluguSearch(q, disabledSources)
-        if (!hasLatinLetter(q) && !hasOriginalLetter(q)) return@withContext textSearch(q, caseSensitive)
-        val engine = searchEngine() ?: return@withContext textSearch(q, caseSensitive)
+        if (!hasLatinLetter(q) && !hasOriginalLetter(q)) return@withContext SearchOutcome()
+        val engine = searchEngine()
         val outcome = engine.verses.search(q, caseSensitive, disabledSources)
         // Topics and a person's own words go by meaning, not spelling: none for a case-sensitive
         // search, nor for a Greek or Hebrew word.
@@ -1270,35 +965,34 @@ class BibleRepository private constructor(private val context: Context) {
     /**
      * What the Greek and Hebrew word pages' "Find every verse with this word" finds for the word's
      * Strong's number: its verses, and the other Testament's with it (see OriginalSearch.preview).
-     * Null until Search's index can be built, or when the word has no verses.
+     * Null when the word has no verses.
      */
     suspend fun wordSearchPreview(strongs: String?): WordSearchPreview? = withContext(Dispatchers.Default) {
-        if (strongs.isNullOrBlank()) null else searchEngine()?.verses?.preview(strongs)
+        if (strongs.isNullOrBlank()) null else searchEngine().verses.preview(strongs)
     }
 
     /**
      * How the Greek or Hebrew word with Strong's number [strongs] is used, for its page: its
      * meaning in [verse] among its others, the King James words for it and the books it's in
-     * most (see OriginalSearch.study). Null until Search's index can be built.
+     * most (see OriginalSearch.study).
      */
     suspend fun wordStudy(strongs: String?, verse: Verse?): WordStudy? = withContext(Dispatchers.Default) {
         if (strongs.isNullOrBlank()) return@withContext null
         val ref = verse?.let { v -> BIBLE_BOOKS.indexOf(v.book).takeIf { it >= 0 }?.let { BibleIndex.packRef(it, v.chapter, v.number) } }
-        searchEngine()?.verses?.study(strongs, ref)
+        searchEngine().verses.study(strongs, ref)
     }
 
     /**
      * The Greek words, or Hebrew and Aramaic ones when [hebrew], that [query] names, for linking one
-     * to the open word page's word (see OriginalSearch.wordsNamed). Empty until Search's index can
-     * be built.
+     * to the open word page's word (see OriginalSearch.wordsNamed).
      */
     suspend fun wordsToLink(query: String, hebrew: Boolean): List<OriginalWordCard> = withContext(Dispatchers.Default) {
-        searchEngine()?.verses?.wordsNamed(query, hebrew).orEmpty()
+        searchEngine().verses.wordsNamed(query, hebrew)
     }
 
     /** A Nave's topic's page, for Search: its headings and verses, or only [lines] of it (see TopicSearch.page). */
     suspend fun topicPage(id: Int, lines: List<Int> = emptyList(), label: String? = null): TopicPage? = withContext(Dispatchers.Default) {
-        searchEngine()?.topics?.page(id, lines, label)
+        searchEngine().topics.page(id, lines, label)
     }
 
     // A search typed in Telugu (see TeluguSearch): the verses with its longest word anywhere,
@@ -1308,12 +1002,9 @@ class BibleRepository private constructor(private val context: Context) {
         val words = TeluguSearch.wordsOf(q)
         if (words.isEmpty()) return SearchOutcome()
         val together = getTeluguTogether()
-        suspend fun List<VerseEntity>.inOrder(): List<Verse> {
-            val verses = map { Verse(it.book, it.chapter, it.number, it.text, it.isRedLetter, it.teluguText) }
-            return (if (together) printedTogetherVerses(verses) else verses)
-                .sortedWith(compareBy({ BIBLE_BOOKS.indexOf(it.book) }, { it.chapter }, { it.number }))
+        val outcome = teluguSearchFound(q, words, disabledSources) { letters ->
+            withContext(Dispatchers.IO) { bible.teluguWith(letters) }.let { if (together) printedTogetherVerses(it) else it }
         }
-        val outcome = teluguSearchFound(q, words, disabledSources) { it.inOrder() }
         return if (together) withPrintedTogether(outcome) else outcome
     }
 
@@ -1341,72 +1032,15 @@ class BibleRepository private constructor(private val context: Context) {
         q: String,
         words: List<String>,
         disabledSources: Set<String>,
-        inOrder: suspend (List<VerseEntity>) -> List<Verse>
+        versesWith: suspend (List<String>) -> List<Verse>
     ): SearchOutcome {
-        val outcome = TeluguSearch.search(q, inOrder(bibleDao.searchTelugu(TeluguSearch.longest(words))), disabledSources)
+        val outcome = TeluguSearch.search(q, versesWith(listOf(TeluguSearch.longest(words))), disabledSources)
         val (person, subject) = PersonSearch.teluguPerson(words) ?: return outcome
         val readings = subject.map(PersonSearch::teluguReading)
         // Candidates: the verses with any reading of the subject's longest word.
-        val first = readings.maxBy { r -> r.maxOf { it.length } }
-        val candidates = inOrder(first.flatMap { bibleDao.searchTelugu(it) }.distinctBy { Triple(it.book, it.chapter, it.number) })
+        val candidates = versesWith(readings.maxBy { r -> r.maxOf { it.length } })
         val hits = PersonSearch.teluguHits(person, readings, candidates)
         return PersonSearch.merge(outcome, person, hits, PersonSearch.teluguNote(person, readings))
-    }
-
-    // Every word of the query somewhere in the English or the Telugu, letter for letter, while
-    // the first import is still bringing in the English.
-    private suspend fun textSearch(q: String, caseSensitive: Boolean): SearchOutcome {
-        val words = q.split(Regex("\\s+")).filter { it.isNotBlank() }
-        if (words.isEmpty()) return SearchOutcome()
-        val rows = if (bibleDao.countAllVerses() == 0) {
-            legacyFallbackSearch(q, caseSensitive)
-        } else {
-            bibleDao.search(words.maxBy { it.length }).map {
-                Verse(it.book, it.chapter, it.number, it.text, it.isRedLetter, it.teluguText)
-            }
-        }
-        val hits = rows.mapNotNull { verse ->
-            textMatches(verse.text, words, caseSensitive)?.let { return@mapNotNull SearchHit(verse, verse.text, it) }
-            val telugu = verse.teluguText ?: return@mapNotNull null
-            textMatches(telugu, words, caseSensitive)?.let { SearchHit(verse, telugu, it) }
-        }.sortedWith(compareBy({ BIBLE_BOOKS.indexOf(it.verse.book) }, { it.verse.chapter }, { it.verse.number }))
-        return SearchOutcome(hits = hits, exactCount = hits.size)
-    }
-
-    // Where each of words is in text, or null when one of them isn't.
-    private fun textMatches(text: String, words: List<String>, caseSensitive: Boolean): List<IntRange>? {
-        val ranges = ArrayList<IntRange>()
-        for (word in words) {
-            var at = text.indexOf(word, ignoreCase = !caseSensitive)
-            if (at < 0) return null
-            while (at >= 0) {
-                ranges += at until at + word.length
-                at = text.indexOf(word, at + word.length, ignoreCase = !caseSensitive)
-            }
-        }
-        return ranges.sortedBy { it.first }
-    }
-
-    // Degraded first-run fallback (KJV not imported into Room yet) — plain
-    // substring search over a small hardcoded set.
-    private suspend fun legacyFallbackSearch(q: String, caseSensitive: Boolean): List<Verse> {
-        val qLower = q.lowercase()
-        val results = mutableListOf<Verse>()
-        val searchBooks = listOf("Genesis", "Psalms", "Proverbs", "Matthew", "John", "Romans")
-        for (b in searchBooks) {
-            for (c in 1..2) {
-                val verses = getChapterVerses(b, c, includeTelugu = true)
-                for (v in verses) {
-                    val matches = if (caseSensitive) {
-                        v.text.contains(q) || (v.teluguText?.contains(q) == true)
-                    } else {
-                        v.text.lowercase().contains(qLower) || (v.teluguText?.lowercase()?.contains(qLower) == true)
-                    }
-                    if (matches) results.add(v)
-                }
-            }
-        }
-        return results
     }
 
     private data class ParsedReference(val book: String, val chapter: Int, val verse: Int?)
@@ -1445,25 +1079,13 @@ class BibleRepository private constructor(private val context: Context) {
         return null
     }
 
-    // English dictionary lookup — Noah Webster's 1828 dictionary, bundled
-    // as a Room table by WebsterImporter (see BibleDataInitializer). Fully
-    // offline, period-correct for KJV archaic vocabulary; no live fallback
-    // to api.dictionaryapi.dev. Session memory cache avoids repeat queries.
-    private val dictCache = mutableMapOf<String, EnglishDictionaryEntry?>()
-
+    // English dictionary lookup: Noah Webster's 1828 dictionary, which still has the King James' old words.
     suspend fun lookupEnglishWord(rawWord: String): EnglishDictionaryEntry? = withContext(Dispatchers.IO) {
         val word = rawWord.lowercase().replace(Regex("[^a-z]"), "")
-        if (word.isEmpty()) return@withContext null
-        if (dictCache.containsKey(word)) return@withContext dictCache[word]
-
-        val exact = bibleDao.getWebsterEntry(word)
-        val result = if (exact != null) {
-            parseWebsterDefinition(word, exact.definition)
-        } else {
-            lookupWebsterStem(word)
-        }
-        dictCache[word] = result
-        result
+        bible.webster(word)?.let { EnglishDictionaryEntry(word, meanings = listOf(it)) }
+            ?: baseForms(word).firstNotNullOfOrNull { base ->
+                bible.webster(base)?.let { EnglishDictionaryEntry(word, meanings = listOf(it), resolvedFrom = base) }
+            }
     }
 
     // Webster's 1828 lists base headwords only ("tribulation"), not every
@@ -1471,25 +1093,15 @@ class BibleRepository private constructor(private val context: Context) {
     // "walkest", ...) — normal for a period dictionary, not missing data.
     // When the exact word isn't a headword, try a short list of plausible
     // base forms — most specific/likely-correct suffix first — and use
-    // whichever one actually resolves against the same offline dataset,
-    // instead of reporting "no definition" for a word one suffix-strip
-    // away from a real entry.
-    private suspend fun lookupWebsterStem(word: String): EnglishDictionaryEntry? {
+    // whichever one is, instead of reporting "no definition" for a word
+    // one suffix-strip away from a real entry.
+    private fun baseForms(word: String): List<String> {
         // A handful of archaic KJV verb forms are genuinely irregular
         // (contractions, not suffixed forms), so no suffix-strip rule below
         // finds them: "saith" isn't "say" + a stripped suffix, it's just a
         // different spelling. Common enough in the text to special-case
         // directly rather than leave unresolved.
-        IRREGULAR_ARCHAIC_FORMS[word]?.let { candidates ->
-            for (base in candidates) {
-                val entity = bibleDao.getWebsterEntry(base)
-                if (entity != null) {
-                    return parseWebsterDefinition(word, entity.definition)?.copy(resolvedFrom = base)
-                }
-            }
-        }
-
-        val candidates = mutableListOf<String>()
+        val candidates = IRREGULAR_ARCHAIC_FORMS[word].orEmpty().toMutableList()
         when {
             word.endsWith("ies") && word.length > 4 ->
                 candidates += word.dropLast(3) + "y" // prophecies -> prophecy
@@ -1518,171 +1130,42 @@ class BibleRepository private constructor(private val context: Context) {
             candidates += word.dropLast(3)
         }
 
-        for (candidate in candidates.distinct()) {
-            val entity = bibleDao.getWebsterEntry(candidate)
-            if (entity != null) {
-                return parseWebsterDefinition(word, entity.definition)?.copy(resolvedFrom = candidate)
-            }
-        }
-        return null
+        return candidates.distinct()
     }
 
-    // Splits WebsterEntity.definition ("<pos>\n1. sense one\n2. sense two…",
-    // see the format note on WebsterEntity) back into the same
-    // EnglishDictionaryEntry/DictionaryMeaning shape the sheet already
-    // knows how to render — a single "meaning" group since the 1828 CSV
-    // gives one part of speech per headword.
-    private fun parseWebsterDefinition(word: String, raw: String): EnglishDictionaryEntry? {
-        val lines = raw.split("\n")
-        if (lines.isEmpty()) return null
-        val pos = lines.first()
-        val defs = lines.drop(1)
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .map { it.replaceFirst(Regex("^\\d+\\.\\s*"), "") }
-        if (defs.isEmpty()) return null
-        return EnglishDictionaryEntry(
-            word = word,
-            phonetic = null,
-            meanings = listOf(DictionaryMeaning(partOfSpeech = pos, definitions = defs))
-        )
+    // ---- Greek and Hebrew dictionaries (STEPBible's TBESG and TBESH), for a word tapped ----
+
+    suspend fun getLexiconEntry(strongs: String?): LexiconLookupResult = lookUpStrongs(strongs, 'G')
+
+    suspend fun getHebrewLexiconEntry(strongs: String?): LexiconLookupResult = lookUpStrongs(strongs, 'H')
+
+    // By the number the word is tagged with, its letter included: two words that have nothing to do with each other
+    // can share a number (G0001G is the letter alpha, G0001H "ah!").
+    private suspend fun lookUpStrongs(strongs: String?, language: Char): LexiconLookupResult = withContext(Dispatchers.IO) {
+        val number = strongs?.trim()?.uppercase()?.takeIf { it.length > 1 && it[0] == language && it[1].isDigit() }
+            ?: return@withContext LexiconLookupResult.NoStrongsNumber
+        bible.lexicon(number)?.takeIf { it.definition.isNotBlank() || it.gloss.isNotBlank() }
+            ?.let { LexiconLookupResult.Found(it) } ?: LexiconLookupResult.NotFound
     }
 
-    // ---- Greek lexicon lookup (TBESG — tap a Greek word for its full Strong's entry) ----
-    // Mirrors the Capacitor app's loadStrongsGreekLexicon()/openGreekWordSheet():
-    // TBESG is downloaded and imported into Room lazily, the first time a
-    // Greek word is tapped (not eagerly at startup alongside KJV/Greek/xrefs,
-    // since it's a bonus layer most sessions never touch). importOnce below
-    // is the single-flight equivalent of Capacitor's cached
-    // strongsGreekLexiconPromise, so concurrent taps during the first-ever
-    // download don't kick off duplicate downloads.
-    private val lexiconImportMutex = Mutex()
-    private var lexiconImported = false
-
-    /** True once TBESG is available in Room (already was, or just finished downloading). */
-    private suspend fun ensureLexiconImported(): Boolean {
-        if (lexiconImported) return true
-        return lexiconImportMutex.withLock {
-            if (lexiconImported) return@withLock true
-            if (bibleDao.countLexiconEntries() > 100) {
-                lexiconImported = true
-                return@withLock true
-            }
-            val imported = TbesgImporter.importInto(bibleDao)
-            if (imported > 0) lexiconImported = true
-            // imported <= 0 (no connection, or the file was unreachable):
-            // lexiconImported stays false, so the next tap retries — same
-            // as Capacitor's promise rejecting and a later call trying again.
-            lexiconImported
-        }
-    }
-
-    // Strong's numbers as tagged on a word (dStrong) can carry a trailing
-    // disambiguation letter (e.g. "G3588A"). Unlike the old behavior, that
-    // letter is looked up exactly first (see LexiconEntity's class doc for
-    // why — two entirely unrelated words can share a bare number, e.g.
-    // G0001G "Α" vs G0001H "ἔα"), falling back to the bare number only if
-    // no row has that exact disambiguated key.
-    private fun normalizeLexiconKey(dStrong: String?): String? {
-        if (dStrong.isNullOrBlank()) return null
-        return dStrong.trim().uppercase().takeIf { Regex("^G\\d+").containsMatchIn(it) }
-    }
-
-    private fun bareLexiconKey(fullKey: String): String? =
-        Regex("^G\\d+").find(fullKey)?.value
-
-    /**
-     * Looks up a Greek word's full lexicon entry by its Strong's number.
-     * Three distinct "nothing to show" outcomes, matching the three
-     * distinct messages Capacitor's openGreekWordSheet() shows:
-     * no Strong's number tagged at all, a number with no TBESG entry, and
-     * a first-time download that failed (no connection).
-     */
-    suspend fun getLexiconEntry(dStrong: String?): LexiconLookupResult = withContext(Dispatchers.IO) {
-        val fullKey = normalizeLexiconKey(dStrong) ?: return@withContext LexiconLookupResult.NoStrongsNumber
-        val bareKey = bareLexiconKey(fullKey) ?: return@withContext LexiconLookupResult.NoStrongsNumber
-        if (!ensureLexiconImported()) return@withContext LexiconLookupResult.NetworkError
-        val entity = bibleDao.getLexiconEntryByDisambiguated(fullKey)
-            ?: bibleDao.getLexiconEntryByBareStrongs(bareKey)
-        if (entity == null || (entity.definition.isBlank() && entity.gloss.isBlank())) {
-            LexiconLookupResult.NotFound
-        } else {
-            LexiconLookupResult.Found(LexiconEntry(entity.lemma, entity.transliteration, entity.morphology, entity.gloss, entity.definition))
-        }
-    }
-
-    // ---- Hebrew lexicon lookup (Strong's H-numbers, TBESH) ----
-    // Same on-demand download as Greek's TBESG — first tap on a Hebrew word
-    // triggers ensureHebrewLexiconImported() below, which downloads TBESH
-    // once and caches it in the same lexicon_entries table Greek uses (safe:
-    // "G..." and "H..." keys never collide).
-    // Hebrew lexicon (TBESH) import — same on-demand, single-flight pattern
-    // as ensureLexiconImported() above, just its own flag/mutex/counter so
-    // Hebrew's TBESH download is tracked independently of Greek's TBESG
-    // (they're two different STEPBible files; one having already downloaded
-    // says nothing about the other).
-    private val hebrewLexiconImportMutex = Mutex()
-    private var hebrewLexiconImported = false
-
-    private suspend fun ensureHebrewLexiconImported(): Boolean {
-        if (hebrewLexiconImported) return true
-        return hebrewLexiconImportMutex.withLock {
-            if (hebrewLexiconImported) return@withLock true
-            if (bibleDao.countHebrewLexiconEntries() > 100) {
-                hebrewLexiconImported = true
-                return@withLock true
-            }
-            val imported = TbeshImporter.importInto(bibleDao)
-            if (imported > 0) hebrewLexiconImported = true
-            hebrewLexiconImported
-        }
-    }
-
-    private fun normalizeHebrewLexiconKey(dStrong: String?): String? {
-        if (dStrong.isNullOrBlank()) return null
-        return dStrong.trim().uppercase().takeIf { Regex("^H\\d+").containsMatchIn(it) }
-    }
-
-    private fun bareHebrewLexiconKey(fullKey: String): String? =
-        Regex("^H\\d+").find(fullKey)?.value
-
-    suspend fun getHebrewLexiconEntry(dStrong: String?): LexiconLookupResult = withContext(Dispatchers.IO) {
-        val fullKey = normalizeHebrewLexiconKey(dStrong) ?: return@withContext LexiconLookupResult.NoStrongsNumber
-        val bareKey = bareHebrewLexiconKey(fullKey) ?: return@withContext LexiconLookupResult.NoStrongsNumber
-        if (!ensureHebrewLexiconImported()) return@withContext LexiconLookupResult.NetworkError
-        val entity = bibleDao.getLexiconEntryByDisambiguated(fullKey)
-            ?: bibleDao.getLexiconEntryByBareStrongs(bareKey)
-        if (entity == null || (entity.definition.isBlank() && entity.gloss.isBlank())) {
-            LexiconLookupResult.NotFound
-        } else {
-            LexiconLookupResult.Found(LexiconEntry(entity.lemma, entity.transliteration, entity.morphology, entity.gloss, entity.definition))
-        }
-    }
-
-    // Real cross references (Treasury of Scripture Knowledge), imported by
-    // CrossReferenceImporter. Falls back to the old hardcoded handful only
-    // if Room has no cross-reference data at all yet (import still running
-    // or failed for lack of connectivity).
+    // A verse's links for its page (openbible.info's cross references), and the quotations among them.
     suspend fun getCrossReferences(book: String, chapter: Int, verse: Int): List<CrossReferenceItem> = withContext(Dispatchers.IO) {
         val rows = getCrossReferenceRows(book, chapter, verse)
-        if (rows.isNotEmpty()) {
-            // The quotations first, however few votes they have, each from the verse holding it (of a longer
-            // passage); then the strongest 20 of the rest.
-            val parts = rows.associateWith { quotations.quotedPart(book, chapter, verse, it.toBook, it.toChapter, it.toVerse, it.toVerseEnd) }
-            val side = quotations.sideOf(book, chapter, verse)
-            val (quotes, rest) = rows.partition { parts[it] != null }
-            return@withContext (quotes.map { it to parts[it]!!.first } + rest.take(20).map { it to null }).map { (row, quoted) ->
-                val target = quoted ?: row.toVerse
-                CrossReferenceItem(
-                    targetBook = row.toBook,
-                    targetChapter = row.toChapter,
-                    targetVerse = target,
-                    previewText = bibleDao.getVerseText(row.toBook, row.toChapter, target) ?: "",
-                    quote = side.takeIf { quoted != null }
-                )
-            }.distinctBy { Triple(it.targetBook, it.targetChapter, it.targetVerse) }
-        }
-        fallbackCrossReferences(book, chapter, verse)
+        // The quotations first, however few votes they have, each from the verse holding it (of a longer
+        // passage); then the strongest 20 of the rest.
+        val parts = rows.associateWith { quotations.quotedPart(book, chapter, verse, it.toBook, it.toChapter, it.toVerse, it.toVerseEnd) }
+        val side = quotations.sideOf(book, chapter, verse)
+        val (quotes, rest) = rows.partition { parts[it] != null }
+        (quotes.map { it to parts[it]!!.first } + rest.take(20).map { it to null }).map { (row, quoted) ->
+            val target = quoted ?: row.toVerse
+            CrossReferenceItem(
+                targetBook = row.toBook,
+                targetChapter = row.toChapter,
+                targetVerse = target,
+                previewText = getVerseText(row.toBook, row.toChapter, target) ?: "",
+                quote = side.takeIf { quoted != null }
+            )
+        }.distinctBy { Triple(it.targetBook, it.targetChapter, it.targetVerse) }
     }
 
     /** The Old Testament's quotations in the New, checked by hand (assets/quotations.tsv). */
@@ -1697,68 +1180,10 @@ class BibleRepository private constructor(private val context: Context) {
     /** The verses of [book] [chapter] that quote the Old Testament or are quoted in the New, each with its side. */
     fun quotedVerses(book: String, chapter: Int): Map<Int, QuoteSide> = quotations.sidesIn(book, chapter)
 
-    // Chapter-scoped: which verse numbers have at least one cross-reference,
-    // loaded once per chapter so VerseCard can mark them with a dagger
-    // without a per-verse round trip. Empty set (rather than the hardcoded
-    // fallback book) if the real dataset hasn't imported yet — the fallback
-    // stays reserved for the tap-through sheet itself, not the marker.
+    // The verses that have links, for the reader to mark them.
     suspend fun getCrossReferenceVerseNumbers(book: String, chapter: Int): Set<Int> = withContext(Dispatchers.IO) {
         // A verse quoting or quoted has a link however its cross references miss it.
-        bibleDao.getCrossReferenceVerseNumbers(book, chapter).toSet() + quotations.versesIn(book, chapter)
-    }
-
-    private fun fallbackCrossReferences(book: String, chapter: Int, verse: Int): List<CrossReferenceItem> {
-        val key = "$book $chapter:$verse"
-        val knownMap: Map<String, List<CrossReferenceItem>> = mapOf(
-            "Genesis 1:1" to listOf(
-                CrossReferenceItem("John", 1, 1, "In the beginning was the Word, and the Word was with God, and the Word was God."),
-                CrossReferenceItem("Psalms", 33, 6, "By the word of the LORD were the heavens made; and all the host of them by the breath of his mouth."),
-                CrossReferenceItem("Hebrews", 11, 3, "Through faith we understand that the worlds were framed by the word of God..."),
-                CrossReferenceItem("Revelation", 4, 11, "Thou art worthy, O Lord, to receive glory and honour and power: for thou hast created all things...")
-            ),
-            "John 3:16" to listOf(
-                CrossReferenceItem("Romans", 5, 8, "But God commendeth his love toward us, in that, while we were yet sinners, Christ died for us."),
-                CrossReferenceItem("1 John", 4, 9, "In this was manifested the love of God toward us, because that God sent his only begotten Son into the world..."),
-                CrossReferenceItem("Ephesians", 2, 4, "But God, who is rich in mercy, for his great love wherewith he loved us...")
-            ),
-            "Psalms 23:1" to listOf(
-                CrossReferenceItem("Isaiah", 40, 11, "He shall feed his flock like a shepherd: he shall gather the lambs with his arm..."),
-                CrossReferenceItem("Ezekiel", 34, 12, "As a shepherd seeketh out his flock in the day that he is among his sheep that are scattered..."),
-                CrossReferenceItem("John", 10, 11, "I am the good shepherd: the good shepherd giveth his life for the sheep.")
-            ),
-            "Matthew 5:3" to listOf(
-                CrossReferenceItem("Isaiah", 66, 2, "To this man will I look, even to him that is poor and of a contrite spirit, and trembleth at my word."),
-                CrossReferenceItem("James", 2, 5, "Hath not God chosen the poor of this world rich in faith, and heirs of the kingdom..."),
-                CrossReferenceItem("Proverbs", 16, 19, "Better it is to be of an humble spirit with the lowly, than to divide the spoil with the proud.")
-            )
-        )
-
-        return knownMap[key] ?: listOf(
-            CrossReferenceItem(
-                targetBook = if (book == "John") "Genesis" else "John",
-                targetChapter = 1,
-                targetVerse = 1,
-                previewText = "In the beginning was the Word, and the Word was with God, and the Word was God."
-            ),
-            CrossReferenceItem(
-                targetBook = "Psalms",
-                targetChapter = 119,
-                targetVerse = 105,
-                previewText = "Thy word is a lamp unto my feet, and a light unto my path."
-            ),
-            CrossReferenceItem(
-                targetBook = "Hebrews",
-                targetChapter = 4,
-                targetVerse = 12,
-                previewText = "For the word of God is quick, and powerful, and sharper than any twoedged sword..."
-            ),
-            CrossReferenceItem(
-                targetBook = "Romans",
-                targetChapter = 8,
-                targetVerse = 28,
-                previewText = "And we know that all things work together for good to them that love God..."
-            )
-        )
+        bible.versesWithLinks(book, chapter) + quotations.versesIn(book, chapter)
     }
 
     // ---- Backup / Restore (local file + Google Drive appdata) ----

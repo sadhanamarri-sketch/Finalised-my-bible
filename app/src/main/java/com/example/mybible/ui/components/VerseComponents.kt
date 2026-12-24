@@ -243,8 +243,8 @@ fun VerseCard(
         // nested weight()ed wrapping content (the Greek/Hebrew interlinear
         // FlowRows below) that estimate could come in short, silently
         // clipping the last wrapped line — this was the actual cause of
-        // "the last Greek word or two is missing," a rendering bug, not a
-        // data/import problem. A Box's matchParentSize() children (see the
+        // "the last Greek word or two is missing," a rendering bug, not one
+        // in the data. A Box's matchParentSize() children (see the
         // highlight bar below) are measured only after the box's regular
         // children resolve their real size, so this always gets the
         // content Column's true rendered height instead.

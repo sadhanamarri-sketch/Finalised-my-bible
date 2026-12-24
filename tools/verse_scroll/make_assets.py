@@ -3,8 +3,8 @@ photo's measured dimming and what it shows) with the photos themselves.
 
     python3 make_assets.py KJV_OSIS_XML CROSS_REFERENCES_TXT PHOTOS_DIR VEILS_JSON APP_ASSETS_DIR
 
-KJV_OSIS_XML and CROSS_REFERENCES_TXT are the files the app itself downloads (see KjvImporter and
-CrossReferenceImporter); PHOTOS_DIR comes from fetch_photos.py and VEILS_JSON from fit_veils.py.
+KJV_OSIS_XML and CROSS_REFERENCES_TXT are the files the app's King James text and cross references are
+made from (tools/bible/make_bible_data.py downloads them); PHOTOS_DIR comes from fetch_photos.py and VEILS_JSON from fit_veils.py.
 APP_ASSETS_DIR is app/src/main/assets/verse_scroll.
 """
 import html

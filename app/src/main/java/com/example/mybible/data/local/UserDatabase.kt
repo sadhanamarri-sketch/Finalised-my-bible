@@ -8,9 +8,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
- * What the reader makes, as opposed to the Bible text in [AppDatabase]: the verses marked studied,
- * and the notes. Its own file, because AppDatabase is wiped and downloaded again when its version
- * moves on without a migration; this one never is. A new version here needs a real migration.
+ * What the reader makes: the verses marked studied, and the notes. (The Bible itself is in the app's own files,
+ * see BibleData.) A new version here needs a real migration, or they'd be lost.
  */
 @Database(entities = [StudiedVerseEntity::class, NoteEntity::class], version = 2, exportSchema = false)
 abstract class UserDatabase : RoomDatabase() {

@@ -663,20 +663,6 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
             }
         }
 
-        if (controller.waitingForBibleText) {
-            Text(
-                text = "Verse Scroll needs the Bible text, which is still downloading. Try again in a moment.",
-                color = colors.soft,
-                fontFamily = WorkSansFontFamily,
-                fontSize = 15.sp,
-                lineHeight = 1.5.em,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(horizontal = 40.dp)
-            )
-        }
-
         val shownToast = toast
         if (shownToast != null) {
             ToastBar(shownToast, colors, onDismiss = { toast = null })

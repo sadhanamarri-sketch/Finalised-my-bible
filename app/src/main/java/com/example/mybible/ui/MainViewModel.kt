@@ -14,7 +14,6 @@ import com.example.mybible.HighlightsFilter
 import com.example.mybible.StudiedProgress
 import com.example.mybible.buildHighlightedVerseItems
 import com.example.mybible.data.onVerse
-import com.example.mybible.data.BibleDataImportWorker
 import com.example.mybible.data.BibleRepository
 import com.example.mybible.data.DriveBackupManager
 import com.example.mybible.data.DriveSyncWorker
@@ -161,8 +160,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // Which verse numbers in the currently-loaded chapter have at least one
     // cross-reference — loaded once per chapter alongside the verses
     // themselves, so VerseCard can render the dagger marker without a
-    // per-verse query. Empty while a chapter is loading/import hasn't
-    // reached this chapter's data yet, same as verses defaulting empty.
+    // per-verse lookup. Empty until the first chapter's in, as verses is.
     private val _verseNumbersWithXrefs = MutableStateFlow<Set<Int>>(emptySet())
     val verseNumbersWithXrefs: StateFlow<Set<Int>> = _verseNumbersWithXrefs.asStateFlow()
 
@@ -300,7 +298,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isLoadingDictionary = MutableStateFlow(false)
     val isLoadingDictionary: StateFlow<Boolean> = _isLoadingDictionary.asStateFlow()
 
-    // Room DB Observables
+    // What the reader has made: highlights, notes, studied verses.
     // completedVerses is a StateFlow (not a plain Flow) so pick-mode logic
     // below can read .value synchronously when a verse is tapped, the same
     // way Capacitor's toggleSelectVerse() reads the in-memory `completed`
@@ -362,9 +360,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // Feeds HighlightedVersesScreen (the "Highlighted Verses" browser tab):
     // joins the two flows above against each verse's text. Recomputes
-    // whenever either the highlight set or the color labels change; verse
-    // text lookups are cheap single-row Room queries, not worth caching
-    // separately given highlight counts are small relative to the full text.
+    // whenever either the highlight set or the color labels change; a verse's
+    // text is quick to look up, and highlights are few beside the full text.
     val highlightedVerseItems: StateFlow<List<HighlightedVerseItem>> =
         combine(repository.allHighlights, repository.allHighlightColorDefs, repository.allNotes) { highlightList, colorDefs, notes ->
             buildHighlightedVerseItems(highlightList, colorDefs, notes = notes) { book, chapter, verse ->
@@ -751,10 +748,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (finished && readAloudSettings.readUntil == ReadUntil.CHAPTER) offerNextChapter(reading.book to reading.chapter)
             }
         ) { b, c ->
-            val verses = repository.getChapterVerses(b, c, includeTelugu = true)
-            // The bundled Telugu text for any verse the database doesn't have it for yet.
-            val telugu = if (verses.any { it.teluguText.isNullOrBlank() }) repository.getTeluguChapterVerses(b, c) else emptyMap()
-            val toRead = verses.map { v -> VerseToRead(v.book, v.chapter, v.number, v.text, v.teluguText?.takeIf { it.isNotBlank() } ?: telugu[v.number]) }
+            val toRead = repository.getVerseRange(b, c, 1, Int.MAX_VALUE, withTelugu = true)
+                .map { v -> VerseToRead(v.book, v.chapter, v.number, v.text, v.teluguText) }
             // A group printed together: its English verses, then its Telugu once.
             if (_teluguTogether.value) withPrintedTogether(toRead, repository.printedTogether(b, c)) else toRead
         }
@@ -1207,7 +1202,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val current = _verseMentionPreview.value
             if (current != null && current.book == book && current.chapter == chapter && current.verse == verse && current.toVerse == last) {
                 _verseMentionPreview.value = current.copy(
-                    text = text ?: "This verse's text isn't available offline right now.",
+                    text = text ?: "The King James Bible has no such verse.",
                     quote = texts.takeIf { it.isNotEmpty() }?.joinToString(" ") { it.second }
                 )
             }
@@ -1571,14 +1566,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // A note's date, yyyy-MM-dd in the device's own time zone (see todayDateString).
     private val studyDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
-    // Bible data import progress (KJV download + Telugu asset load) — see BibleDataInitializer.
-    val importProgress = repository.dataInitializer.progress
-    val importError = repository.dataInitializer.errorMessage
-
     // Total verse counts for the Studied tab's OT/NT progress bars.
-    // Computed once the Bible data import finishes (see init below) rather
-    // than hardcoded, so it's correct even if versification data changes.
-    // Default to 0 (progress bars just render empty) until then.
+    // Counted from the Bible's own verses as the app opens (see init below);
+    // 0 until then (the bars are just empty).
     private val _otTotalVerses = MutableStateFlow(0)
     val otTotalVerses: StateFlow<Int> = _otTotalVerses.asStateFlow()
 
@@ -1586,7 +1576,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val ntTotalVerses: StateFlow<Int> = _ntTotalVerses.asStateFlow()
 
     // How many verses each chapter has, by book (Genesis: 31, 25, 24…), for the Studied page's
-    // progress per book and chapter. Read once the Bible data import finishes; empty until then.
+    // progress per book and chapter. Read as the app opens; empty until then.
     private val _chapterVerseCounts = MutableStateFlow<Map<String, List<Int>>>(emptyMap())
     val chapterVerseCounts: StateFlow<Map<String, List<Int>>> = _chapterVerseCounts.asStateFlow()
 
@@ -1639,53 +1629,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             delay(AFTER_FIRST_PAGE_MS)
             ReadAloudHub.recordings(appContext).wake()
             if (_teluguTogether.value) repository.readPrintedTogether()
-        }
-
-        // Runs as WorkManager foreground work (see BibleDataImportWorker)
-        // instead of a plain coroutine here, so the one-time download
-        // actually survives the app being backgrounded. enqueue() is safe
-        // to call on every launch (KEEP policy — a finished or in-progress
-        // run is left alone); awaitCompletion() below just waits for
-        // whatever that run is to reach a terminal state, then does the
-        // same on-screen refresh the old direct ensureImported() call did.
-        BibleDataImportWorker.enqueue(appContext)
-        viewModelScope.launch {
-            BibleDataImportWorker.awaitCompletion(appContext)
-            // Once the import finishes, refresh whatever chapter is on screen
-            // so it picks up Room data (Telugu text, etc.) instead of
-            // whatever the live-fetch fallback returned while it was running.
-            loadCurrentChapter()
-
-            val otBooks = BIBLE_BOOKS.take(BIBLE_BOOKS.indexOf("Matthew"))
-            val ntBooks = BIBLE_BOOKS.drop(BIBLE_BOOKS.indexOf("Matthew"))
-            _otTotalVerses.value = repository.getVerseCountForBooks(otBooks)
-            _ntTotalVerses.value = repository.getVerseCountForBooks(ntBooks)
-            _chapterVerseCounts.value = repository.getChapterVerseCounts()
             // Notes saved before the verses named in a note counted as its verses (backlog 49).
             repository.addNamedVerses()
+            repository.removeDownloadedBible()
         }
-    }
 
-    fun retryBibleDataImport() {
-        BibleDataImportWorker.enqueueRetry(appContext)
         viewModelScope.launch {
-            BibleDataImportWorker.awaitCompletion(appContext)
-            loadCurrentChapter()
-        }
-    }
-
-    // Settings' "Re-check Greek/Hebrew data" — see
-    // BibleDataImportWorker.enqueueGreekHebrewReimport's doc for why this
-    // is separate from retryBibleDataImport above (that one only helps a
-    // step that never finished; this handles one that finished against a
-    // now-stale upstream snapshot). Reloads the current chapter afterward
-    // so any newly-imported words for the verse on screen show up
-    // immediately, same as retryBibleDataImport does.
-    fun reimportGreekAndHebrewData() {
-        BibleDataImportWorker.enqueueGreekHebrewReimport(appContext)
-        viewModelScope.launch {
-            BibleDataImportWorker.awaitCompletion(appContext)
-            loadCurrentChapter()
+            val counts = repository.getChapterVerseCounts()
+            val matthew = BIBLE_BOOKS.indexOf("Matthew")
+            _otTotalVerses.value = BIBLE_BOOKS.take(matthew).sumOf { counts.getValue(it).sum() }
+            _ntTotalVerses.value = BIBLE_BOOKS.drop(matthew).sumOf { counts.getValue(it).sum() }
+            _chapterVerseCounts.value = counts
         }
     }
 
@@ -1927,9 +1881,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         loadChapter(book, chapter)
     }
 
-    // Verse count for the picker's verse grid — see
-    // BibleRepository.getVerseCount for why this isn't a plain Room count.
-    suspend fun getVerseCount(book: String, chapter: Int): Int = repository.getVerseCount(book, chapter)
+    /** How many verses a chapter has, for the picker's verse grid. */
+    suspend fun getVerseCount(book: String, chapter: Int): Int = repository.getChapterVerseCounts()[book]?.getOrNull(chapter - 1) ?: 0
 
     suspend fun getVerseText(book: String, chapter: Int, verse: Int): String? =
         repository.getVerseText(book, chapter, verse)
@@ -2952,7 +2905,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** The end of a chapter's "Mark … studied": the verses of it not yet studied, marked. */
     fun markChapterStudied(book: String, chapter: Int) {
         viewModelScope.launch {
-            val verses = (1..repository.getVerseCount(book, chapter)).toList()
+            val verses = (1..getVerseCount(book, chapter)).toList()
             val added = repository.markCompletedVerses(book, chapter, verses)
             if (added.isNotEmpty()) offerChangeUndo("Marked $book $chapter studied") { repository.unmarkCompletedVerses(added) }
         }

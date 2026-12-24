@@ -36,10 +36,10 @@ python3 make_search_data.py eng-kjv.osis.xml STEP_DIR STRONGS_DIR ../../app/src/
 python3 make_topics_data.py eng-kjv.osis.xml NavesTopicalDictionary.csv ../../app/src/main/assets/search
 ```
 
-- `eng-kjv.osis.xml` is the file the app downloads (see `KjvImporter`).
+- `eng-kjv.osis.xml` is the file the app's King James text is made from (see `tools/bible`).
 - `STEP_DIR` holds STEPBible's TAGNT (2 files) and TAHOT (4 files), the words of each verse, and
-  TBESG and TBESH, the lexicons, under the names `GreekImporter`, `HebrewImporter`, `TbesgImporter`
-  and `TbeshImporter` download them by.
+  TBESG and TBESH, the lexicons, under their own names: `tools/bible/make_bible_data.py` downloads
+  them, and `eng-kjv.osis.xml`, into the folder it's given, which can be `STEP_DIR`.
 - Strong's notation for the King James renderings is read in full: `Juda(-h, -s)` is Judah and
   Judas, `(loving-) kindness` is lovingkindness, `right(-eous) (act, -ly, -ness)` is righteousness.
 - `STRONGS_DIR` holds Open Scriptures' `strongs-greek-dictionary.js` and

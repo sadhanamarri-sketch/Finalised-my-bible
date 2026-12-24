@@ -2,8 +2,8 @@ package com.example.mybible.data
 
 /**
  * Resolves a STEPBible `<ref>` tag's key — already extracted into
- * "⟦key|display⟧" markers by TbesgImporter/TbeshImporter (see their
- * REF_TAG_RE docs) — into a (book, chapter, verse) triple this app can
+ * "⟦key|display⟧" markers by tools/bible/make_bible_data.py (see its
+ * dictionary_text) — into a (book, chapter, verse) triple this app can
  * navigate to.
  *
  * Verified against the live TBESG file's 41,479 `<ref>` keys: 98.4% match

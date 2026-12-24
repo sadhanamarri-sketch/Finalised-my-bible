@@ -1,9 +1,9 @@
 package com.example.mybible.data
 
 /**
- * TBESG/TBESH definition text arrives from TbesgImporter/TbeshImporter as
- * newline-separated lines — cleanTbesgText turns the source's <BR> tags
- * into "\n", and each resulting line is already one semantic unit: the
+ * TBESG/TBESH definition text comes as newline-separated lines —
+ * tools/bible/make_bible_data.py (dictionary_text) turns the source's <BR>
+ * tags into "\n", and each resulting line is already one semantic unit: the
  * opening principal-parts heading, a bracketed etymology/LXX note, a
  * numbered sense, a lettered sub-sense, or the closing "SYN.:" synonym
  * list. Rendered as one flat paragraph (the original approach) all of
@@ -69,9 +69,8 @@ object LexiconDefinitionFormatter {
     private val PARENS_RE = Regex("""\(([^()]*)\)""")
     private val GREEK_RE = Regex("\\p{InGreek}")
 
-    // TbesgImporter/TbeshImporter preserve Scripture citations as
-    // "⟦book.chapter.verse|display text⟧" markers instead of discarding
-    // them (see TbesgImporter's REF_TAG_RE doc). Left intact through
+    // The Scripture citations are "⟦book.chapter.verse|display text⟧"
+    // markers (see dictionary_text in tools/bible/make_bible_data.py). Left intact through
     // classification here — LexiconDefinitionView renders them as tappable
     // spans (via ScriptureRefResolver) rather than plain text, so the
     // marker's key half needs to survive into the rendering layer.

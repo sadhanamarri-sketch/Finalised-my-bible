@@ -313,8 +313,6 @@ class MainActivity : ComponentActivity() {
             val tourMode by viewModel.tourMode.collectAsState()
             val tourStepIndex by viewModel.tourStepIndex.collectAsState()
             val tourJustFinishedCurated by viewModel.tourJustFinishedCurated.collectAsState()
-            val importProgress by viewModel.importProgress.collectAsState()
-            val importError by viewModel.importError.collectAsState()
 
             // Hardware/gesture back returns to Reader from most destination
             // screens, instead of backgrounding the app — Reader is "home"
@@ -540,25 +538,6 @@ class MainActivity : ComponentActivity() {
                         }
                         }
                     }
-                    }
-
-                    // Bible data import banner — bundled/downloaded Telugu
-                    // + KJV text loading into Room on first launch.
-                    val progress = importProgress
-                    if (progress != null) {
-                        BibleDataImportBanner(
-                            modifier = Modifier.align(Alignment.BottomCenter),
-                            label = progress.label,
-                            detail = progress.detail,
-                            done = progress.done,
-                            total = progress.total
-                        )
-                    } else if (importError != null) {
-                        BibleDataImportErrorBanner(
-                            modifier = Modifier.align(Alignment.BottomCenter),
-                            message = importError!!,
-                            onRetry = { viewModel.retryBibleDataImport() }
-                        )
                     }
 
                     // Book/Chapter Picker — full-screen, matching Capacitor's
