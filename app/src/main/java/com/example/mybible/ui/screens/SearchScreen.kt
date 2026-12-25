@@ -2,7 +2,10 @@ package com.example.mybible.ui.screens
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -622,12 +625,19 @@ private fun SearchPage(
     }
 }
 
-/** Searches for what's said in Telugu, heard by the phone's own voice typing (Google's, on most), which asks for the microphone itself. */
+/**
+ * Searches for what's said in Telugu, heard by the phone's own voice typing (Google's, on most), which asks for the
+ * microphone itself. That needs the internet, on any phone without Telugu voice typing of its own: closed with nothing
+ * heard and no internet, that's said, in Telugu.
+ */
 @Composable
 private fun VoiceSearchButton(onOpen: () -> Unit, onHeard: (String) -> Unit) {
     val context = LocalContext.current
     val listen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+        if (result.resultCode != Activity.RESULT_OK) {
+            if (!context.isOnline()) Toast.makeText(context, tr("Voice search needs the internet. Type the words instead."), Toast.LENGTH_LONG).show()
+            return@rememberLauncherForActivityResult
+        }
         val heard = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS).orEmpty()
         TeluguReference.bestHeard(heard)?.let(onHeard)
     }
@@ -651,6 +661,11 @@ private fun VoiceSearchButton(onOpen: () -> Unit, onHeard: (String) -> Unit) {
     ) {
         Icon(Icons.Default.Mic, contentDescription = "Search by voice", tint = MaterialTheme.colorScheme.primary)
     }
+}
+
+private fun Context.isOnline(): Boolean {
+    val networks = getSystemService(ConnectivityManager::class.java)
+    return networks.getNetworkCapabilities(networks.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
 }
 
 // Same "book:chapter:verse" as MainViewModel's searchLastTappedKey.

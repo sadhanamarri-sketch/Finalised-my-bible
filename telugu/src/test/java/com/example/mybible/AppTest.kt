@@ -120,7 +120,7 @@ class ReaderTest : AppTest() {
         app { viewModel.stopReading() }
 
         ui.onNodeWithTag("pill_menu").performClick(); settle()
-        for (item in listOf("వచన స్క్రోల్", "వచనాలను మసకబార్చు", "సెట్టింగులు")) assertTrue(item, shows(item))
+        for (item in listOf("రంగు వేసిన వచనాలు", "వచనాలను మసకబార్చు", "సెట్టింగులు")) assertTrue(item, shows(item))
         assertNoEnglish("the menu"); shot("05-menu")
     }
 }
@@ -152,13 +152,15 @@ abstract class AppTest {
     private lateinit var scenario: ActivityScenario<MainActivity>
     protected val context: Context get() = RuntimeEnvironment.getApplication()
 
-    /** A voice that never finishes a verse. */
+    /** A voice that never finishes a verse, until it's told to ([finish]). */
     protected class PhoneVoice : Speaker {
         val said = mutableListOf<Pair<String, Boolean>>()
+        private var saying: String? = null
+        fun finish() { saying?.let { listener?.onDone(it) } }
         override var listener: Speaker.Listener? = null
         override val ready: Boolean? = true
         override fun hasTelugu(): Boolean? = true
-        override fun speak(id: String, text: String, telugu: Boolean, rate: Float, voice: String?, pitch: Float) { said += text to telugu }
+        override fun speak(id: String, text: String, telugu: Boolean, rate: Float, voice: String?, pitch: Float) { said += text to telugu; saying = id }
         override fun stop() {}
         override fun voices(telugu: Boolean): List<VoiceOption> = List(9) { VoiceOption("te-$it", "India ${it + 1}", online = it == 8, depth = 120f + 20 * it) }
         override fun engines() = listOf(EngineOption("google", "Google TTS", usual = true), EngineOption("vox", "VoxSherpa", usual = false))
@@ -199,6 +201,16 @@ abstract class AppTest {
     }
 
     protected fun app(action: () -> Unit) { activity.runOnUiThread(action); settle() }
+
+    /** Presses the button [tag], which is on screen. */
+    protected fun tap(tag: String, steps: Int = 20) {
+        val button = ui.onNodeWithTag(tag)
+        button.fetchSemanticsNode().run { assertTrue("$tag is on screen", positionInRoot.y + size.height <= activity.window.decorView.height) }
+        button.performClick(); settle(steps)
+    }
+
+    /** The phone's own Back. */
+    protected fun goBack() { activity.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }; settle(25) }
 
     /** The whole screen, kept in build/screens as [name]. */
     protected fun shot(name: String): Bitmap {

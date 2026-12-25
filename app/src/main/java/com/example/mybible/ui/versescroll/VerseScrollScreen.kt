@@ -436,6 +436,7 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
                             isCurrent = isCurrent,
                             verseHeld = held,
                             beside = beside,
+                            verseSize = controller.verseSize,
                             showTelugu = controller.showTelugu,
                             teluguSize = controller.teluguSize,
                             // A search's verses (not a Rabbit hole's links): what found each.
@@ -533,131 +534,133 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
 
             val inRabbitHole = controller.mode == FeedMode.RABBIT_HOLE
             Box(Modifier.fillMaxSize().clearOf(clear)) {
-                VerseScrollTopBar(
-                    colors = colors,
-                    scenes = scenes,
-                    rabbitHole = inRabbitHole,
-                    backTo = controller.rabbitHoleRoot(pagerState.settledPage)?.content?.label,
-                    modeLabel = controller.source.label,
-                    language = viewModel.readAloudSettings.language,
-                    reading = controller.speakerOn,
-                    sleepButton = if (readAloudState.place == ReadingPlace.VERSE_SCROLL) {
-                        {
-                            SleepButton(
-                                readAloudState, colors, viewModel.readAloud::sleepLeftMs,
-                                onSleepIn = viewModel::sleepIn, onCancel = viewModel::cancelSleep
-                            )
-                        }
-                    } else null,
-                    onBack = {
-                        if (inRabbitHole) {
-                            leave(toRoot = true) { root -> if (root != null) "Out of the Rabbit hole \u00b7 back at $root" else "Out of the Rabbit hole" }
-                        } else {
-                            viewModel.closeVerseScroll()
-                        }
-                    },
-                    onDiscover = {
-                        if (inRabbitHole) {
-                            leave(toRoot = false) { "${controller.source.label} \u00b7 ${controller.source.blurb}" }
-                        } else {
-                            hidePicker()
-                            sourcesOpen = true
-                        }
-                    },
-                    onRabbitHole = {
-                        if (!inRabbitHole) {
-                            val index = controller.verseIndexAtOrBefore(pagerState.settledPage)
-                            val from = index?.let { cards[it] as? VerseFeedCard }
-                            if (index != null && from != null) {
-                                hidePicker()
-                                controller.followFrom(index, link = null, advance = false)
-                                showToast("Rabbit hole \u00b7 your next swipes follow links from ${from.content.label}")
-                            }
-                        }
-                    },
-                    onBackTo = {
-                        leave(toRoot = true) { root -> if (root != null) "Out of the Rabbit hole \u00b7 back at $root" else "Out of the Rabbit hole" }
-                    },
-                    onLanguage = {
-                        hidePicker()
-                        if (viewModel.nextReadLanguage()) {
-                            showToast("Reading in ${readLanguageName(viewModel.readAloudSettings.language)}")
-                        } else {
-                            // No other language to go to (no Telugu voice or recording): the settings say why.
-                            readAloudOpen = true
-                        }
-                    },
-                    onSettings = {
-                        hidePicker()
-                        settingsOpen = true
-                    }
-                )
-
-                if (verseCard != null && !picking) {
-                    VersesTodayCounter(controller.versesToday, if (scenes) colors.onScene() else colors)
-                    if (readAloudState.active && readAloudState.place == ReadingPlace.VERSE_SCROLL && controller.reads(verseCard)) {
-                        CardProgress(
-                            card = verseCard,
-                            language = viewModel.readAloudSettings.language,
-                            progress = viewModel.readAloud::progress,
-                            colors = if (scenes) colors.onScene() else colors,
-                            onSeek = { part, at -> viewModel.readAloud.seek(part, at) },
-                            onVerse = { verse -> verseCard.content.ref.let { viewModel.readAloud.moveTo(it.book, it.chapter, verse) } }
-                        )
-                    }
-                    // Read to its end, too, when it's most wanted.
-                    if (readAloudState.place == ReadingPlace.VERSE_SCROLL && controller.canReplay(verseCard)) {
-                        ReplayButton(if (scenes) colors.onScene() else colors, scenes) { controller.replay() }
-                    }
-                    VerseScrollBottomBar(
+                AtBarSize {
+                    VerseScrollTopBar(
                         colors = colors,
                         scenes = scenes,
-                        highlight = colorsOf(verseCard).takeIf { it.isNotEmpty() }?.let { hexes ->
-                            BarHighlight(hexes, labelOf(hexes.first()) + if (hexes.size > 1) " +${hexes.size - 1}" else "")
+                        rabbitHole = inRabbitHole,
+                        backTo = controller.rabbitHoleRoot(pagerState.settledPage)?.content?.label,
+                        modeLabel = controller.source.label,
+                        language = viewModel.readAloudSettings.language,
+                        reading = controller.speakerOn,
+                        sleepButton = if (readAloudState.place == ReadingPlace.VERSE_SCROLL) {
+                            {
+                                SleepButton(
+                                    readAloudState, colors, viewModel.readAloud::sleepLeftMs,
+                                    onSleepIn = viewModel::sleepIn, onCancel = viewModel::cancelSleep
+                                )
+                            }
+                        } else null,
+                        onBack = {
+                            if (inRabbitHole) {
+                                leave(toRoot = true) { root -> if (root != null) "Out of the Rabbit hole \u00b7 back at $root" else "Out of the Rabbit hole" }
+                            } else {
+                                viewModel.closeVerseScroll()
+                            }
                         },
-                        // The color box, where Remove lives too.
-                        onHighlight = { showPicker(pagerState.settledPage) },
-                        onNote = { viewModel.openNoteEditor(defaultVerse = asVerse(verseCard)) },
-                        onRead = {
-                            val ref = verseCard.content.ref
-                            viewModel.readFromVerseScroll(ref.book, ref.chapter, ref.verse)
+                        onDiscover = {
+                            if (inRabbitHole) {
+                                leave(toRoot = false) { "${controller.source.label} \u00b7 ${controller.source.blurb}" }
+                            } else {
+                                hidePicker()
+                                sourcesOpen = true
+                            }
                         },
-                        onShare = {
+                        onRabbitHole = {
+                            if (!inRabbitHole) {
+                                val index = controller.verseIndexAtOrBefore(pagerState.settledPage)
+                                val from = index?.let { cards[it] as? VerseFeedCard }
+                                if (index != null && from != null) {
+                                    hidePicker()
+                                    controller.followFrom(index, link = null, advance = false)
+                                    showToast("Rabbit hole \u00b7 your next swipes follow links from ${from.content.label}")
+                                }
+                            }
+                        },
+                        onBackTo = {
+                            leave(toRoot = true) { root -> if (root != null) "Out of the Rabbit hole \u00b7 back at $root" else "Out of the Rabbit hole" }
+                        },
+                        onLanguage = {
                             hidePicker()
-                            toast = null
-                            shareCard = verseCard
+                            if (viewModel.nextReadLanguage()) {
+                                showToast("Reading in ${readLanguageName(viewModel.readAloudSettings.language)}")
+                            } else {
+                                // No other language to go to (no Telugu voice or recording): the settings say why.
+                                readAloudOpen = true
+                            }
+                        },
+                        onSettings = {
+                            hidePicker()
+                            settingsOpen = true
                         }
                     )
-                }
 
-                val slide = with(LocalDensity.current) { 10.dp.roundToPx() }
-                AnimatedVisibility(
-                    visible = picking && verseCard != null,
-                    enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { slide },
-                    exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { slide },
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                ) {
-                    val boxCard = verseCard
-                    if (boxCard != null) {
-                        ColorBox(
+                    if (verseCard != null && !picking) {
+                        VersesTodayCounter(controller.versesToday, if (scenes) colors.onScene() else colors)
+                        if (readAloudState.active && readAloudState.place == ReadingPlace.VERSE_SCROLL && controller.reads(verseCard)) {
+                            CardProgress(
+                                card = verseCard,
+                                language = viewModel.readAloudSettings.language,
+                                progress = viewModel.readAloud::progress,
+                                colors = if (scenes) colors.onScene() else colors,
+                                onSeek = { part, at -> viewModel.readAloud.seek(part, at) },
+                                onVerse = { verse -> verseCard.content.ref.let { viewModel.readAloud.moveTo(it.book, it.chapter, verse) } }
+                            )
+                        }
+                        // Read to its end, too, when it's most wanted.
+                        if (readAloudState.place == ReadingPlace.VERSE_SCROLL && controller.canReplay(verseCard)) {
+                            ReplayButton(if (scenes) colors.onScene() else colors, scenes) { controller.replay() }
+                        }
+                        VerseScrollBottomBar(
                             colors = colors,
-                            defs = colorDefs,
-                            current = colorsOf(boxCard),
-                            onPick = { hex ->
-                                val adding = colorsOf(boxCard).none { it.equals(hex, ignoreCase = true) }
-                                toggleColor(boxCard, hex)
-                                if (adding && pickerFromTap) burst = pagerState.settledPage to CardBurst(System.nanoTime(), hex)
-                                armPicker(PICKER_AFTER_PICK_MS)
+                            scenes = scenes,
+                            highlight = colorsOf(verseCard).takeIf { it.isNotEmpty() }?.let { hexes ->
+                                BarHighlight(hexes, labelOf(hexes.first()) + if (hexes.size > 1) " +${hexes.size - 1}" else "")
                             },
-                            onNote = {
-                                hidePicker()
-                                sheetCard = boxCard
+                            // The color box, where Remove lives too.
+                            onHighlight = { showPicker(pagerState.settledPage) },
+                            onNote = { viewModel.openNoteEditor(defaultVerse = asVerse(verseCard)) },
+                            onRead = {
+                                val ref = verseCard.content.ref
+                                viewModel.readFromVerseScroll(ref.book, ref.chapter, ref.verse)
                             },
-                            onRemove = {
+                            onShare = {
                                 hidePicker()
-                                removeColor(boxCard)
+                                toast = null
+                                shareCard = verseCard
                             }
                         )
+                    }
+
+                    val slide = with(LocalDensity.current) { 10.dp.roundToPx() }
+                    AnimatedVisibility(
+                        visible = picking && verseCard != null,
+                        enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { slide },
+                        exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { slide },
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    ) {
+                        val boxCard = verseCard
+                        if (boxCard != null) {
+                            ColorBox(
+                                colors = colors,
+                                defs = colorDefs,
+                                current = colorsOf(boxCard),
+                                onPick = { hex ->
+                                    val adding = colorsOf(boxCard).none { it.equals(hex, ignoreCase = true) }
+                                    toggleColor(boxCard, hex)
+                                    if (adding && pickerFromTap) burst = pagerState.settledPage to CardBurst(System.nanoTime(), hex)
+                                    armPicker(PICKER_AFTER_PICK_MS)
+                                },
+                                onNote = {
+                                    hidePicker()
+                                    sheetCard = boxCard
+                                },
+                                onRemove = {
+                                    hidePicker()
+                                    removeColor(boxCard)
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -706,8 +709,10 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
         if (shownToast != null || hint) {
             val beside = besideOn(controller.cards.getOrNull(controller.currentIndex) as? VerseFeedCard)
             Box(Modifier.fillMaxSize().clearOf(beside)) {
-                if (shownToast != null) ToastBar(shownToast, colors, onDismiss = { toast = null })
-                if (hint) FirstTimeHint(colors, reduceMotion, onDismiss = { controller.dismissHint() })
+                AtBarSize {
+                    if (shownToast != null) ToastBar(shownToast, colors, onDismiss = { toast = null })
+                    if (hint) FirstTimeHint(colors, reduceMotion, onDismiss = { controller.dismissHint() })
+                }
             }
         }
 
@@ -781,6 +786,8 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
             photos = controller.backgroundPhotos,
             motion = controller.motion,
             reduceMotion = reduceMotion,
+            verse = controller.cards.getOrNull(controller.currentIndex)?.let { it as? VerseFeedCard }?.content?.lines?.first()?.text,
+            verseSize = controller.verseSize,
             showTelugu = controller.showTelugu,
             teluguSize = controller.teluguSize,
             sceneCount = controller.sceneCount,
@@ -795,6 +802,7 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
             },
             onPhotos = controller::updateBackgroundPhotos,
             onMotion = controller::updateMotion,
+            onVerseSize = controller::adjustVerseSize,
             onShowTelugu = controller::updateShowTelugu,
             onTeluguSize = controller::adjustTeluguSize,
             continueReading = viewModel.readAloudSettings.continueReading,

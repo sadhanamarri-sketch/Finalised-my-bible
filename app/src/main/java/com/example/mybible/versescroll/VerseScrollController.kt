@@ -89,6 +89,10 @@ class VerseScrollController(
     var teluguSize by mutableIntStateOf(prefs.getInt(KEY_TELUGU_SIZE, DEFAULT_TELUGU_SIZE).coerceIn(MIN_TELUGU_SIZE, MAX_TELUGU_SIZE))
         private set
 
+    /** How big the verses' own letters are, in sp on a phone (larger on a Tab): chosen in the Telugu app, in My Bible always the same. */
+    var verseSize by mutableIntStateOf(if (Edition.TELUGU_ONLY) prefs.getInt(KEY_VERSE_SIZE, VERSE_SIZE).coerceIn(MIN_VERSE_SIZE, MAX_VERSE_SIZE) else VERSE_SIZE)
+        private set
+
     /** Whether the first-time "double-tap a verse to choose a color" hint has been dismissed. */
     var hintSeen by mutableStateOf(prefs.getBoolean(KEY_HINT_SEEN, false))
         private set
@@ -134,6 +138,12 @@ class VerseScrollController(
     fun adjustTeluguSize(by: Int) {
         teluguSize = (teluguSize + by).coerceIn(MIN_TELUGU_SIZE, MAX_TELUGU_SIZE)
         prefs.edit().putInt(KEY_TELUGU_SIZE, teluguSize).apply()
+    }
+
+    /** A step [by] larger (or, less than 0, smaller). */
+    fun adjustVerseSize(by: Int) {
+        verseSize = (verseSize + by * VERSE_SIZE_STEP).coerceIn(MIN_VERSE_SIZE, MAX_VERSE_SIZE)
+        prefs.edit().putInt(KEY_VERSE_SIZE, verseSize).apply()
     }
 
     fun dismissHint() {
@@ -346,7 +356,9 @@ class VerseScrollController(
         sourceEmpty = false
         deck = null
         endShown = false
-        // The card being read aloud is gone; with the speaker on, the new feed's first card is read instead.
+        // The card being read aloud is gone; with the speaker on, the new feed's first card is read instead (not in
+        // the Telugu app, where other verses chosen end the reading).
+        if (Edition.TELUGU_ONLY) speakerOn = false
         reading?.let { current ->
             reading = null
             if (speakerOn) readAloud.finish(current) else if (readAloud.holds(current)) readAloud.stop()
@@ -376,8 +388,10 @@ class VerseScrollController(
         }
         if (cards.size - index < CARDS_AHEAD) generateMore()
         // The speaker on: the card that came up is read aloud (unless it's the one already being read,
-        // moved to by Continue reading).
-        if (speakerOn && card != null && reading?.uid != card.uid) readCard(index)
+        // moved to by Continue reading). In the Telugu app a card come to by hand pauses the reading: a tap reads it.
+        if (speakerOn && card != null && reading?.uid != card.uid) {
+            if (Edition.TELUGU_ONLY) leaveReading() else readCard(index)
+        }
     }
 
     fun noteHighlighted(keys: List<String>, on: Boolean) {
@@ -565,7 +579,10 @@ class VerseScrollController(
         readCard(currentIndex)
     }
 
-    /** Off to the Reader or another tab: the cards' reading pauses where it is, and waits for a tap back here. */
+    /**
+     * Off to the Reader or another tab (or, in the Telugu app, to another card by hand): the cards' reading pauses
+     * where it is, and waits for a tap back here.
+     */
     fun leaveReading() {
         speakerOn = false
         val current = reading ?: return
@@ -574,10 +591,12 @@ class VerseScrollController(
 
     /**
      * What was open over the cards is closed: the reading paused for it plays on, or, with another card up
-     * by now, that one is read. (Verse Scroll opened while the Reader's chapter is read: that plays on.)
+     * by now, that one is read (not in the Telugu app, where one come to by hand is read with a tap). (Verse
+     * Scroll opened while the Reader's chapter is read: that plays on.)
      */
     fun playOn() {
         if (readAloud.state.value.status != ReadAloudState.Status.PAUSED) return
+        if (Edition.TELUGU_ONLY && reading != null && reading?.uid != cards.getOrNull(currentIndex)?.uid) return
         if (reading != null && readAloud.session === reading) playOrPause() else readAloud.resume()
     }
 
@@ -1145,6 +1164,7 @@ class VerseScrollController(
         private const val KEY_MOTION = "motion"
         private const val KEY_TELUGU = "show_telugu"
         private const val KEY_TELUGU_SIZE = "telugu_size"
+        private const val KEY_VERSE_SIZE = "verse_size"
         private const val KEY_HINT_SEEN = "hint_seen"
         private const val KEY_COUNT_DATE = "count_date"
         private const val KEY_COUNT = "count"
@@ -1179,6 +1199,12 @@ class VerseScrollController(
         const val DEFAULT_TELUGU_SIZE = 18
         const val MIN_TELUGU_SIZE = 14
         const val MAX_TELUGU_SIZE = 24
+
+        /** A verse's usual size, in sp on a phone. */
+        const val VERSE_SIZE = 26
+        const val MIN_VERSE_SIZE = 18
+        const val MAX_VERSE_SIZE = 40
+        private const val VERSE_SIZE_STEP = 2
 
         // A link naming a few verses is shown as that passage when it's this short; otherwise its first verse.
         private const val MAX_PASSAGE = 3

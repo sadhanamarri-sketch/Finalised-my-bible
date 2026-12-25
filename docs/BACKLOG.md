@@ -1483,17 +1483,44 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     *The Reader's pills, a name under every button (built 25 Dec, to try):* "let's make the pills easy to operate on
     reader... give suggestions" — three shown in pictures (the same pill bigger; Listen and Search on it; a name
     under every button) — "3". This app's alone: My Bible's are as they were. ui/components/NamedPills.kt.
-    - *The chapter's:* the book and chapter, వినిపించు, వెతుకు, రంగులు and మెనూ, with Verse Scroll, the blur and
-      Settings in the menu. వినిపించు also pauses the reading and goes on with it, and is lit while it's heard; with
+    - *The chapter's:* the book and chapter, వినిపించు, వెతుకు, స్క్రోల్ and మెనూ, with Highlighted Verses, the blur
+      and Settings in the menu (Verse Scroll and Highlighted Verses changed places later on 25 Dec). వినిపించు also pauses the reading and goes on with it, and is lit while it's heard; with
       another chapter on screen it reads that one.
     - *The listening one:* the verse, and under it మునుపటి, ఆపు or చదువు, తరువాతి, టైమర్ (the time left, once it's
       set), స్వరం and ముగించు; on a phone turned sideways, the verse beside them. It still draws in to the round
-      button while it plays, and what's offered over it (Follow, Undo, Next chapter) comes down with it.
+      button while it plays.
     - Both are solid, about as wide as a phone (a little wider on a Tab), and every button is 48dp or more each way,
       as Android asks (they were 34 and 38). The names are as large as the phone's own letters ask, as far as
-      there's room, and none is ever cut (PillPlan): on a very narrow phone with large letters, రంగులు goes into
+      there's room, and none is ever cut (PillPlan): on a very narrow phone with large letters, స్క్రోల్ goes into
       the menu. Each button keeps its place whichever book is open.
     - The tour's cards on the Reader sit over the pill they tell of, no longer on it.
+    *Six more (built 25 Dec, to try):* "can we exchange places of verse scroll and highlighted verses in the pill?
+    let's keep it simple, Once the read aloud is reading, any deviation from reading pauses/stops it. The last verse
+    should be visible when scrolled all the way long. The icons for tab in verse scroll should be large enough for
+    tab. The font size should be adjustable in verse scroll. Can speech to text work offline in search?" This app's
+    alone, again.
+    - *The pill:* as above.
+    - *Reading aloud, anything else pauses it* (MainViewModel.pauseForSomethingElse): the page moved by hand till the
+      verse being read is out of sight, a verse tapped or held (it opens, rather than being read from; "Read aloud
+      from here" in its sheet does that), the books, Search, Highlighted Verses, Verse Scroll, Settings or Cross
+      References opened. Played again, it goes on from its verse, and the page goes back to it. Another chapter ends
+      it. Its own buttons, the timer, the voice, the menu, the blur, turning the phone and the screen going off don't.
+      So Follow, Undo, "Reading …" and the "tap a verse to hear it" hint aren't needed, and aren't shown. Paused with
+      the pill scrolled away, the round button plays on. In Verse Scroll, a card swiped to by hand pauses it, and a
+      tap reads that one; with "continue reading" on, it still goes on to the next by itself.
+    - *The last verse:* it stopped under the pill by as much as the phone's own bar at the bottom is high. The page's
+      room at its end now counts that bar, the pill, and the listening one over it; and at the end the pill stays.
+    - *Verse Scroll's bars on a Tab:* half as large again as a phone's, a quarter on a small Tab (CardSize.kt, barSize),
+      with all that's on them or comes up in their place: the counter, the line that goes along with the reading, the
+      color box, the messages, the timer's list.
+    - *Its letters:* అక్షరాల పరిమాణం, first in its own settings (the button at the top right), 18 to 40 (26 to start
+      with), with the verse on the card as a sample. A verse too long for its card at that size is set smaller, but not
+      under 26 (20 on a Tab), before it's cut as it always was; and so is one with a word longer than a line.
+    - *Voice search without the internet:* not with the phone's own. Google's list of what phones hear by themselves
+      (ML Kit's speech recognition page, seen in search results) has Hindi and not Telugu, so Search's microphone still
+      needs the internet; it now says so in Telugu when there's none. The way to do it would be a Telugu listener inside
+      the app: Shruti Telugu (Udgam Labs, on Hugging Face) says it's 30 MB, Apache-2.0, and gets about 4 words in 10
+      wrong on one test and 1 in 3 on another (its own figures; not tried). To be asked.
 
 ## Noted 30 Oct 2026
 

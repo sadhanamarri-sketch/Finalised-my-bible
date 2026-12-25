@@ -4,6 +4,7 @@ import com.example.mybible.edition.Edition
 import com.example.mybible.edition.tr
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -51,16 +52,21 @@ import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.example.mybible.audio.ChapterReading
 import com.example.mybible.audio.ReadAloudState
 import com.example.mybible.audio.ReadingPlace
+import com.example.mybible.audio.VerseToRead
 import com.example.mybible.data.onVerse
 import com.example.mybible.model.CompletedVerseItem
 import com.example.mybible.model.HighlightColorDef
@@ -83,12 +89,13 @@ import com.example.mybible.ui.readingMargin
 import com.example.mybible.ui.rememberDoneTyping
 import com.example.mybible.ui.rememberTurned
 import com.example.mybible.ui.sideWidth
-import com.example.mybible.ui.components.READ_BUTTON_SIZE
 import com.example.mybible.ui.components.ReadAloudBar
 import com.example.mybible.ui.components.ReadAloudHint
 import com.example.mybible.ui.components.ReadAloudOffer
 import com.example.mybible.ui.components.ReadAloudSheet
 import com.example.mybible.ui.components.ReaderPill
+import com.example.mybible.ui.components.listeningPillHeight
+import com.example.mybible.ui.components.readerPillHeight
 import com.example.mybible.ui.components.rememberReadAloudNotificationAsk
 import com.example.mybible.ui.components.VerseActionToolbar
 import com.example.mybible.ui.components.VerseCard
@@ -140,6 +147,26 @@ private const val BAR_OPEN_MS = 4_000L
 // Reading aloud, how long the pill stays after the reading starts or plays on (or after the page is let go,
 // the pill brought back by a scroll up), before it drops away and the bar goes down into its place.
 private const val PILL_AWAY_MS = 3_000L
+
+// How far over the bottom of the screen (or the phone's own bar there) the pill is.
+private val PILL_FROM_EDGE = 16.dp
+
+// The Telugu app's room between a chapter's last verse, scrolled to, and the pill (or the bar over it).
+private val UNDER_LAST_VERSE = 16.dp
+
+// About a line of a verse: with less of it than that on the page, it's out of sight.
+private val A_LINE = 24.dp
+
+/**
+ * A list's padding whose room at the bottom ([under]) is read as the list is laid out: as it changes little by little
+ * (a reading's bar coming and going), only the list moves with it.
+ */
+private class PagePadding(private val side: Dp, private val top: Dp, private val under: State<Dp>) : PaddingValues {
+    override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp = side
+    override fun calculateTopPadding(): Dp = top
+    override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp = side
+    override fun calculateBottomPadding(): Dp = under.value
+}
 
 /** Same "subtle container + matching solid button" recipe for all seven
  *  detour banners. */
@@ -230,11 +257,18 @@ fun ReaderScreen(
     val chapterReadThrough by viewModel.chapterReadThrough.collectAsState()
     val teluguForReading by viewModel.teluguForReading.collectAsState()
     var readAloudSheetOpen by rememberTurned(false)
-    var readAloudBarHeightPx by remember { mutableStateOf(0) }
+    val barHeightAtFirst = if (Edition.TELUGU_ONLY) with(LocalDensity.current) { listeningPillHeight().roundToPx() } else 0
+    var readAloudBarHeightPx by remember { mutableStateOf(barHeightAtFirst) }
     // The page moved by hand while a verse is being read, to look around (see LOOK_AROUND_MS), and the
     // times it was let go (a fling coming to rest).
     var lookingAround by remember { mutableStateOf(false) }
     var letGo by remember { mutableIntStateOf(0) }
+    // Whether the pill is away because the chapter's being read (see PILL_AWAY_MS), to come back once it isn't.
+    var pillAwayForReading by remember { mutableStateOf(false) }
+    // Whether it's being read at this very moment, for what a hand on the page does ([listening] is a frame behind).
+    fun readingNow(): Boolean = viewModel.readAloudState.value.let {
+        it.status == ReadAloudState.Status.PLAYING && it.place == ReadingPlace.READER
+    }
     val readerScope = rememberCoroutineScope()
     val askForNotifications = rememberReadAloudNotificationAsk()
     // Reads the chapter on screen aloud from [verse]; with nothing to read with (Telugu alone, and no
@@ -300,6 +334,29 @@ fun ReaderScreen(
                 val topVerseNumber = verses.getOrNull(idx - 1)?.number
                 viewModel.reportLiveTopVerse(currentBook, currentChapter, topVerseNumber)
             }
+    }
+
+    // Measured height of whatever's floating over the bottom of the list
+    // right now (the chapter-nav pill, or the verse-action toolbar when a
+    // verse is selected) — fed into the LazyColumn's bottom padding below
+    // instead of a guessed constant, so the last verse never ends up
+    // physically hidden underneath it. Mirrors Capacitor's updateBarMetrics,
+    // which measures the real header/nav height rather than hardcoding it.
+    val pillHeightAtFirst = if (Edition.TELUGU_ONLY) with(LocalDensity.current) { readerPillHeight().roundToPx() } else 0
+    var bottomOverlayHeightPx by remember { mutableStateOf(pillHeightAtFirst) }
+    // The phone's own bar, at the bottom of the screen, which the pill stands over and the page goes on down behind.
+    val phoneBar by rememberUpdatedState(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
+    val bottomOverlayPaddingDp = with(LocalDensity.current) {
+        if (Edition.TELUGU_ONLY) {
+            // All that's there, the phone's bar too: scrolled to its end, the chapter's last verse is wholly above the
+            // pill, and above a reading's bar (or what's offered at its end) over that. (In My Bible a button follows it.)
+            phoneBar + PILL_FROM_EDGE + bottomOverlayHeightPx.toDp() + UNDER_LAST_VERSE +
+                if (readingInReader || chapterReadThrough != null) readAloudBarHeightPx.toDp() + 10.dp else 0.dp
+        } else {
+            (bottomOverlayHeightPx.toDp() + 24.dp).coerceAtLeast(24.dp) +
+                // Reading aloud's bar, just over the pill.
+                if (readingInReader) readAloudBarHeightPx.toDp() + 10.dp else 0.dp
+        }
     }
 
     // Per-item measured heights (px), keyed by LazyColumn item index —
@@ -691,18 +748,54 @@ fun ReaderScreen(
         }
     }
 
+    // Where [verse] is in the list (its index + 1: the chapter's title is item 0), once its chapter is the one there.
+    fun itemOf(verse: VerseToRead): Int? {
+        if (verses.firstOrNull()?.let { it.book == verse.book && it.chapter == verse.chapter } != true) return null
+        return verses.indexOfFirst { it.number == verse.verse }.takeIf { it >= 0 }?.plus(1)
+    }
+
+    // Whether list item [index] is out of sight: not a line of it on the page, over the pill while that's there.
+    fun outOfSight(index: Int): Boolean {
+        val layout = listState.layoutInfo
+        // Not laid out yet (the page just built, the screen still off): not known to be.
+        if (layout.visibleItemsInfo.isEmpty()) return false
+        val aLine = with(density) { A_LINE.roundToPx() }
+        val bottom = layout.viewportEndOffset -
+            if (barsHidden) with(density) { phoneBar.roundToPx() } else with(density) { (phoneBar + PILL_FROM_EDGE).roundToPx() } + bottomOverlayHeightPx
+        return layout.visibleItemsInfo.none { it.index == index && it.offset + it.size >= aLine && it.offset + aLine <= bottom }
+    }
+
+    // Whether the page, just moved [by] so much by hand, has left the verse being read behind, out of sight (not come
+    // nearer to it).
+    fun leftReading(by: Float): Boolean {
+        if (by == 0f || !readingNow()) return false
+        val index = viewModel.readAloudState.value.verse?.let(::itemOf) ?: return false
+        return outOfSight(index) && if (by < 0) index <= listState.firstVisibleItemIndex else index > listState.firstVisibleItemIndex
+    }
+
     val nestedScrollConnection = remember(canHideBars) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 // Dragged: Blur Mode's sharp verse is the one in the middle again, and the page is being
-                // looked around.
+                // looked around. (The Telugu app's, read aloud, isn't until it has left the verse being read.)
                 if (source == NestedScrollSource.UserInput && available.y != 0f) {
                     blurPicked = null
-                    lookingAround = true
+                    if (!Edition.TELUGU_ONLY || !readingNow()) lookingAround = true
                 }
                 if (!canHideBars) return Offset.Zero
+                // (At the chapter's end already, the Telugu app's stay, there with its last verse.)
+                if (available.y < -hideShowThresholdPx && Edition.TELUGU_ONLY && !listState.canScrollForward && !readingNow()) return Offset.Zero
                 if (available.y < -hideShowThresholdPx) barsHidden = true
                 else if (available.y > hideShowThresholdPx) barsHidden = false
+                return Offset.Zero
+            }
+
+            // In the Telugu app the reading pauses there (see MainViewModel.pauseForSomethingElse).
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (Edition.TELUGU_ONLY && leftReading(consumed.y)) {
+                    lookingAround = true
+                    viewModel.pauseForSomethingElse()
+                }
                 return Offset.Zero
             }
 
@@ -719,31 +812,18 @@ fun ReaderScreen(
         label = "barsHiddenProgress"
     )
 
-    // Measured height of whatever's floating over the bottom of the list
-    // right now (the chapter-nav pill, or the verse-action toolbar when a
-    // verse is selected) — fed into the LazyColumn's bottom padding below
-    // instead of a guessed constant, so the last verse never ends up
-    // physically hidden underneath it. Mirrors Capacitor's updateBarMetrics,
-    // which measures the real header/nav height rather than hardcoding it.
-    var bottomOverlayHeightPx by remember { mutableStateOf(0) }
-    val bottomOverlayPaddingDp = with(androidx.compose.ui.platform.LocalDensity.current) {
-        (bottomOverlayHeightPx.toDp() + 24.dp).coerceAtLeast(24.dp) +
-            // Reading aloud's bar, just over the pill.
-            if (readingInReader) readAloudBarHeightPx.toDp() + 10.dp else 0.dp
-    }
-
     // Reading aloud: the verse being read is kept on screen as the reading moves on (in Blur Mode, in
     // the middle) — while it's being followed (the verse before it was in view), so scrolling off to look
     // at something else isn't undone with every verse; the bar offers Follow to go back to it.
     var lastReadVerse by remember(currentBook, currentChapter) { mutableStateOf<Int?>(null) }
     // Whether list item [index] (a verse's index + 1) is wholly on screen, above the pill and the bar.
-    fun wholeInView(index: Int): Boolean {
+    fun wholeInView(index: Int, underPx: Int = with(density) { bottomOverlayPaddingDp.roundToPx() }): Boolean {
         val layout = listState.layoutInfo
-        val bottomEdge = layout.viewportEndOffset - with(density) { bottomOverlayPaddingDp.roundToPx() }
+        val bottomEdge = layout.viewportEndOffset - underPx
         val item = layout.visibleItemsInfo.firstOrNull { it.index == index }
         return item != null && item.offset >= layout.viewportStartOffset && item.offset + item.size <= bottomEdge
     }
-    LaunchedEffect(verseBeingRead, currentBook, currentChapter) {
+    if (!Edition.TELUGU_ONLY) LaunchedEffect(verseBeingRead, currentBook, currentChapter) {
         val number = verseBeingRead
         val previous = lastReadVerse
         lastReadVerse = number
@@ -772,10 +852,37 @@ fun ReaderScreen(
             layout.visibleItemsInfo.none { it.index == index && it.offset + it.size > 0 && it.offset < layout.viewportEndOffset - overlayPx }
         }
     }
+    // The Telugu app's page keeps to its reading: what takes it off the verse being read pauses that, so it's never
+    // left reading somewhere else. Each verse it comes to is brought wholly on screen (in Blur Mode, to the middle) once
+    // a hand on the page has let go; played again after a pause, so is the verse it's on, wherever the page has been put
+    // meanwhile; and so again if it's out of sight for anything else (the Tab turned, the letters larger). Paused, the
+    // page stays where it is, but for a verse gone to with the reading's own buttons.
+    var keptTo by remember { mutableStateOf<VerseToRead?>(null) }
+    if (Edition.TELUGU_ONLY) LaunchedEffect(listening, verseBeingRead, currentBook, currentChapter) {
+        val reading = readAloudState.verse?.takeIf { verseBeingRead != null }
+        val movedOn = reading != null && keptTo != null && keptTo != reading
+        if (reading != null || !readingInReader) keptTo = reading
+        if (reading == null) return@LaunchedEffect
+        if (listening) lookingAround = false else if (!movedOn || lookingAround) return@LaunchedEffect
+        // In a chapter just turned to: its verses there first, the page at its top (see the effect that lands it).
+        val item = snapshotFlow { itemOf(reading).takeIf { lastFocusEffectChapterKey == currentBook to currentChapter } }.filterNotNull().first()
+        withFrameNanos { }
+        snapshotFlow { listState.isScrollInProgress }.first { !it }
+        // (Each move on its own: a hand taking over from it ends only that.)
+        suspend fun bring() = coroutineScope<Unit> {
+            launch {
+                if (isBlurModeEnabled) centre(item)
+                else if (!wholeInView(item, overlayPx)) listState.animateScrollToItem(item, -(listState.layoutInfo.viewportSize.height / 6))
+            }
+        }
+        bring()
+        if (listening) snapshotFlow { !listState.isScrollInProgress && outOfSight(item) }.collect { if (it) bring() }
+    }
     // Followed along (the verse being read last seen in view) and not looked around: the reading going on
     // into the next chapter turns the Reader to it, seen or not, which the app does (MainViewModel.
     // readerFollowsReading) so it isn't missed with the screen off or another page open. Looking elsewhere,
     // the bar offers to go back to it instead.
+    // (In the Telugu app it's always followed.)
     var followingAlong by remember { mutableStateOf(true) }
     LaunchedEffect(verseBeingRead, beingReadOutOfView) {
         // Judged from this chapter's verses, not the last chapter's still there as it turns.
@@ -783,7 +890,7 @@ fun ReaderScreen(
         if (verseBeingRead != null && thisChapter) followingAlong = !beingReadOutOfView
     }
     LaunchedEffect(followingAlong, lookingAround) {
-        viewModel.readerFollowsReading = followingAlong && !lookingAround
+        viewModel.readerFollowsReading = Edition.TELUGU_ONLY || followingAlong && !lookingAround
     }
     // Follow (and the bar's verse): back to the verse being read, which is then kept in view again; from the
     // chapter it went on from while the page was looked around, on to it. Not [always] (the page let go a
@@ -835,7 +942,8 @@ fun ReaderScreen(
     }
 
     // The reading bar: in full for a moment as a reading starts, then, while it plays, drawn in to its round
-    // button; in full again while it's paused. The button's ring: how far through its chapter the reading is.
+    // button; in full again while it's paused (in the Telugu app, while the pill is there: the page scrolled on, it's
+    // the round button, to play on with). The button's ring: how far through its chapter the reading is.
     // A tap on the button brings the full bar back for a moment (BAR_OPEN_MS), kept while it's being used
     // (each touch on it starting the moment again), its settings are open or its sleep timer's menu.
     var barIntroDone by remember { mutableStateOf(false) }
@@ -854,17 +962,18 @@ fun ReaderScreen(
         delay(BAR_OPEN_MS)
         barOpen = false
     }
-    val compactBar = listening && barIntroDone && !barOpen
+    val compactBar = if (listening) barIntroDone && !barOpen
+        else Edition.TELUGU_ONLY && readingInReader && barsHidden && (!pillAwayForReading || lookingAround)
     var barWasCompact by remember { mutableStateOf(false) }
     SideEffect { if (readingInReader) barWasCompact = compactBar }
 
     // Reading aloud, the pill drops away a moment after the reading starts or plays on (as the bar draws in to
     // its button), and the bar goes down into its place. A scroll up brings it back, to change chapter; it goes
-    // again a moment after the page is let go. Paused or stopped, it's back.
-    var pillAwayForReading by remember { mutableStateOf(false) }
+    // again a moment after the page is let go. Paused or stopped, it's back (not when it was the page scrolled on
+    // that paused it, in the Telugu app: scrolled on through, or up again, as ever).
     LaunchedEffect(listening, barsHidden, canHideBars, dragged, letGo) {
         if (!listening) {
-            if (pillAwayForReading) barsHidden = false
+            if (pillAwayForReading && !(Edition.TELUGU_ONLY && lookingAround)) barsHidden = false
             pillAwayForReading = false
             return@LaunchedEffect
         }
@@ -878,7 +987,7 @@ fun ReaderScreen(
         ?.let { (at, of) -> at.toFloat() / of } ?: 0f
 
     // The first reading after a tap on a verse came to read it: one line over the bar, once.
-    val tapHintDue = listening && !viewModel.readAloudSettings.tapHintShown
+    val tapHintDue = !Edition.TELUGU_ONLY && listening && !viewModel.readAloudSettings.tapHintShown
     LaunchedEffect(tapHintDue) {
         if (!tapHintDue) return@LaunchedEffect
         delay(TAP_HINT_MS)
@@ -912,7 +1021,8 @@ fun ReaderScreen(
                     requireUnconsumed = false,
                     pass = PointerEventPass.Initial
                 )
-                // Reading aloud, a tap reads the verse tapped, pill hidden or not.
+                // Reading aloud, a tap reads the verse tapped, pill hidden or not. (In the Telugu app it pauses
+                // the reading, and does with the verse what a tap always does.)
                 if (!barsHidden || listeningNow) return@awaitPointerEventScope
 
                 val pointerId = down.id
@@ -969,9 +1079,19 @@ fun ReaderScreen(
             onPlayPause = {
                 if (readAloudState.status == ReadAloudState.Status.PLAYING) viewModel.pauseReading() else viewModel.resumeReading()
             },
-            onPrevious = { viewModel.readPreviousVerse() },
-            onNext = { viewModel.readNextVerse() },
-            onChapterStart = { viewModel.readFromChapterStart() },
+            // (In the Telugu app the page goes with them, looked around while the reading's paused too.)
+            onPrevious = {
+                if (Edition.TELUGU_ONLY) lookingAround = false
+                viewModel.readPreviousVerse()
+            },
+            onNext = {
+                if (Edition.TELUGU_ONLY) lookingAround = false
+                viewModel.readNextVerse()
+            },
+            onChapterStart = {
+                if (Edition.TELUGU_ONLY) lookingAround = false
+                viewModel.readFromChapterStart()
+            },
             onOpenVerse = {
                 val reading = readAloudState.verse
                 if (reading != null && reading.book == currentBook && reading.chapter == currentChapter) {
@@ -1649,11 +1769,13 @@ fun ReaderScreen(
                     completedVerses.filter { it.book == currentBook && it.chapter == currentChapter }.mapTo(HashSet()) { it.verse }
                 }
                 val margin = marginWith(sideOpen)
+                val pageTop = if (room == Room.PHONE) 8.dp else 20.dp
                 LazyColumn(
                     state = listState,
-                    contentPadding = PaddingValues(
-                        start = margin, end = margin, top = if (room == Room.PHONE) 8.dp else 20.dp, bottom = bottomOverlayPaddingDp
-                    ),
+                    contentPadding = if (Edition.TELUGU_ONLY) {
+                        val under = animateDpAsState(bottomOverlayPaddingDp, tween(280), label = "roomUnder")
+                        remember(margin, pageTop) { PagePadding(margin, pageTop, under) }
+                    } else PaddingValues(start = margin, end = margin, top = pageTop, bottom = bottomOverlayPaddingDp),
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("reader_verses_list")
@@ -1723,8 +1845,9 @@ fun ReaderScreen(
                         //
                         // Reading aloud (playing), the page is for listening: a tap anywhere on a verse —
                         // its words, its Telugu, a Greek or Hebrew word, its cross-reference mark — reads
-                        // from it at once, and nothing opens. Picking verses still picks.
-                        val readsOnTap = listening && readerPickMode == ReaderPickMode.NONE
+                        // from it at once, and nothing opens. Picking verses still picks. (In the Telugu app a tap
+                        // does what it does otherwise, and that pauses the reading.)
+                        val readsOnTap = !Edition.TELUGU_ONLY && listening && readerPickMode == ReaderPickMode.NONE
                         fun runUnlessBlurred(action: () -> Unit) {
                             tappedItem[0] = idx + 1
                             if (readsOnTap) {
@@ -1742,6 +1865,7 @@ fun ReaderScreen(
                                     xrefFocusActive = false
                                     viewModel.clearVerseFocus()
                                 }
+                                viewModel.pauseForSomethingElse()
                                 if (isBlurModeEnabled) {
                                     blurPicked = verse.number
                                     readerScope.launch { centre(idx + 1) }
@@ -1899,19 +2023,15 @@ fun ReaderScreen(
             // the pill was, and drawn in to a round button at the right while it plays — and over it, what
             // the bar offers for now: the one-time hint, Next chapter once a chapter's been read through, Back
             // and Read here while another chapter is on screen, Follow when the verse being read is scrolled
-            // out of view, and Undo after a tap moved the reading.
+            // out of view, and Undo after a tap moved the reading. (In the Telugu app, only Next chapter: its
+            // reading pauses rather than be left behind.)
             val nextChapterOffer = chapterReadThrough?.takeIf { !readingInReader }
             val pillHeight = with(density) { bottomOverlayHeightPx.toDp() }
-            // The Telugu app's bar is higher than the button it draws in to: what's over it comes down with it.
-            val overBar = if (Edition.TELUGU_ONLY) {
-                val down by animateFloatAsState(if (compactBar) 1f else 0f, tween(280), label = "overBar")
-                Modifier.graphicsLayer { translationY = down * (readAloudBarHeightPx - READ_BUTTON_SIZE.toPx()).coerceAtLeast(0f) }
-            } else Modifier
             // While the bar's drawn in to its button, what it offers lines up with the button's right edge.
             val offerPlace = when {
-                compactBar -> overBar.padding(end = 16.dp)
-                Edition.TELUGU_ONLY -> overBar.padding(horizontal = 12.dp)
-                else -> overBar
+                Edition.TELUGU_ONLY -> Modifier.padding(horizontal = 12.dp)
+                compactBar -> Modifier.padding(end = 16.dp)
+                else -> Modifier
             }
             Column(
                 horizontalAlignment = if (compactBar) Alignment.End else Alignment.CenterHorizontally,
@@ -1920,13 +2040,13 @@ fun ReaderScreen(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(bottom = 16.dp + pillHeight + 10.dp)
+                    .padding(bottom = PILL_FROM_EDGE + pillHeight + 10.dp)
                     .graphicsLayer { translationY = barsHiddenProgress * (pillHeight + 10.dp).toPx() }
             ) {
                 if (tapHintDue) {
                     ReadAloudHint(
                         "Tap a verse to hear it \u00b7 Pause for highlights and notes",
-                        overBar.align(Alignment.CenterHorizontally).padding(horizontal = 32.dp)
+                        Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 32.dp)
                     )
                 }
                 val reading = readAloudState.verse
@@ -1936,6 +2056,7 @@ fun ReaderScreen(
                         actions = listOf("Next chapter" to { viewModel.readNextChapter() }),
                         modifier = offerPlace
                     )
+                    Edition.TELUGU_ONLY -> Unit
                     readingElsewhere && reading != null -> ReadAloudOffer(
                         text = "Reading ${reading.label}",
                         actions = listOf(
@@ -1978,7 +2099,7 @@ fun ReaderScreen(
             val pillPlace = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 16.dp)
+                .padding(bottom = PILL_FROM_EDGE)
                 .testTag("fullscreen_floating_bar")
                 // Kept always composed (not removed via `if`) and only
                 // transformed, same as Capacitor's CSS transform
@@ -2010,8 +2131,8 @@ fun ReaderScreen(
                     else viewModel.resumeReading()
                 },
                 onSearch = { viewModel.openPage(NavTab.SEARCH) },
-                onColors = { viewModel.openPage(NavTab.HIGHLIGHTS) },
                 onVerseScroll = { viewModel.openPage(NavTab.VERSE_SCROLL) },
+                onColors = { viewModel.openPage(NavTab.HIGHLIGHTS) },
                 onBlur = { viewModel.toggleBlurMode() },
                 onSettings = { viewModel.openPage(NavTab.SETTINGS) },
                 modifier = pillPlace

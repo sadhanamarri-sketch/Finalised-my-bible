@@ -6,6 +6,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import com.example.mybible.audio.ReadAloudState
 import com.example.mybible.data.local.AppDatabase
 import com.example.mybible.data.local.CrossReferenceEntity
 import com.example.mybible.ui.NavTab
@@ -147,8 +148,12 @@ abstract class ReadAloudInVerseScroll : AppTest() {
         press("నిద్ర టైమర్"); assertNoEnglish("the sleep timer's menu"); shot("$shots-sleep-menu")
         press("15 నిమిషాలు"); assertNoEnglish("a card with the sleep timer on"); shot("$shots-sleep")
 
-        // On to the next verse, and that one again from its start.
+        // On to the next verse by hand: the reading pauses, and a tap reads that one; and again from its start.
+        val before = voice.said.size
         ui.onAllNodes(hasScrollAction()).onFirst().performTouchInput { swipeUp() }; settle(40)
+        assertEquals(1, scroll.currentIndex); assertEquals(ReadAloudState.Status.PAUSED, viewModel.readAloudState.value.status)
+        assertEquals("not read until it's tapped", before, voice.said.size); assertOnce(1, "the next, paused")
+        words(verse(1)).onFirst().performTouchInput { click() }; settle(40)
         assertTrue("the next verse is read", voice.said.last().first.startsWith(verse(1).take(12)))
         assertOnce(1, "the next, while it's read")
         val said = voice.said.size

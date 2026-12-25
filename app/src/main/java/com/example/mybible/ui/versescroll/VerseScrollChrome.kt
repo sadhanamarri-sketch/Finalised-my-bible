@@ -245,7 +245,7 @@ internal fun SleepButton(
                 )
             }
         }
-        SleepTimerMenu(open, { open = false }, state, left, onSleepIn, onChapterEnd = null, onCancel = onCancel)
+        SleepTimerMenu(open, { open = false }, state, left, onSleepIn, onChapterEnd = null, onCancel = onCancel, large = barSize() > 1f)
     }
 }
 
@@ -716,7 +716,8 @@ internal fun BoxScope.FirstTimeHint(colors: VsColors, reduceMotion: Boolean, onD
 }
 
 /**
- * Verse Scroll's own settings, laid out like the app's Settings: your pictures (and the way to the
+ * Verse Scroll's own settings, laid out like the app's Settings: in the Telugu app, how large a verse's letters
+ * are ([verseSize]), with the start of the one on the card, [verse], in them; your pictures (and the way to the
  * Pictures page), the background and its motion, the Telugu under each verse and its size, and reading
  * aloud.
  */
@@ -726,6 +727,8 @@ internal fun VerseScrollSettingsSheet(
     photos: Boolean,
     motion: Boolean,
     reduceMotion: Boolean,
+    verse: String?,
+    verseSize: Int,
     showTelugu: Boolean,
     teluguSize: Int,
     sceneCount: Int,
@@ -739,6 +742,7 @@ internal fun VerseScrollSettingsSheet(
     pauseBetweenCards: Int,
     onPhotos: (Boolean) -> Unit,
     onMotion: (Boolean) -> Unit,
+    onVerseSize: (Int) -> Unit,
     onShowTelugu: (Boolean) -> Unit,
     onTeluguSize: (Int) -> Unit,
     onContinueReading: (Boolean) -> Unit,
@@ -768,7 +772,19 @@ internal fun VerseScrollSettingsSheet(
                 modifier = Modifier.padding(bottom = 18.dp)
             )
 
-            DsSectionLabel("Your pictures", isFirst = true)
+            if (Edition.TELUGU_ONLY) {
+                DsSectionLabel("Text size", isFirst = true)
+                if (verse != null) VerseSample(verse, verseSize, MaterialTheme.colorScheme.onBackground, Modifier.padding(bottom = 8.dp))
+                DsSizeAdjustRow(
+                    valueLabel = "${verseSize}px",
+                    onDecrease = { onVerseSize(-1) },
+                    onIncrease = { onVerseSize(1) }
+                )
+                DsNote("A long verse is set as large as its card has room for.", modifier = Modifier.padding(top = 10.dp))
+                DsSectionDivider()
+            }
+
+            DsSectionLabel("Your pictures", isFirst = !Edition.TELUGU_ONLY)
             DsToggleRow(
                 label = "Show your pictures",
                 subLabel = if (pictureCount > 0) "${if (pictureCount == 1) "1 picture" else "$pictureCount pictures"} in your folder, " +
@@ -835,7 +851,8 @@ internal fun VerseScrollSettingsSheet(
                 label = "Continue reading",
                 subLabel = "A tap on a card reads it aloud" +
                     if (continueReading) ", then Verse Scroll moves on to the next by itself, hands-free, even with the screen off."
-                    else ", and each you swipe to after it. On: Verse Scroll moves on to the next by itself, hands-free.",
+                    // (The Telugu app reads one come to by hand once it's tapped.)
+                    else (if (Edition.TELUGU_ONLY) "." else ", and each you swipe to after it.") + " On: Verse Scroll moves on to the next by itself, hands-free.",
                 checked = continueReading,
                 onCheckedChange = onContinueReading
             )

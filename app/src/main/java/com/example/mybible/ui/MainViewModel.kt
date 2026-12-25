@@ -566,6 +566,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * already isn't opened over itself, and one with nothing picked from it gives way to another.
      */
     fun openPage(tab: NavTab) {
+        if (tab != NavTab.READER) pauseForSomethingElse()
         if (tab == NavTab.SEARCH) _searchFocusAsked.value++
         if (twoPages && (tab == NavTab.READER || tab.opensBeside)) {
             _selectedVerse.value = null
@@ -915,7 +916,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun readFromTap(book: String, chapter: Int, verse: Int) {
         val was = readAloud.state.value.verse
         moveReading(book, chapter, verse)
-        offerUndo(was?.takeUnless { it.book == book && it.chapter == chapter && it.verse == verse })
+        // (In the Telugu app it's only asked for in a verse's sheet, not tapped by mistake.)
+        if (!Edition.TELUGU_ONLY) offerUndo(was?.takeUnless { it.book == book && it.chapter == chapter && it.verse == verse })
     }
 
     /** The bar's Undo: back to the verse the reading was on before a tap moved it. */
@@ -995,6 +997,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun pauseReading() = readAloud.pause()
+
+    /**
+     * In the Telugu app, while the Reader's chapter is read aloud, whatever's done but with the reading's own buttons
+     * pauses it: a verse tapped or gone to, the page scrolled off the verse being read (see ReaderScreen), another
+     * page opened. It goes on when it's played again, and the page goes back to its verse. (In My Bible it reads on,
+     * and offers the way back to it.)
+     */
+    fun pauseForSomethingElse() {
+        val now = readAloud.state.value
+        if (Edition.TELUGU_ONLY && now.place == ReadingPlace.READER && now.status == ReadAloudState.Status.PLAYING) readAloud.pause()
+    }
+
+    // And with another chapter gone to, its reading is over: Listen reads the chapter that's on the page. (Going on into
+    // the next by itself, the reading is in it already as the Reader turns to it.)
+    private fun endReadingOfAnotherChapter(book: String, chapter: Int) {
+        if (!Edition.TELUGU_ONLY) return
+        val reading = readAloud.session as? ChapterReading
+        // (It can be in the next chapter while the last verse of this one is still being said.)
+        val said = readAloud.state.value.verse
+        val inIt = reading != null && (reading.book == book && reading.chapter == chapter || said?.book == book && said.chapter == chapter)
+        if (reading != null && !inIt) readAloud.stop()
+        // (And the chapter after the one read through isn't offered over another.)
+        if (_chapterReadThrough.value?.equals(book to chapter) == false) offerNextChapter(null)
+    }
 
     /**
      * A Greek or Hebrew word's speaker: says what its sounds-like spelling [soundsLike] shows
@@ -1795,6 +1821,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // to be played on back there.
         if (_activeTab.value == NavTab.VERSE_SCROLL && tab != NavTab.VERSE_SCROLL) verseScroll.leaveReading()
         if (tab != NavTab.SETTINGS) listUnderSettings = null
+        if (tab != NavTab.READER && tab != _activeTab.value) pauseForSomethingElse()
         _activeTab.value = if (tab == NavTab.GREEK_WORD || tab == NavTab.HEBREW_WORD) wordPageTab(tab) else tab
     }
 
@@ -1952,6 +1979,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loadChapter(book: String, chapter: Int) {
+        endReadingOfAnotherChapter(book, chapter)
         _currentBook.value = book
         _currentChapter.value = chapter
         // Restarts the "how long has the user been sitting here" clock
@@ -2024,6 +2052,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // chapter reads normally instead of blurring around one cell.
     fun jumpToVerse(book: String, chapter: Int, verse: Int, focusVerse: Boolean = true) {
         finishReaderRestore()
+        // (To the verse being read itself, from the reading's notification, it reads on.)
+        if (readAloud.state.value.verse?.let { it.book == book && it.chapter == chapter && it.verse == verse } != true) pauseForSomethingElse()
         setJumpTarget(verse, blur = focusVerse, pinToTop = false)
         loadChapter(book, chapter)
     }
@@ -2416,6 +2446,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setSelectedVerse(verse: Verse?) {
+        if (verse != null) pauseForSomethingElse()
         _selectedVerse.value = verse
     }
 
@@ -2910,6 +2941,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // [known]: its list, already looked up (see followLink).
     fun openCrossReferences(verse: Verse, origin: NavTab = NavTab.READER, known: List<CrossReferenceItem>? = null) {
         finishReaderRestore()
+        pauseForSomethingElse()
         settleCrossReferences()
         if (_crossReferenceReturnAvailable.value) {
             crossReferenceDetoursBelow += CrossReferenceDetour(
@@ -3835,6 +3867,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setShowBookPicker(show: Boolean) {
+        if (show) pauseForSomethingElse()
         _showBookPicker.value = show
     }
 

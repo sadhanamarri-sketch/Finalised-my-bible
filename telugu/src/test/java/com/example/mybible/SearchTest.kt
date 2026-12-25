@@ -2,6 +2,8 @@ package com.example.mybible
 
 import android.app.Activity
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.speech.RecognizerIntent
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performClick
@@ -17,6 +19,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowNetworkCapabilities
+import org.robolectric.shadows.ShadowToast
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -73,6 +77,20 @@ class SearchTest : AppTest() {
         assertEquals(listOf("John 3:16"), found())
         assertEquals("యోహాను మూడు పదహారు", viewModel.searchHistory.value.first())
         assertNoEnglish("what was said"); shot("67-voice")
+
+        // Closed with nothing said, that's all there is to it; without the internet, it's why, and in Telugu.
+        val networks = context.getSystemService(ConnectivityManager::class.java)
+        fun closed(): String? {
+            ShadowToast.reset()
+            ui.onNode(hasTestTag("search_voice")).performClick(); settle(10)
+            app { shadowOf(activity).receiveResult(shadowOf(activity).nextStartedActivityForResult.intent, Activity.RESULT_CANCELED, null) }
+            assertEquals(listOf("John 3:16"), found())
+            return ShadowToast.getTextOfLatestToast()
+        }
+        shadowOf(networks).setNetworkCapabilities(networks.activeNetwork, ShadowNetworkCapabilities.newInstance().also { shadowOf(it).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) })
+        assertEquals(null, closed())
+        shadowOf(networks).setActiveNetworkInfo(null)
+        assertEquals("మాటలతో వెతకడానికి ఇంటర్నెట్ కావాలి. టైప్ చేసి వెతకండి.", closed())
     }
 }
 

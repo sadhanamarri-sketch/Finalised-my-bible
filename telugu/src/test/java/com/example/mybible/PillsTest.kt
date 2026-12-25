@@ -25,7 +25,6 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -87,7 +86,7 @@ class PillPlanTest {
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w393dp-h852dp-420dpi")
 class PillNamesTest : AppTest() {
-    private val pill = listOf("pill_book_chapter", "pill_listen", "pill_search", "pill_colors", "pill_menu")
+    private val pill = listOf("pill_book_chapter", "pill_listen", "pill_search", "pill_verse_scroll", "pill_menu")
     private val bar = listOf("previous", "play", "next", "timer", "voice", "end").map { "read_aloud_$it" }
 
     private fun inside(card: SemanticsNode, tag: String): SemanticsNode? {
@@ -142,7 +141,7 @@ class PillNamesTest : AppTest() {
             for ((card, tags) in cards) {
                 val buttons = tags.mapNotNull { inside(card, it) }
                 val what = "$w wide, letters $scale, ${drawn(card).first().second.layoutInput.text}"
-                assertTrue("$what: ${buttons.size} buttons", buttons.size == tags.size || tags === pill && buttons.size == 4 && inside(card, "pill_colors") == null)
+                assertTrue("$what: ${buttons.size} buttons", buttons.size == tags.size || tags === pill && buttons.size == 4 && inside(card, "pill_verse_scroll") == null)
                 var end = Float.NEGATIVE_INFINITY
                 for (button in buttons) {
                     val (node, words) = drawn(button).single()
@@ -173,45 +172,35 @@ class PillNamesTest : AppTest() {
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w393dp-h852dp-420dpi")
-class PillsAtWorkTest : AppTest() {
-    private fun tap(tag: String, steps: Int = 20) {
-        val button = ui.onNodeWithTag(tag)
-        button.fetchSemanticsNode().run { assertTrue("$tag is on screen", positionInRoot.y + size.height <= activity.window.decorView.height) }
-        button.performClick(); settle(steps)
-    }
-    private fun back() { activity.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }; settle(25) }
-    /** While it's read, the pill's away; pulling the page down brings it back for a moment. */
-    private fun pullDown() { ui.onNodeWithTag("reader_verses_list").performTouchInput { swipeDown(centerY, centerY + 400f, 120) }; settle(6) }
-    private fun reading() = viewModel.readAloudState.value.verse?.let { "${it.book} ${it.chapter}:${it.verse}" }
-    private val status get() = viewModel.readAloudState.value.status
-
+class PillsAtWorkTest : ReadingTest() {
     /** What a screen reader says a tap on [tag] does (and holding it), after its name. */
     private fun says(tag: String): List<String?> = ui.onNodeWithTag(tag).fetchSemanticsNode().config.let { listOf(it.getOrNull(SemanticsActions.OnClick)?.label, it.getOrNull(SemanticsActions.OnLongClick)?.label) }
 
     @Test fun readingAndListening() {
         open()
         app { viewModel.readAloudSettings.markTapHintShown(); viewModel.loadChapter("John", 3) }; settle(20)
-        for (name in listOf("యోహాను 3", "వినిపించు", "వెతుకు", "రంగులు", "మెనూ")) assertTrue(name, shows(name))
+        for (name in listOf("యోహాను 3", "వినిపించు", "వెతుకు", "స్క్రోల్", "మెనూ")) assertTrue(name, shows(name))
         assertEquals(listOf("చదివి వినిపించు", null), says("pill_listen")); assertEquals("పుస్తకాలు", says("pill_book_chapter")[0])
-        assertEquals("రంగు వేసిన వచనాలు", says("pill_colors")[0])
+        assertEquals("వచన స్క్రోల్", says("pill_verse_scroll")[0])
         assertNoEnglish("the pill"); shot("140-pill")
 
         tap("pill_book_chapter"); assertTrue(viewModel.showBookPicker.value); app { viewModel.setShowBookPicker(false) }
-        tap("pill_search"); assertEquals(NavTab.SEARCH, viewModel.activeTab.value); back()
-        tap("pill_colors"); assertEquals(NavTab.HIGHLIGHTS, viewModel.activeTab.value); back()
+        tap("pill_search"); assertEquals(NavTab.SEARCH, viewModel.activeTab.value); goBack()
+        tap("pill_verse_scroll"); assertEquals(NavTab.VERSE_SCROLL, viewModel.activeTab.value); goBack()
         assertEquals(NavTab.READER, viewModel.activeTab.value)
 
         // The menu has the rest, and only that.
-        tap("pill_menu"); for (row in listOf("వచన స్క్రోల్", "వచనాలను మసకబార్చు", "సెట్టింగులు")) assertTrue(row, shows(row))
-        for (gone in listOf("చదివి వినిపించు", "రంగు వేసిన వచనాలు")) assertFalse(gone, shows(gone))
+        tap("pill_menu"); for (row in listOf("రంగు వేసిన వచనాలు", "వచనాలను మసకబార్చు", "సెట్టింగులు")) assertTrue(row, shows(row))
+        for (gone in listOf("చదివి వినిపించు", "వచన స్క్రోల్")) assertFalse(gone, shows(gone))
         assertNoEnglish("the menu"); shot("141-pill-menu")
         tap("pill_blur_toggle"); assertTrue(viewModel.isBlurModeEnabled.value)
         tap("pill_menu"); tap("pill_blur_toggle"); assertFalse(viewModel.isBlurModeEnabled.value)
         tap("pill_menu"); tap("pill_settings"); assertEquals(NavTab.SETTINGS, viewModel.activeTab.value); tap("back_to_reader")
-        tap("pill_menu"); press("వచన స్క్రోల్"); assertEquals(NavTab.VERSE_SCROLL, viewModel.activeTab.value); back()
+        tap("pill_menu"); press("రంగు వేసిన వచనాలు"); assertEquals(NavTab.HIGHLIGHTS, viewModel.activeTab.value); goBack()
         assertEquals(NavTab.READER, viewModel.activeTab.value)
 
-        // Listen reads from the verse the page is at; pauses; and goes on from there.
+        // Listen reads from the verse the page is at; pauses; and goes on from there. (While it's read, the pill's away:
+        // the page pulled down a little brings it back for a moment.)
         app { viewModel.jumpToVerse("John", 3, 16) }; settle(30)
         tap("pill_listen", 60); assertEquals(ReadAloudState.Status.PLAYING, status); assertEquals("John 3:16", reading())
         pullDown(); assertEquals("చదవడం ఆపు", says("pill_listen")[0]); shot("142-pill-listening"); settle(40)
@@ -236,15 +225,17 @@ class PillsAtWorkTest : AppTest() {
         ui.onNodeWithTag("reader_verses_list").performTouchInput { swipeUp(durationMillis = 300) }; settle(20)
         ui.onNodeWithTag("reader_verses_list").performTouchInput { swipeUp(durationMillis = 300) }; settle(40)
         val seen = { ui.onAllNodes(hasTestTag("verse_item_1")).fetchSemanticsNodes().any { it.boundsInRoot.height > 0 } }
-        assertFalse(seen()); tap("read_aloud_verse", 40); assertTrue(seen())
+        assertFalse(seen()); assertTrue("drawn in, out of the way", tagged("read_aloud_button")); pullDown()
+        tap("read_aloud_verse", 40); assertTrue(seen())
 
-        // In another chapter, Listen reads that one.
+        // Another chapter gone to: the reading's over, and Listen reads that one.
         app { viewModel.loadChapter("Psalms", 23) }; settle(20)
-        assertEquals("చదివి వినిపించు", says("pill_listen")[0]); assertNoEnglish("another chapter's reading"); shot("145-listening-elsewhere")
+        assertEquals(ReadAloudState.Status.IDLE, status); assertFalse(tagged("read_aloud_end"))
+        assertEquals("చదివి వినిపించు", says("pill_listen")[0])
         tap("pill_listen", 60); assertEquals("Psalms 23:1", reading()); assertEquals(ReadAloudState.Status.PLAYING, status)
 
         app { viewModel.pauseReading() }
-        tap("read_aloud_voice"); assertTrue(shows("వేగం", substring = true)); shot("146-voice"); back()
+        tap("read_aloud_voice"); assertTrue(shows("వేగం", substring = true)); shot("146-voice"); goBack()
         tap("read_aloud_end"); assertEquals(ReadAloudState.Status.IDLE, status); settle(10); assertFalse(tagged("read_aloud_end"))
     }
 }

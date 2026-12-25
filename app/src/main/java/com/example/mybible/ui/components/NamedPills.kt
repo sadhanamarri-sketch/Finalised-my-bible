@@ -106,6 +106,21 @@ internal const val LOW_WINDOW = 480
 // The listening card there, wider: the verse is beside its buttons, not over them.
 private val WIDEST_LOW = 660.dp
 private val VERSE_BESIDE = 176.dp
+private val VERSE_OVER = 38.dp
+
+/** How high the chapter's pill is, or no less, and the listening one: for before they're first laid out. */
+@Composable
+internal fun readerPillHeight(): Dp = buttonHeight() + INSET * 2
+
+@Composable
+internal fun listeningPillHeight(): Dp =
+    readerPillHeight() + if (LocalConfiguration.current.screenHeightDp < LOW_WINDOW) 0.dp else VERSE_OVER
+
+@Composable
+private fun buttonHeight(): Dp {
+    val size = pillSize
+    return DOWN * 2 + size.picture + OVER_NAME + with(LocalDensity.current) { size.letters.toDp() } * LINE_HEIGHT
+}
 
 /** How wide a card is, in a space [width] wide: nearly all of it, up to [widest]. */
 private fun cardWidth(width: Dp, widest: Dp): Dp = minOf(width - (width * 0.03f).coerceAtMost(12.dp) * 2, widest)
@@ -183,8 +198,8 @@ private val LONGEST_PLACES: List<String> by lazy {
 
 /**
  * The chapter's pill: its book and chapter ([place], "John 3") for the list of them, Listen, lit while it's
- * read ([listening]), Search, the colors (Highlighted Verses), and a menu of the rest. In a very narrow window,
- * or with very large letters, the colors are in the menu too.
+ * read ([listening]), Search, Verse Scroll, and a menu of the rest. In a very narrow window, or with very large
+ * letters, Verse Scroll is in the menu too.
  */
 @Composable
 fun ReaderPill(
@@ -197,8 +212,8 @@ fun ReaderPill(
     onBooks: () -> Unit,
     onListen: () -> Unit,
     onSearch: () -> Unit,
-    onColors: () -> Unit,
     onVerseScroll: () -> Unit,
+    onColors: () -> Unit,
     onBlur: () -> Unit,
     onSettings: () -> Unit,
     modifier: Modifier = Modifier
@@ -211,11 +226,11 @@ fun ReaderPill(
         val plan = remember(card, asked, widths) {
             val room = (card - INSET * 2).value
             val longest = LONGEST_PLACES.maxOf { widths[it] }
-            listOf(listOf("Listen", "Search", "Colors", "Menu"), listOf("Listen", "Search", "Menu"))
+            listOf(listOf("Listen", "Search", "Scroll", "Menu"), listOf("Listen", "Search", "Menu"))
                 .firstNotNullOfOrNull { names -> PillPlan.of(room, names.map { widths[it] }, asked, longest) }
                 ?: PillPlan.squeezed(room, names = 3, asked, book = true)
         }
-        val colorsInMenu = plan.buttons.size < 4
+        val scrollInMenu = plan.buttons.size < 4
         val close = { onMenu(false) }
         Surface(
             shape = RoundedCornerShape(PILL_CORNER),
@@ -237,19 +252,19 @@ fun ReaderPill(
                     )
                 }
                 each.next().let { PillButton(Icons.Default.Search, "Search", it, plan.letters, widths, Modifier.weight(it).testTag("pill_search"), onClick = onSearch) }
-                if (!colorsInMenu) each.next().let {
+                // One verse at a time, full screen: see VerseScrollScreen.
+                if (!scrollInMenu) each.next().let {
                     PillButton(
-                        Icons.Default.Highlight, "Colors", it, plan.letters, widths,
-                        Modifier.weight(it).testTag("pill_colors"), does = "Highlighted Verses", onClick = onColors
+                        Icons.Default.SwipeUp, "Scroll", it, plan.letters, widths,
+                        Modifier.weight(it).testTag("pill_verse_scroll"), does = "Verse Scroll", onClick = onVerseScroll
                     )
                 }
                 each.next().let {
                     Box(Modifier.weight(it)) {
                         PillButton(Icons.Default.Menu, "Menu", it, plan.letters, widths, Modifier.fillMaxWidth().testTag("pill_menu")) { onMenu(true) }
                         PillMenu(menuOpen, close) {
-                            if (colorsInMenu) PillMenuRow(Icons.Default.Highlight, "Highlighted Verses") { close(); onColors() }
-                            // One verse at a time, full screen: see VerseScrollScreen.
-                            PillMenuRow(Icons.Default.SwipeUp, "Verse Scroll") { close(); onVerseScroll() }
+                            if (scrollInMenu) PillMenuRow(Icons.Default.SwipeUp, "Verse Scroll", Modifier.testTag("pill_verse_scroll")) { close(); onVerseScroll() }
+                            PillMenuRow(Icons.Default.Highlight, "Highlighted Verses", Modifier.testTag("pill_highlights")) { close(); onColors() }
                             PillMenuRow(Icons.Default.BlurOn, "Blur mode", Modifier.testTag("pill_blur_toggle"), on = blurOn) { close(); onBlur() }
                             PillMenuRow(Icons.Default.Settings, "Settings", Modifier.testTag("pill_settings")) { close(); onSettings() }
                         }
@@ -371,7 +386,7 @@ private fun BeingRead(
         .clip(RoundedCornerShape(20.dp))
         .clickable(role = Role.Button, onClickLabel = tr("Follow"), onClick = onClick)
         .testTag("read_aloud_verse")
-        .heightIn(min = 38.dp)
+        .heightIn(min = VERSE_OVER)
         .padding(horizontal = 14.dp)
     if (stacked) Column(verticalArrangement = Arrangement.Center, modifier = place.heightIn(min = 48.dp)) { verse(); recording() }
     else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = place) { verse(); recording() }

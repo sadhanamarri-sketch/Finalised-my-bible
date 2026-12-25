@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -99,6 +100,7 @@ import com.example.mybible.versescroll.SceneSpec
 import com.example.mybible.versescroll.VerseFeedCard
 import com.example.mybible.versescroll.VerseLine
 import com.example.mybible.versescroll.VerseRef
+import com.example.mybible.versescroll.VerseScrollController
 import com.example.mybible.versescroll.referenceLineOf
 import com.example.mybible.versescroll.referencePartsOf
 import kotlin.math.roundToInt
@@ -109,9 +111,9 @@ private val InThreadTopPadding = 112.dp
 private val CardBottomPadding = 122.dp
 
 // One size for every verse, whatever its length. A verse with more than the card has room for is cut short
-// with "…" (Read shows the rest). On a Tab the size is larger (see CardSize), and a verse too long for it is
-// set smaller first, down to this, a phone's.
-private const val VERSE_SIZE = 26f
+// with "…" (Read shows the rest). On a Tab the size is larger (see CardSize), as it can be chosen to be in the
+// Telugu app: then a verse too long for it is set smaller first, down to this, a phone's (less on a Tab).
+private const val VERSE_SIZE = VerseScrollController.VERSE_SIZE.toFloat()
 private const val VERSE_LINE_HEIGHT = 1.4f
 
 // The Telugu under a verse stops after this many lines, with "…".
@@ -213,6 +215,7 @@ private val WORD_PATTERN = Regex("[A-Za-z]+(?:['\u2019][A-Za-z]+)*")
  *   the card's height; 0, behind them, as on a phone.
  * @param verseHeld the card's own picture is showing alone first: the verse, and the dimming under it,
  *   come in once this goes false (rising a little into place, unless the phone asks for less motion).
+ * @param verseSize how large the verse's letters are, in sp, on a phone.
  * @param teluguSize the Telugu under the verse's size, in sp (when [showTelugu]).
  * @param words for a search's verses, what found this one ("loveth", "charity", "Greek agapē").
  * @param highlightHexes a verse's highlight colors (up to three), in the order they were put on.
@@ -230,6 +233,7 @@ internal fun VerseCardPage(
     motion: Boolean,
     reduceMotion: Boolean,
     isCurrent: Boolean,
+    verseSize: Int,
     showTelugu: Boolean,
     teluguSize: Int,
     words: List<String>,
@@ -247,7 +251,7 @@ internal fun VerseCardPage(
     beside: Float = 0f
 ) {
     val content = card.content
-    val size = cardSize(beside)
+    val size = cardSize(beside, verseSize / VERSE_SIZE)
     val long = content.wordCount > LONG_VERSE_WORDS
     val onScene = scene != null && beside == 0f
     val c = if (onScene) colors.onScene() else colors
@@ -352,7 +356,8 @@ internal fun VerseCardPage(
 private fun cardPadding(size: CardSize, top: Dp = CardTopPadding): PaddingValues {
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    return PaddingValues(start = size.side, end = size.side, top = top + statusBar, bottom = CardBottomPadding + bottom)
+    val bars = barSize()
+    return PaddingValues(start = size.side, end = size.side, top = top * bars + statusBar, bottom = CardBottomPadding * bars + bottom)
 }
 
 /**
@@ -426,7 +431,8 @@ private fun VerseStack(
                         count = lines.size,
                         text = { i, words -> verseString(lines[i], showNumber = lines.size > 1, colors.soft, words) },
                         words = { i -> wordsOf(lines[i].text).size },
-                        style = style
+                        style = style,
+                        least = VERSE_SIZE * size.least
                     ) { i, text, fitted ->
                         Text(
                             text = text,
@@ -545,7 +551,8 @@ private fun VerseStack(
  * A card's verses, one under another, in the room the card has for them. A verse that runs out of room
  * stops at its last whole word that fits, with "…"; a verse with no room for even a line is left out,
  * and the one before it then gives up its last words so that it ends in "…". Read shows the rest. Before
- * any of that, type larger than a phone's ([style], on a Tab) is set as much smaller as it takes to fit.
+ * any of that, type larger than [least] ([style], on a Tab, or chosen to be) is set as much smaller as it
+ * takes to fit, and, in the Telugu app, for its longest word not to be broken, where that's any help.
  *
  * @param text a verse's text: whole (words null), or its first so-many words and "…".
  */
@@ -555,6 +562,7 @@ private fun VerseLines(
     text: (index: Int, words: Int?) -> AnnotatedString,
     words: (index: Int) -> Int,
     style: TextStyle,
+    least: Float,
     verse: @Composable (index: Int, text: AnnotatedString, style: TextStyle) -> Unit
 ) {
     val measurer = rememberTextMeasurer()
@@ -562,9 +570,16 @@ private fun VerseLines(
         val width = constraints.maxWidth
         val gap = VERSE_GAP.roundToPx()
         var fitted = style
-        fun heightOf(t: AnnotatedString) = measurer.measure(t, fitted, constraints = Constraints(maxWidth = width)).size.height
-        while (fitted.fontSize.value > VERSE_SIZE && (0 until count).sumOf { heightOf(text(it, null)) } + gap * (count - 1) > constraints.maxHeight) {
-            fitted = fitted.copy(fontSize = (fitted.fontSize.value - 1f).coerceAtLeast(VERSE_SIZE).sp)
+        fun laidOut(t: AnnotatedString) = measurer.measure(t, fitted, constraints = Constraints(maxWidth = width))
+        fun heightOf(t: AnnotatedString) = laidOut(t).size.height
+        fun fits(): Boolean {
+            val whole = List(count) { laidOut(text(it, null)) }
+            if (whole.sumOf { it.size.height } + gap * (count - 1) > constraints.maxHeight) return false
+            val widest = whole.maxOfOrNull { it.multiParagraph.minIntrinsicWidth } ?: 0f
+            return !Edition.TELUGU_ONLY || widest <= width || widest * least / fitted.fontSize.value > width
+        }
+        while (fitted.fontSize.value > least && !fits()) {
+            fitted = fitted.copy(fontSize = (fitted.fontSize.value - 1f).coerceAtLeast(least).sp)
         }
         val oneLine = (fitted.fontSize * VERSE_LINE_HEIGHT).roundToPx()
         // The most words of verse i (and "…") that fit in room; at least one.
@@ -647,15 +662,30 @@ private fun verseStyle(colors: VsColors, onScene: Boolean, size: CardSize): Text
         if (colors.dark) Shadow(Color.Black.copy(alpha = 0.35f), Offset(0f, 1.dp.toPx()), 12.dp.toPx())
         else Shadow(Color.White.copy(alpha = 0.6f), Offset(0f, 1.dp.toPx()), 10.dp.toPx())
     }
-    return TextStyle(
-        color = colors.ink,
-        fontFamily = GelasioFontFamily,
-        fontSize = (VERSE_SIZE * size.verse).sp,
-        lineHeight = VERSE_LINE_HEIGHT.em,
-        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
-        lineBreak = LineBreak.Paragraph,
-        shadow = shadow
-    )
+    return verseType(colors.ink, size).copy(shadow = shadow)
+}
+
+private fun verseType(ink: Color, size: CardSize) = TextStyle(
+    color = ink,
+    fontFamily = GelasioFontFamily,
+    fontSize = (VERSE_SIZE * size.verse).sp,
+    lineHeight = VERSE_LINE_HEIGHT.em,
+    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+    lineBreak = LineBreak.Paragraph
+)
+
+/** The start of [verse] as a card has it with its letters [verseSize] large, on one line, that takes the same room whatever the size. */
+@Composable
+internal fun VerseSample(verse: String, verseSize: Int, ink: Color, modifier: Modifier = Modifier) {
+    val largest = verseType(ink, cardSize(letters = VerseScrollController.MAX_VERSE_SIZE / VERSE_SIZE)).fontSize * VERSE_LINE_HEIGHT
+    Box(modifier.fillMaxWidth().height(with(LocalDensity.current) { largest.toDp() }), contentAlignment = Alignment.CenterStart) {
+        Text(
+            text = verse,
+            style = verseType(ink, cardSize(letters = verseSize / VERSE_SIZE)),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
 }
 
 @Composable

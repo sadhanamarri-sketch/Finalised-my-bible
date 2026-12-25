@@ -64,10 +64,11 @@ abstract class TabTest : AppTest() {
     protected fun beside() = tagged("side_page")
     protected fun back() { activity.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }; settle(25) }
     protected fun close() { ui.onNodeWithTag("close_beside").performClick(); settle(25) }
-    /** Opens [page] from the pill: Search and the colors on it, the others in its menu. */
+    /** Opens [page] from the pill: Search and Verse Scroll on it, the others in its menu. */
     protected fun open(page: String) {
-        ui.onNodeWithTag(when (page) { "వెతుకు" -> "pill_search"; "రంగులు" -> "pill_colors"; else -> "pill_menu" }).performClick(); settle(20)
-        if (page != "వెతుకు" && page != "రంగులు") press(page)
+        val button = when (page) { "వెతుకు" -> "pill_search"; "వచన స్క్రోల్" -> "pill_verse_scroll"; else -> "pill_menu" }
+        ui.onNodeWithTag(button).performClick(); settle(20)
+        if (button == "pill_menu") press(page)
     }
 
     /** Where verse [n] of the chapter is down the screen; null when it isn't on it. */
@@ -187,7 +188,7 @@ class PagesOverTwoTest : TabTest() {
         open(); someLinks()
         app { viewModel.loadChapter("John", 3) }
         app { viewModel.addHighlightColor("John", 3, 16, "#F1F1B1"); viewModel.addHighlightColor("Psalms", 23, 1, "#B1F1B1") }
-        open("రంగులు"); settle(20)
+        open("రంగు వేసిన వచనాలు"); settle(20)
         assertTrue(beside()); assertTrue(shows("రంగు వేసిన వచనాలు"))
         pick("యెహోవా నా కాపరి"); assertEquals("Psalms 23", reading()); assertTrue(beside())
         assertNoEnglish("highlighted verses beside the chapter"); shot("120-highlights-beside")
@@ -212,7 +213,7 @@ class PagesOverTwoTest : TabTest() {
         back(); assertEquals("John 3", reading()); assertTrue(beside())
         back(); assertFalse(beside()); assertEquals(null, viewModel.shownDetour.value)
         // With nothing picked, one list gives way to another, and × on it leaves none.
-        open("వెతుకు"); settle(20); open("రంగులు"); settle(20)
+        open("వెతుకు"); settle(20); open("రంగు వేసిన వచనాలు"); settle(20)
         assertTrue(beside()); assertFalse(tagged("search_input_field"))
         close(); assertFalse(beside()); assertEquals("John 3", reading())
     }
@@ -327,6 +328,8 @@ abstract class TabScrollTest : TabTest() {
         settle(25)
     }
 
+    protected fun ClosedFloatingPointRange<Float>.span() = endInclusive - start
+
     protected fun swipeOn() { ui.onAllNodes(hasScrollAction()).onFirst().performTouchInput { swipeUp() }; settle(50) }
     protected fun card() = scroll.cards[scroll.currentIndex] as VerseFeedCard
 
@@ -417,11 +420,13 @@ class WidePhotosTest : TabScrollTest() {
         assertEquals(wide.removePrefix("wide:"), scroll.sceneFor(card(), Room.PAGE)!!.id)
         assertEquals(wide.removePrefix("wide:"), scroll.sceneFor(card())!!.id)
         assertEquals(26f * 1.46f, verse("యెహోవా నా కాపరి").first, 0.1f)
-        // The buttons together in the middle; the color box too, no wider than suits it.
+        // The buttons larger than a phone's (92 dp by 71), and together in the middle; the color box too, no wider than suits it.
+        for (button in listOf(COLOUR, "అధ్యాయంలో చదవండి", SEND)) place(button).let { (across, down) -> assertTrue("$button: $across, $down", across.span() >= 137f && down.span() >= 105f) }
+        for (button in listOf("చదివే పేజీకి తిరిగి వెళ్ళు", ITS_SETTINGS)) place(button).let { (across, down) -> assertTrue("$button: $across, $down", across.span() >= 53f && down.span() >= 62f) }
         assertEquals(1280f, place(COLOUR).first.start + place(SEND).first.endInclusive, 4f)
-        assertTrue(place(SEND).first.endInclusive - place(COLOUR).first.start <= 460f)
+        assertTrue(place(SEND).first.endInclusive - place(COLOUR).first.start <= 690f)
         press(COLOUR); shot("160-colours")
-        assertTrue(place("ప్రేమ").first.start > 360f && place("ప్రార్థన").first.endInclusive < 920f)
+        assertTrue(place("ప్రేమ").first.start > 220f && place("ప్రార్థన").first.endInclusive < 1060f)
         // Turned, it's still open.
         turn(TAB_UPRIGHT); assertTrue(shows("ప్రార్థన")); assertEquals(26f * 1.38f, verse("యెహోవా నా కాపరి").first, 0.1f)
         press("ప్రార్థన"); settle(30); assertEquals(listOf(1), runBlocking { viewModel.highlights.first() }.filter { it.book == "Psalms" && it.chapter == 23 }.map { it.verse })

@@ -60,12 +60,12 @@ private val TELUGU_CURATED_STEPS: List<TourStep> get() = listOf(
     TourStep(
         NavTab.READER,
         "Verse Scroll",
-        "One verse at a time, over pictures: swipe up for the next. Open it from the menu at the bottom."
+        "One verse at a time, over pictures: swipe up for the next. Open it with Scroll, at the bottom. Its own settings, at the top, make its letters larger or smaller."
     ),
     TourStep(
         NavTab.HIGHLIGHTS,
         "Highlighted Verses",
-        "Every verse you highlight shows up here, newest first. The filter button narrows it to a color, a book or a testament."
+        "Every verse you highlight shows up here, newest first. Open it from the menu at the bottom. The filter button narrows it to a color, a book or a testament."
     ),
     TourStep(
         NavTab.SEARCH,
@@ -83,7 +83,7 @@ private val TELUGU_MORE_STEPS: List<TourStep> get() = listOf(
     TourStep(
         NavTab.READER,
         "Read aloud",
-        "Listen, at the bottom, reads the chapter to you, and goes on with the screen off. Voice, beside it as it reads, is where its voice and speed are."
+        "Listen, at the bottom, reads the chapter to you, and goes on with the screen off. Anything else you do pauses it; Play goes on from there. Voice, beside it as it reads, is where its voice and speed are."
     ),
     TourStep(
         NavTab.READER,
