@@ -3,6 +3,13 @@
 # On a Tab, "ఫోన్" in any line shows as "ట్యాబ్"; a line that starts with "Tab: " is only for a Tab.
 # (Read by app/src/main/java/com/example/mybible/edition/Wording.kt.)
 
+# The Reader's two pills: a short name under each button, and its menu
+Listen = వినిపించు
+Menu = మెనూ
+Timer = టైమర్
+End = ముగించు
+Blur mode = వచనాలను మసకబార్చు
+
 # Menu and page names
 Read aloud = చదివి వినిపించు
 Stop reading aloud = చదవడం ఆపు
@@ -510,10 +517,8 @@ The picture couldn't be saved. = బొమ్మను భద్రపరచల�
 India {} = స్వరం {}
 
 # What a screen reader says for the buttons elsewhere
-Read aloud, Notes, Studied, Search, Highlighted Verses, Verse Scroll = మెనూ
 Read aloud from here = ఇక్కడి నుండి చదివి వినిపించు
 Clear Highlight = రంగు తీసివేయి
-Blur mode = వచనాలను మసకబరచు
 Back to Reader = చదివే పేజీకి తిరిగి వెళ్ళు
 Close search = వెతకడం మూసివేయి
 Search highlights = రంగు వేసిన వచనాలలో వెతుకు
@@ -617,7 +622,7 @@ One verse at a time, over pictures: swipe up for the next. Open it from the menu
 Every verse you highlight shows up here, newest first. The filter button narrows it to a color, a book or a testament. = మీరు రంగు వేసిన ప్రతి వచనం ఇక్కడ ఉంటుంది, కొత్తవి ముందు. వడపోత బటన్‌తో ఒక రంగు, పుస్తకం లేదా నిబంధన మాత్రమే చూడవచ్చు.
 Type a word, or tap the microphone and say it. Type a verse to open it, or a book's name beside a word to search only there. = ఒక పదం టైప్ చేయండి, లేదా మైక్ తాకి చెప్పండి. వచనం కోసం “యోహాను 3:16”; ఒక పుస్తకంలోనే వెతకడానికి “ప్రేమ కీర్తనలు”.
 Fonts, themes, reading reminders, and backups all live here — feel free to make this app your own. = అక్షరాలు, రంగులు, గుర్తు చేయడం, భద్రపరచడం అన్నీ ఇక్కడ ఉన్నాయి — మీకు నచ్చినట్టు మార్చుకోండి.
-Read aloud, in the menu, reads the chapter to you, and goes on with the screen off. The voice and speed are in its settings. = మెనూలోని “చదివి వినిపించు” అధ్యాయాన్ని చదివి వినిపిస్తుంది; స్క్రీన్ ఆపినా చదువుతూనే ఉంటుంది. స్వరం, వేగం దాని సెట్టింగులలో మార్చవచ్చు.
+Listen, at the bottom, reads the chapter to you, and goes on with the screen off. Voice, beside it as it reads, is where its voice and speed are. = కింద ఉన్న “వినిపించు” తాకితే అధ్యాయాన్ని చదివి వినిపిస్తుంది; స్క్రీన్ ఆపినా చదువుతూనే ఉంటుంది. చదివేటప్పుడు “స్వరం” తాకి స్వరం, వేగం మార్చవచ్చు.
 Turn on “Blur unread verses” in Settings to keep your eyes on the verse you're reading, one at a time, without the rest of the page pulling your attention ahead. = సెట్టింగులలో “చదవని వచనాలను మసకబార్చు” ఆన్ చేస్తే, మీరు చదువుతున్న వచనం ఒక్కటే స్పష్టంగా కనిపిస్తుంది.
 Turn on reading reminders for a few gentle nudges a day — the frequency, active hours, and which message themes rotate are all yours to set. = బైబిల్ చదవమని రోజుకు కొన్నిసార్లు గుర్తు చేయించుకోవచ్చు — ఎన్నిసార్లు, ఏ సమయంలో, ఏ అంశాలపై అన్నది మీరే ఎంచుకోండి.
 Keep your highlighted verses in a file, and bring them back on another phone. = మీరు రంగు వేసిన వచనాలను ఒక ఫైల్‌లో భద్రపరచి, వేరే ఫోన్‌లో తెచ్చుకోవచ్చు.

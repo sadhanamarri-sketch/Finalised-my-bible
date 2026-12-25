@@ -1480,6 +1480,20 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     - Turning a phone now keeps an open sheet or page open too (in the Telugu app; My Bible closes it).
     - Not joined: a phone's highlights and a Tab's are each its own until Google Drive backup is on (a backup
       file opened on the other adds them), and the recordings' folder is copied to each.
+    *The Reader's pills, a name under every button (built 25 Dec, to try):* "let's make the pills easy to operate on
+    reader... give suggestions" — three shown in pictures (the same pill bigger; Listen and Search on it; a name
+    under every button) — "3". This app's alone: My Bible's are as they were. ui/components/NamedPills.kt.
+    - *The chapter's:* the book and chapter, వినిపించు, వెతుకు, రంగులు and మెనూ, with Verse Scroll, the blur and
+      Settings in the menu. వినిపించు also pauses the reading and goes on with it, and is lit while it's heard; with
+      another chapter on screen it reads that one.
+    - *The listening one:* the verse, and under it మునుపటి, ఆపు or చదువు, తరువాతి, టైమర్ (the time left, once it's
+      set), స్వరం and ముగించు; on a phone turned sideways, the verse beside them. It still draws in to the round
+      button while it plays, and what's offered over it (Follow, Undo, Next chapter) comes down with it.
+    - Both are solid, about as wide as a phone (a little wider on a Tab), and every button is 48dp or more each way,
+      as Android asks (they were 34 and 38). The names are as large as the phone's own letters ask, as far as
+      there's room, and none is ever cut (PillPlan): on a very narrow phone with large letters, రంగులు goes into
+      the menu. Each button keeps its place whichever book is open.
+    - The tour's cards on the Reader sit over the pill they tell of, no longer on it.
 
 ## Noted 30 Oct 2026
 

@@ -83,10 +83,12 @@ import com.example.mybible.ui.readingMargin
 import com.example.mybible.ui.rememberDoneTyping
 import com.example.mybible.ui.rememberTurned
 import com.example.mybible.ui.sideWidth
+import com.example.mybible.ui.components.READ_BUTTON_SIZE
 import com.example.mybible.ui.components.ReadAloudBar
 import com.example.mybible.ui.components.ReadAloudHint
 import com.example.mybible.ui.components.ReadAloudOffer
 import com.example.mybible.ui.components.ReadAloudSheet
+import com.example.mybible.ui.components.ReaderPill
 import com.example.mybible.ui.components.rememberReadAloudNotificationAsk
 import com.example.mybible.ui.components.VerseActionToolbar
 import com.example.mybible.ui.components.VerseCard
@@ -1900,8 +1902,17 @@ fun ReaderScreen(
             // out of view, and Undo after a tap moved the reading.
             val nextChapterOffer = chapterReadThrough?.takeIf { !readingInReader }
             val pillHeight = with(density) { bottomOverlayHeightPx.toDp() }
+            // The Telugu app's bar is higher than the button it draws in to: what's over it comes down with it.
+            val overBar = if (Edition.TELUGU_ONLY) {
+                val down by animateFloatAsState(if (compactBar) 1f else 0f, tween(280), label = "overBar")
+                Modifier.graphicsLayer { translationY = down * (readAloudBarHeightPx - READ_BUTTON_SIZE.toPx()).coerceAtLeast(0f) }
+            } else Modifier
             // While the bar's drawn in to its button, what it offers lines up with the button's right edge.
-            val offerPlace = if (compactBar) Modifier.padding(end = 16.dp) else Modifier
+            val offerPlace = when {
+                compactBar -> overBar.padding(end = 16.dp)
+                Edition.TELUGU_ONLY -> overBar.padding(horizontal = 12.dp)
+                else -> overBar
+            }
             Column(
                 horizontalAlignment = if (compactBar) Alignment.End else Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1915,7 +1926,7 @@ fun ReaderScreen(
                 if (tapHintDue) {
                     ReadAloudHint(
                         "Tap a verse to hear it \u00b7 Pause for highlights and notes",
-                        Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 32.dp)
+                        overBar.align(Alignment.CenterHorizontally).padding(horizontal = 32.dp)
                     )
                 }
                 val reading = readAloudState.verse
@@ -1964,25 +1975,51 @@ fun ReaderScreen(
             // Reader (see the pointerInput/drag handling above) or tap the
             // book label to open the book/chapter picker. Replaces the old
             // always-on-screen header + bottom nav entirely.
-            Surface(
+            val pillPlace = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp)
+                .testTag("fullscreen_floating_bar")
+                // Kept always composed (not removed via `if`) and only
+                // transformed, same as Capacitor's CSS transform
+                // approach — so bottomOverlayHeightPx keeps measuring a
+                // stable value and the LazyColumn's bottom padding never
+                // jumps as the pill hides/shows.
+                .graphicsLayer {
+                    translationY = barsHiddenProgress * (size.height + 120.dp.toPx())
+                    alpha = 1f - barsHiddenProgress
+                }
+                .onGloballyPositioned { bottomOverlayHeightPx = it.size.height }
+            if (Edition.TELUGU_ONLY) ReaderPill(
+                place = "$currentBook $currentChapter",
+                // Read here, Listen pauses the reading and goes on with it; with none, or one of another chapter,
+                // it reads this one, from where the page is (see startingVerse).
+                listening = listening && !readingElsewhere,
+                listenDoes = when {
+                    !readingInReader || readingElsewhere -> "Read aloud"
+                    listening -> "Pause reading aloud"
+                    else -> "Go on reading aloud"
+                },
+                blurOn = isBlurModeEnabled,
+                menuOpen = showReaderMenu,
+                onMenu = { showReaderMenu = it },
+                onBooks = { viewModel.setShowBookPicker(true) },
+                onListen = {
+                    if (!readingInReader || readingElsewhere) readAloudFrom(startingVerse())
+                    else if (listening) viewModel.pauseReading()
+                    else viewModel.resumeReading()
+                },
+                onSearch = { viewModel.openPage(NavTab.SEARCH) },
+                onColors = { viewModel.openPage(NavTab.HIGHLIGHTS) },
+                onVerseScroll = { viewModel.openPage(NavTab.VERSE_SCROLL) },
+                onBlur = { viewModel.toggleBlurMode() },
+                onSettings = { viewModel.openPage(NavTab.SETTINGS) },
+                modifier = pillPlace
+            ) else Surface(
                 shape = androidx.compose.foundation.shape.CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
                 shadowElevation = 8.dp,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 16.dp)
-                    .testTag("fullscreen_floating_bar")
-                    // Kept always composed (not removed via `if`) and only
-                    // transformed, same as Capacitor's CSS transform
-                    // approach — so bottomOverlayHeightPx keeps measuring a
-                    // stable value and the LazyColumn's bottom padding never
-                    // jumps as the pill hides/shows.
-                    .graphicsLayer {
-                        translationY = barsHiddenProgress * (size.height + 120.dp.toPx())
-                        alpha = 1f - barsHiddenProgress
-                    }
-                    .onGloballyPositioned { bottomOverlayHeightPx = it.size.height }
+                modifier = pillPlace
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -2014,7 +2051,7 @@ fun ReaderScreen(
                     // --- Telugu / Greek / Blur — direct toggles, each with
                     // a glowing tinted background when active so on/off
                     // state reads at a glance without opening a sheet. ---
-                    if (!Edition.TELUGU_ONLY) PillGlyphToggle(
+                    PillGlyphToggle(
                         glyph = "\u0C05",
                         active = showTeluguInline,
                         contentDescription = "Telugu inline translation",
@@ -2033,7 +2070,7 @@ fun ReaderScreen(
                     // rather than always showing alpha even over Old
                     // Testament text it has no bearing on.
                     val isOldTestamentBook = BIBLE_BOOKS.indexOf(currentBook).let { it in 0..38 }
-                    if (!Edition.TELUGU_ONLY) PillGlyphToggle(
+                    PillGlyphToggle(
                         glyph = if (isOldTestamentBook) "\u05D0" else "\u03B1",
                         active = showInterlinear,
                         contentDescription = if (isOldTestamentBook) "Hebrew interlinear" else "Greek interlinear",
@@ -2110,7 +2147,7 @@ fun ReaderScreen(
                                     }
                                 )
                             }
-                            if (!Edition.TELUGU_ONLY) DropdownMenuItem(
+                            DropdownMenuItem(
                                 text = { Text("Notes") },
                                 leadingIcon = { Icon(Icons.Default.EditNote, contentDescription = null) },
                                 onClick = {
@@ -2118,7 +2155,7 @@ fun ReaderScreen(
                                     viewModel.selectTab(NavTab.NOTES)
                                 }
                             )
-                            if (!Edition.TELUGU_ONLY) DropdownMenuItem(
+                            DropdownMenuItem(
                                 text = { Text("Studied") },
                                 leadingIcon = { Icon(Icons.Default.Bookmark, contentDescription = null) },
                                 onClick = {

@@ -64,7 +64,11 @@ abstract class TabTest : AppTest() {
     protected fun beside() = tagged("side_page")
     protected fun back() { activity.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }; settle(25) }
     protected fun close() { ui.onNodeWithTag("close_beside").performClick(); settle(25) }
-    protected fun open(list: String) { ui.onNodeWithTag("pill_menu").performClick(); settle(); press(list) }
+    /** Opens [page] from the pill: Search and the colors on it, the others in its menu. */
+    protected fun open(page: String) {
+        ui.onNodeWithTag(when (page) { "వెతుకు" -> "pill_search"; "రంగులు" -> "pill_colors"; else -> "pill_menu" }).performClick(); settle(20)
+        if (page != "వెతుకు" && page != "రంగులు") press(page)
+    }
 
     /** Where verse [n] of the chapter is down the screen; null when it isn't on it. */
     protected fun top(n: Int): Float? = ui.onAllNodes(hasTestTag("verse_item_$n")).fetchSemanticsNodes()
@@ -183,13 +187,13 @@ class PagesOverTwoTest : TabTest() {
         open(); someLinks()
         app { viewModel.loadChapter("John", 3) }
         app { viewModel.addHighlightColor("John", 3, 16, "#F1F1B1"); viewModel.addHighlightColor("Psalms", 23, 1, "#B1F1B1") }
-        open("రంగు వేసిన వచనాలు"); settle(20)
+        open("రంగులు"); settle(20)
         assertTrue(beside()); assertTrue(shows("రంగు వేసిన వచనాలు"))
         pick("యెహోవా నా కాపరి"); assertEquals("Psalms 23", reading()); assertTrue(beside())
         assertNoEnglish("highlighted verses beside the chapter"); shot("120-highlights-beside")
 
         // Settings over them, and Verse Scroll: back to the same two pages.
-        ui.onNodeWithTag("pill_settings").performClick(); settle(20)
+        open("సెట్టింగులు")
         assertEquals(NavTab.SETTINGS, viewModel.activeTab.value); assertFalse(beside())
         ui.onNodeWithTag("back_to_reader").performClick(); settle(20)
         assertTrue(beside()); assertEquals("Psalms 23", reading())
@@ -208,7 +212,7 @@ class PagesOverTwoTest : TabTest() {
         back(); assertEquals("John 3", reading()); assertTrue(beside())
         back(); assertFalse(beside()); assertEquals(null, viewModel.shownDetour.value)
         // With nothing picked, one list gives way to another, and × on it leaves none.
-        open("వెతుకు"); settle(20); open("రంగు వేసిన వచనాలు"); settle(20)
+        open("వెతుకు"); settle(20); open("రంగులు"); settle(20)
         assertTrue(beside()); assertFalse(tagged("search_input_field"))
         close(); assertFalse(beside()); assertEquals("John 3", reading())
     }
@@ -459,7 +463,7 @@ class OpenThroughATurnTest : TabScrollTest() {
         app { viewModel.selectTab(NavTab.READER); viewModel.loadChapter("John", 3) }; settle(20)
         app { viewModel.readChapterAloud("John", 3, 5) }; settle(20)
         // (By now the reading bar has drawn in to its button.)
-        press("వినిపించే బటన్లు"); press("వినిపించే సెట్టింగులు"); stays("ట్యాబ్ స్వరం సెట్టింగులు")
+        press("వినిపించే బటన్లు"); press("స్వరం"); stays("ట్యాబ్ స్వరం సెట్టింగులు")
         app { viewModel.stopReading() }
 
         // Which verses to scroll; and a picture shown large on the Pictures page, which Back closes first.

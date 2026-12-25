@@ -120,7 +120,7 @@ class ReaderTest : AppTest() {
         app { viewModel.stopReading() }
 
         ui.onNodeWithTag("pill_menu").performClick(); settle()
-        for (item in listOf("చదివి వినిపించు", "వెతుకు", "రంగు వేసిన వచనాలు", "వచన స్క్రోల్")) assertTrue(item, shows(item))
+        for (item in listOf("వచన స్క్రోల్", "వచనాలను మసకబార్చు", "సెట్టింగులు")) assertTrue(item, shows(item))
         assertNoEnglish("the menu"); shot("05-menu")
     }
 }

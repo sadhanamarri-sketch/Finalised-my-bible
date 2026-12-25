@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,7 +83,7 @@ private val TELUGU_MORE_STEPS: List<TourStep> get() = listOf(
     TourStep(
         NavTab.READER,
         "Read aloud",
-        "Read aloud, in the menu, reads the chapter to you, and goes on with the screen off. The voice and speed are in its settings."
+        "Listen, at the bottom, reads the chapter to you, and goes on with the screen off. Voice, beside it as it reads, is where its voice and speed are."
     ),
     TourStep(
         NavTab.READER,
@@ -241,11 +242,14 @@ fun GuidedTourOverlay(
                 indication = null
             ) {}
     ) {
+        // In the Telugu app, over the Reader's pill, which its steps tell of, wherever there's the height for both.
+        val overPill = Edition.TELUGU_ONLY && step.tab == NavTab.READER && LocalConfiguration.current.screenHeightDp >= LOW_WINDOW
         Card(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .noWider(560.dp)
                 .fillMaxWidth()
+                .then(if (overPill) Modifier.navigationBarsPadding().padding(bottom = 88.dp) else Modifier)
                 .padding(16.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             shape = RoundedCornerShape(18.dp)

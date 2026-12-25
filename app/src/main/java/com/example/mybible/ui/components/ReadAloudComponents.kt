@@ -13,16 +13,17 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -55,6 +56,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -146,6 +149,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * chapter's read ([progress], 0 to 1), the bar laid across the whole width ([modifier]'s) for it. A tap on
  * the button asks for the full bar ([onOpen]), as a video player's controls; [onUsed] is told of each touch
  * on the full bar, and [onMenu] whether the sleep timer's menu is open, so it's kept while it's in use.
+ *
+ * In the Telugu app it's a card, each button with its name under it (see ListeningButtons).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -173,9 +178,26 @@ fun ReadAloudBar(
 ) {
     val playing = state.status == ReadAloudState.Status.PLAYING
     val haptics = LocalHapticFeedback.current
-    val color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f)
+    val color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (Edition.TELUGU_ONLY) 1f else 0.95f)
+    val shape = if (Edition.TELUGU_ONLY) RoundedCornerShape(PILL_CORNER) else CircleShape
+    val edge = if (Edition.TELUGU_ONLY) pillEdge() else null
     val controls: @Composable () -> Unit = {
-        Row(
+        if (Edition.TELUGU_ONLY) ListeningButtons(
+            state = state,
+            inSheet = compact == null,
+            onPlayPause = onPlayPause,
+            onPrevious = onPrevious,
+            onNext = onNext,
+            onChapterStart = onChapterStart,
+            onOpenVerse = onOpenVerse,
+            onVoice = onSettings,
+            onEnd = onStop,
+            sleepLeft = sleepLeft,
+            onSleepIn = onSleepIn,
+            onSleepAtChapterEnd = onSleepAtChapterEnd,
+            onCancelSleep = onCancelSleep,
+            onMenu = onMenu
+        ) else Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
         ) {
@@ -254,9 +276,9 @@ fun ReadAloudBar(
         }
     }
     if (compact == null) {
-        Surface(shape = CircleShape, color = color, shadowElevation = 8.dp, modifier = modifier) { controls() }
+        Surface(shape = shape, color = color, border = edge, shadowElevation = 8.dp, modifier = modifier) { controls() }
     } else {
-        BarOrButton(compact, progress, onOpen, onUsed, color, controls, modifier)
+        BarOrButton(compact, progress, onOpen, onUsed, color, shape, edge, controls, modifier)
     }
 }
 
@@ -264,7 +286,7 @@ fun ReadAloudBar(
 private const val BAR_MORPH_MS = 280
 
 /** The round button the bar draws in to, and its room from the right edge. */
-private val READ_BUTTON_SIZE = 56.dp
+internal val READ_BUTTON_SIZE = 56.dp
 private val READ_BUTTON_MARGIN = 16.dp
 
 /**
@@ -280,6 +302,8 @@ private fun BarOrButton(
     onOpen: () -> Unit,
     onUsed: () -> Unit,
     color: Color,
+    outline: Shape,
+    edge: BorderStroke?,
     controls: @Composable () -> Unit,
     modifier: Modifier
 ) {
@@ -294,7 +318,7 @@ private fun BarOrButton(
     val shape = remember { BarShape() }
     Layout(
         content = {
-            Surface(shape = CircleShape, color = color, shadowElevation = 8.dp) {}
+            Surface(shape = outline, color = color, border = edge, shadowElevation = 8.dp) {}
             Box(
                 Modifier
                     // Each touch on the bar, whatever it lands on, without taking it from what it's for.
@@ -308,7 +332,10 @@ private fun BarOrButton(
                     .graphicsLayer { alpha = (1f - time / 0.3f).coerceIn(0f, 1f) }
                     .drawWithContent {
                         val body = shape.body(FastOutSlowInEasing.transform(time)).translate(-shape.barLeft, -shape.barTop)
-                        val path = Path().apply { addRoundRect(RoundRect(body, CornerRadius(body.height / 2f))) }
+                        val path = Path().apply {
+                            addOutline(outline.createOutline(body.size, layoutDirection, this@drawWithContent))
+                            translate(body.topLeft)
+                        }
                         clipPath(path) { this@drawWithContent.drawContent() }
                     }
             ) { controls() }
@@ -332,11 +359,11 @@ private fun BarOrButton(
         shape.button = size
         shape.margin = READ_BUTTON_MARGIN.roundToPx()
         val body = shape.body(FastOutSlowInEasing.transform(time))
-        val outline = measurables[0].measure(
+        val card = measurables[0].measure(
             Constraints.fixed(body.width.roundToInt().coerceAtLeast(0), body.height.roundToInt().coerceAtLeast(0))
         )
         layout(width, height) {
-            outline.place(body.left.roundToInt(), body.top.roundToInt())
+            card.place(body.left.roundToInt(), body.top.roundToInt())
             if (time < 0.3f) bar.place(shape.barLeft.roundToInt(), shape.barTop.roundToInt())
             if (time > 0.6f) button.place(width - shape.margin - size, height - size)
         }
@@ -470,7 +497,9 @@ fun SleepTimerButton(
     onChapterEnd: (() -> Unit)?,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
-    onMenu: (Boolean) -> Unit = {}
+    onMenu: (Boolean) -> Unit = {},
+    // Another button in place of this one, given the time left, if one's set, and what opens its menu.
+    button: (@Composable (left: String?, open: () -> Unit) -> Unit)? = null
 ) {
     val sleep = state.sleep
     val left = rememberSleepLeft(sleep, sleepLeft)
@@ -482,7 +511,8 @@ fun SleepTimerButton(
         onDispose { if (open) menuChanged(false) }
     }
     Box(modifier) {
-        Box(
+        if (button != null) button(sleep?.let { sleepLeftLabel(it, left) }) { open = true }
+        else Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .height(38.dp)
@@ -510,13 +540,14 @@ fun SleepTimerButton(
                 }
             }
         }
-        SleepTimerMenu(open, { open = false }, state, left, onSleepIn, onChapterEnd, onCancel)
+        SleepTimerMenu(open, { open = false }, state, left, onSleepIn, onChapterEnd, onCancel, large = button != null)
     }
 }
 
 /**
  * A sleep timer's choices, dropping down from what opened them: so many minutes, the end of this chapter
- * ([onChapterEnd], in the Reader), and while one's set, when it stops and Cancel timer.
+ * ([onChapterEnd], in the Reader), and while one's set, when it stops and Cancel timer. [large], in the rows of
+ * the Telugu app's pills.
  */
 @Composable
 fun SleepTimerMenu(
@@ -526,10 +557,11 @@ fun SleepTimerMenu(
     left: Long?,
     onSleepIn: (Int) -> Unit,
     onChapterEnd: (() -> Unit)?,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    large: Boolean = false
 ) {
     val sleep = state.sleep
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+    val choices: @Composable () -> Unit = {
         Text(
             text = when {
                 sleep == null -> "Sleep timer: stop reading in"
@@ -537,20 +569,20 @@ fun SleepTimerMenu(
                 else -> "Stops in ${sleepLeftLabel(sleep, left)}"
             },
             fontFamily = WorkSansFontFamily,
-            fontSize = 13.sp,
+            fontSize = if (large) 15.sp else 13.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
         )
-        if (sleep != null) {
-            DropdownMenuItem(text = { Text("Cancel timer") }, onClick = { onDismiss(); onCancel() })
+        val choice: @Composable (String, () -> Unit) -> Unit = { name, onClick ->
+            if (large) PillMenuRow(null, name) { onDismiss(); onClick() }
+            else DropdownMenuItem(text = { Text(name) }, onClick = { onDismiss(); onClick() })
         }
-        for (minutes in ReadAloudSettings.SLEEP_CHOICES) {
-            DropdownMenuItem(text = { Text(sleepChoiceLabel(minutes)) }, onClick = { onDismiss(); onSleepIn(minutes) })
-        }
-        if (onChapterEnd != null) {
-            DropdownMenuItem(text = { Text("End of this chapter") }, onClick = { onDismiss(); onChapterEnd() })
-        }
+        if (sleep != null) choice("Cancel timer", onCancel)
+        for (minutes in ReadAloudSettings.SLEEP_CHOICES) choice(sleepChoiceLabel(minutes)) { onSleepIn(minutes) }
+        if (onChapterEnd != null) choice("End of this chapter", onChapterEnd)
     }
+    if (large) PillMenu(expanded, onDismiss, choices)
+    else DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) { choices() }
 }
 
 /** The sleep timer's time left, in milliseconds, kept up a second at a time while one's set for so many minutes. */
@@ -584,13 +616,37 @@ private fun sleepChoiceLabel(minutes: Int): String = when (minutes) {
  * What the reading bar offers for now, over it: a few words ([text], if any) and a button or two
  * ("Undo", "Follow", "Back" and "Read here", "Next chapter").
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReadAloudOffer(
     text: String?,
     actions: List<Pair<String, () -> Unit>>,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    // The Telugu app's is solid, as its pills are, its buttons larger, and under the words when they don't fit beside.
+    if (Edition.TELUGU_ONLY) Surface(
+        shape = RoundedCornerShape(PILL_CORNER),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = pillEdge(),
+        shadowElevation = 6.dp,
+        modifier = modifier
+    ) {
+        FlowRow(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.padding(start = if (text != null) 18.dp else 4.dp, end = 4.dp)) {
+            if (text != null) Text(
+                text = text,
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.CenterVertically).padding(end = 6.dp, top = 8.dp, bottom = 8.dp)
+            )
+            Row(Modifier.align(Alignment.CenterVertically)) {
+                for ((label, onClick) in actions) {
+                    TextButton(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(label, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+        }
+    } else Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
         shadowElevation = 6.dp,
