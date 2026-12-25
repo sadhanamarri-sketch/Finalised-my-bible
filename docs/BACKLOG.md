@@ -2126,23 +2126,31 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     *Only on a phone:* Android's own question and settings pages, reminders arriving through a day, and Samsung's
     sleep.
 
-78. **Drawn 24 Dec, to choose.** **The rest of the welcome: the look, Telugu and the tour** (from 74: APP_REVIEW D1 to
-    D3). "next pending item".
-    *Now:* the pages a new install opens with end in a question, "quick tour or everything?". Nothing asks how they'd
-    like to read: it's Classic Dark, in English. The tour's 6 stops leave out reading aloud and Verse Scroll, and never
-    say where a page is opened from, while its card covers the bar that opens them. The first one says to tap the book
-    name "at the top", where nothing happens; it's the name in the bar that opens the list.
-    *Drawn, two looks* of "How would you like to read?" (the five looks, the text's size, Telugu under each verse):
-    (A, recommended) a sheet over the Reader itself, on Genesis 1, which changes with each tap. Its buttons, Show me
-    around and Start reading, take the place of the tour's question, so there's no step more than now.
-    (B) a page of its own, like the sign-in and reminders pages, with a verse to look at; the tour's question stays.
-    *Telugu, to agree:* the app opens in English every time (decided 15 Oct). Proposed: turned on here or in Settings,
-    it's kept from one opening to the next; అ in the bar is for the moment, as now. Nobody else's app changes.
-    *The tour, drawn:* the same sheet, a stop at a time, each with where to find it ("Find it in ≡ › Read aloud").
-    Seven stops: Reading, Tap a verse, Read aloud, Verse Scroll, Search, Highlights and notes (one for the two),
-    Settings. Verse Scroll's is on Psalm 23:1, and its own first-time tip waits for the reader's first visit. The full
-    tour, from Settings, has the new stops too.
-    *With it:* the first stop's words; Skip without "That's the essentials!"; the phone's Back goes a stop back, and
-    from the first one out of the tour.
-    *Found on the way:* a backup doesn't hold the look, the text's size or the font, so someone coming back on a new
-    phone gets this step as well.
+78. **Built 25 Dec, to try on a phone.** **The rest of the welcome: a theme to start with, and the tour** (from 74:
+    APP_REVIEW D1 to D3). "A", of the two looks drawn; then "there are lot of text settings in the settings .. theme
+    selection is enough right?"
+    *Choose a theme:* after the sign-in and reminders pages a new install opens on Genesis 1 with a sheet over it: the
+    five themes, the page behind changing with each tap. Its buttons, Show me around and Start reading, take the place
+    of "quick tour or everything?". Someone who brought a backup back gets it too: a backup doesn't hold the theme.
+    *Left out, as asked:* the text's size and Telugu. Both are in Settings as they were, and Telugu still starts off
+    at every opening (decided 15 Oct).
+    *The tour:* the same sheet, a stop at a time over the page it's about, each with where to find it ("Find it in ≡ ›
+    Read aloud"), and a ring round what's in the bar. Seven stops: Reading, Tap a verse, Read aloud, Verse Scroll,
+    Search, Highlights and notes, Settings. The full one, from Settings, Help, has five more: Focus mode, Tags,
+    Studied, Reminders, Backup & sync. Verse Scroll's is on Psalm 23:1, and its own first-time tip waits for the
+    reader's first visit.
+    *Put right with it:* the first stop said to tap the book name "at the top", where nothing happens; Skip said
+    "That's the essentials!"; the phone's Back now goes a stop back, and from the first one out of the tour; Search's
+    keyboard came up over the tour; a widget's tap ends the tour and opens its page.
+    *Checked:* the app's tests, and simulated phones: a new install, every theme, Back all the way, turned round
+    halfway, both tours from Settings, a backup brought back, a widget's tap, a small phone, the largest text, sideways
+    and a tablet.
+    *Only on a phone:* how the sheet and the page behind move together, and the ring in the bar.
+    *Found on the way, not changed:*
+    (a) Button words are sometimes thin and headings sometimes too heavy: Android skips a font's weight when the font
+    loaded just before it asked for the same one, as the app's all do. Tried and working: give each font's settings one
+    more of its axes, at its default (Literata opsz 12, Fraunces SOFT 0, Noto Serif width 100).
+    (b) Where a Verse Scroll card is short of room (large text on a small phone, or sideways) with Telugu on or a note,
+    little or none of the English verse shows: the others take their room first. Tried and working: two lines of the
+    English before them.
+    (c) With the phone's text at its largest, Verse Scroll's "Full" is cut to "…", and so is "Highlighted Verses".

@@ -668,7 +668,9 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
             ToastBar(shownToast, colors, onDismiss = { toast = null })
         }
 
-        if (!controller.hintSeen && controller.cards.isNotEmpty()) {
+        // The tour's own page, on its way in and out too: it says as much already.
+        val onTour = remember { viewModel.tour.step.value != null }
+        if (!onTour && !controller.hintSeen && controller.cards.isNotEmpty()) {
             FirstTimeHint(colors, reduceMotion, onDismiss = { controller.dismissHint() })
         }
 

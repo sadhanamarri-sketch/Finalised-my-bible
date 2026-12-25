@@ -45,7 +45,7 @@ import com.example.mybible.ui.ReaderPickMode
 import com.example.mybible.ui.RemindersStep
 import com.example.mybible.ui.SignInFlow
 import com.example.mybible.ui.SignInStep
-import com.example.mybible.ui.TourMode
+import com.example.mybible.ui.TourStep
 import com.example.mybible.ui.components.*
 import com.example.mybible.ui.screens.*
 import com.example.mybible.ui.theme.MyBibleTheme
@@ -138,6 +138,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openFromWidget(tab: NavTab) {
+        viewModel.tour.interrupted()
         // Or a note left open over the tabs would cover it.
         viewModel.closePagesOverTabs()
         // Verse Scroll in its chosen mode, not a search's verses left from earlier.
@@ -353,9 +354,6 @@ class MainActivity : ComponentActivity() {
             val noteToRead by viewModel.noteToRead.collectAsState()
             val readerPickMode by viewModel.readerPickMode.collectAsState()
             val tagDefinitions by viewModel.tagDefinitions.collectAsState(initial = emptyList())
-            val tourMode by viewModel.tourMode.collectAsState()
-            val tourStepIndex by viewModel.tourStepIndex.collectAsState()
-            val tourJustFinishedCurated by viewModel.tourJustFinishedCurated.collectAsState()
 
             // Hardware/gesture back returns to Reader from most destination
             // screens, instead of backgrounding the app — Reader is "home"
@@ -470,9 +468,17 @@ class MainActivity : ComponentActivity() {
                 viewModel.cancelPicking()
             }
 
-            // The page for signing in with Google, over everything (see SignInFlow). Null when it isn't up.
+            // What a new install opens with, over everything: the page for signing in with Google (see
+            // SignInFlow), then the reminders'. Null when they aren't up.
             val signInStep by viewModel.signIn.step.collectAsState()
             val remindersStep by viewModel.reminders.step.collectAsState()
+            val signInPage = remember { MutableTransitionState(signInStep != null) }
+            val remindersPage = remember { MutableTransitionState(remindersStep != null) }
+            // Then the themes, over the chapter they're seen on. And the tour, from there or from Settings.
+            val tourStep = viewModel.tour.step.collectAsState().value?.takeIf {
+                signInPage.isGone && remindersPage.isGone &&
+                    (it != TourStep.Looks || (activeTab == NavTab.READER && initialRestoreComplete))
+            }
 
             MyBibleTheme(themeMode = themeMode) {
                 // Status/navigation bar icons default to the system's own
@@ -507,6 +513,7 @@ class MainActivity : ComponentActivity() {
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
                 ) {
+                    TourOver(viewModel, tourStep) { tourPlace ->
                     // Holds Reader back until MainViewModel's cold-start
                     // restore has fully landed (chapter loaded, saved verse
                     // applied). A blank themed background for that one brief
@@ -548,6 +555,9 @@ class MainActivity : ComponentActivity() {
                             Modifier
                                 .fillMaxSize()
                                 .background(MaterialTheme.colorScheme.background)
+                                // Verse Scroll's photo fills the screen, the tour's sheet up or not. And
+                                // Search's words fill it: raised, they'd run into those at its foot.
+                                .then(tourPlace.inSight(runsOn = tab == NavTab.VERSE_SCROLL || tab == NavTab.SEARCH))
                         ) {
                         when (tab) {
                             NavTab.READER -> ReaderScreen(viewModel = viewModel)
@@ -569,7 +579,7 @@ class MainActivity : ComponentActivity() {
                             )
                             NavTab.SETTINGS -> SettingsScreen(
                                 viewModel = viewModel,
-                                onShowTour = { viewModel.startTour() },
+                                onShowTour = { viewModel.tour.openFromSettings() },
                                 onToggleReminders = onToggleReminders,
                                 onAllowNotifications = { askForNotifications(orSettings = true) },
                                 onOpenAppPage = { openPhoneSettings(appPage()) },
@@ -584,6 +594,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                         }
+                    }
                     }
                     }
 
@@ -793,9 +804,8 @@ class MainActivity : ComponentActivity() {
                         SavedWordsScreen(viewModel = viewModel)
                     }
 
-                    // What a new install opens with, over everything: the sign-in page, then the reminders',
-                    // which is there under it already. They have the same ground, so only what's on it changes.
-                    val remindersPage = remember { MutableTransitionState(remindersStep != null) }
+                    // The reminders' page is there under the sign-in page already. They have the same ground,
+                    // so only what's on it changes.
                     PageOfSteps(remindersStep, remindersPage, enter = EnterTransition.None, exit = fadeOut(tween(350))) { step ->
                         BackHandler(enabled = remindersStep != null) { viewModel.reminders.notNow() }
                         // Notifications are allowed in the phone's settings too.
@@ -820,7 +830,6 @@ class MainActivity : ComponentActivity() {
                             contents = Modifier.animateEnterExit(enter = fadeIn(tween(260, delayMillis = 90)), exit = ExitTransition.None)
                         )
                     }
-                    val signInPage = remember { MutableTransitionState(signInStep != null) }
                     PageOfSteps(
                         signInStep, signInPage,
                         enter = fadeIn(tween(250)),
@@ -837,43 +846,6 @@ class MainActivity : ComponentActivity() {
                             onNext = { viewModel.signIn.next() },
                             onSkip = { viewModel.signIn.skip() }
                         )
-                    }
-
-                    // Guided app tour — see MainViewModel's TourMode doc and
-                    // ui/components/GuidedTourComponents.kt for the step
-                    // content/overlay UI. Switches the real active tab to
-                    // match the current step (see the LaunchedEffect below)
-                    // so the tour walks the user to each feature's actual
-                    // location instead of just describing it. A new install's is
-                    // offered once the pages it opens with are gone.
-                    when (if (signInPage.isGone && remindersPage.isGone) tourMode else TourMode.NONE) {
-                        TourMode.CHOOSING -> TourChoiceDialog(
-                            onChooseCurated = { viewModel.chooseTourVariant(TourMode.CURATED) },
-                            onChooseEverything = { viewModel.chooseTourVariant(TourMode.FULL) },
-                            onDismiss = { viewModel.finishTour() }
-                        )
-                        TourMode.CURATED, TourMode.FULL -> {
-                            val steps = if (tourMode == TourMode.FULL) FULL_TOUR_STEPS else CURATED_TOUR_STEPS
-                            val clampedIndex = tourStepIndex.coerceIn(0, steps.lastIndex)
-                            LaunchedEffect(clampedIndex, tourMode) {
-                                viewModel.selectTab(steps[clampedIndex].tab)
-                            }
-                            GuidedTourOverlay(
-                                steps = steps,
-                                stepIndex = clampedIndex,
-                                onBack = { viewModel.setTourStepIndex((clampedIndex - 1).coerceAtLeast(0)) },
-                                onNext = {
-                                    if (clampedIndex == steps.lastIndex) viewModel.finishTour()
-                                    else viewModel.setTourStepIndex(clampedIndex + 1)
-                                },
-                                onSkip = { viewModel.finishTour() }
-                            )
-                        }
-                        TourMode.NONE -> {}
-                    }
-
-                    if (tourJustFinishedCurated) {
-                        TourCuratedEndDialog(onDismiss = { viewModel.dismissTourCuratedEndNote() })
                     }
 
                     // A change with a way to take it back: "Unmarked John 3:16", "Marked John 3

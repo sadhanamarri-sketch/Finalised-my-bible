@@ -238,15 +238,22 @@ internal fun WelcomeSkip(label: String, onClick: () -> Unit) =
     PillButton(label, WELCOME_TITLE, Color.Transparent, WELCOME_SKIP_HEIGHT, onClick)
 
 @Composable
-private fun PillButton(label: String, color: Color, fill: Color, height: Dp, onClick: () -> Unit) {
+internal fun PillButton(
+    label: String,
+    color: Color,
+    fill: Color,
+    height: Dp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier.fillMaxWidth()
+) {
     Box(
-        Modifier
-            .fillMaxWidth()
+        modifier
             .heightIn(min = height)
             .clip(CircleShape)
             .background(fill)
             .clickable(interactionSource = null, indication = ripple(color = color), role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            // Words alone have no edge to keep clear of.
+            .padding(horizontal = if (fill == Color.Transparent) 4.dp else 12.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(

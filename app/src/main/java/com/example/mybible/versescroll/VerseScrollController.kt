@@ -191,6 +191,14 @@ class VerseScrollController(
     var sourceEmpty by mutableStateOf(false)
         private set
 
+    // The verse Full begins with, the one time it's chosen (see [beginWith]).
+    private var firstVerse: VerseRef? = null
+
+    /** For the tour: a feed not begun yet begins with [ref], if it's Full's. */
+    fun beginWith(ref: VerseRef) {
+        if (cards.isEmpty() && source == VerseSource.Full) firstVerse = ref
+    }
+
     // A book's or chapter's place, or a shuffled list's round; built as the first card is dealt.
     private var deck: VerseDeck? = null
     private var endShown = false
@@ -415,7 +423,10 @@ class VerseScrollController(
     }
 
     private suspend fun nextRef(): VerseRef? = when (val s = source) {
-        VerseSource.Full -> discover?.next()
+        VerseSource.Full -> firstVerse?.also {
+            firstVerse = null
+            discover?.dealt(it)
+        } ?: discover?.next()
         VerseSource.Focused -> discover?.next(familiarOnly = true)
         else -> (deck ?: buildDeck(s).also { deck = it }).next()
     }

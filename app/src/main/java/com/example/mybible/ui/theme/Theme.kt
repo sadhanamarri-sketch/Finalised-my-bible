@@ -151,19 +151,22 @@ private val ClassicDarkColorScheme = darkColorScheme(
     error = Color(0xFFE2694F)              // --redletter (words-of-Christ red-letter color)
 )
 
+/** The colors [look] is made of. */
+fun colorsOf(look: ThemeMode): ColorScheme = when (look) {
+    ThemeMode.PAPER -> PaperColorScheme
+    ThemeMode.SEPIA -> SepiaColorScheme
+    ThemeMode.LIGHT -> LightColorScheme
+    ThemeMode.DARK -> DarkColorScheme
+    ThemeMode.CLASSIC_DARK -> ClassicDarkColorScheme
+}
+
 @Composable
 fun MyBibleTheme(
     themeMode: ThemeMode = ThemeMode.CLASSIC_DARK,
     content: @Composable () -> Unit
 ) {
     val colorScheme = remember(themeMode) {
-        val scheme = when (themeMode) {
-            ThemeMode.PAPER -> PaperColorScheme
-            ThemeMode.SEPIA -> SepiaColorScheme
-            ThemeMode.LIGHT -> LightColorScheme
-            ThemeMode.DARK -> DarkColorScheme
-            ThemeMode.CLASSIC_DARK -> ClassicDarkColorScheme
-        }
+        val scheme = colorsOf(themeMode)
         // Short messages ("Backup file saved", and those with "Undo"): the page's ink and paper the
         // other way round, and gold for what's tapped. Material's own are purple-gray.
         val inkIsDark = scheme.onBackground.luminance() < 0.5f

@@ -83,6 +83,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.example.mybible.ui.components.BIBLE_BOOKS
+import com.example.mybible.ui.screens.LocalTourPlace
 import com.example.mybible.ui.theme.ChathuraFontFamily
 import com.example.mybible.ui.theme.FrauncesFontFamily
 import com.example.mybible.ui.theme.GelasioFontFamily
@@ -102,6 +103,7 @@ import kotlin.math.roundToInt
 private val CardTopPadding = 74.dp
 private val InThreadTopPadding = 112.dp
 private val CardBottomPadding = 122.dp
+private val AboveTourPadding = 28.dp
 
 // One size for every verse, whatever its length. A verse with more than the card has room for is cut
 // short with "…" (Read shows the rest).
@@ -338,7 +340,14 @@ internal fun VerseCardPage(
 private fun cardPadding(top: Dp = CardTopPadding): PaddingValues {
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    return PaddingValues(start = 24.dp, end = 24.dp, top = top + statusBar, bottom = CardBottomPadding + bottom)
+    val usual = PaddingValues(start = 24.dp, end = 24.dp, top = top + statusBar, bottom = CardBottomPadding + bottom)
+    // On the tour, the verse is above its sheet, which is over the buttons.
+    val tour = LocalTourPlace.current ?: return usual
+    val density = LocalDensity.current
+    return object : PaddingValues by usual {
+        override fun calculateBottomPadding() =
+            maxOf(usual.calculateBottomPadding(), with(density) { tour.foot.toDp() } + AboveTourPadding)
+    }
 }
 
 /**

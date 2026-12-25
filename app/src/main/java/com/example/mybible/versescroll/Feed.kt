@@ -159,9 +159,14 @@ class DiscoverPool(
             else -> others
         }
         val picked = tier.next(random) { recent.toHashSet() } ?: return null
-        recent.addLast(picked.ref.key)
-        while (recent.size > recentLimit) recent.removeFirst()
+        dealt(picked.ref)
         return picked.ref
+    }
+
+    /** [ref] has come up: not again for a while. */
+    fun dealt(ref: VerseRef) {
+        recent.addLast(ref.key)
+        while (recent.size > recentLimit) recent.removeFirst()
     }
 
     /** One tier's verses, and what's left of them this round. */

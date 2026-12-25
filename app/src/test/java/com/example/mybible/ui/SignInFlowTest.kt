@@ -28,7 +28,7 @@ class SignInFlowTest {
 
         val broughtBack = mutableListOf<String>()
         var daily = false
-        val answers = mutableListOf<Pair<Boolean, Boolean>>()
+        val answers = mutableListOf<Boolean>()
         val closings = mutableListOf<Boolean>()
 
         override suspend fun download() = held?.await() ?: downloads.removeFirst()
@@ -39,7 +39,7 @@ class SignInFlowTest {
             broughtBack += backup
         }
         override fun backUpDaily() { daily = true }
-        override fun answered(firstOpening: Boolean, broughtBack: Boolean) { answers += firstOpening to broughtBack }
+        override fun answered(firstOpening: Boolean) { answers += firstOpening }
         override fun closed(firstOpening: Boolean) { closings += firstOpening }
     }
 
@@ -72,7 +72,7 @@ class SignInFlowTest {
         assertTrue("its last step is still up", app.closings.isEmpty())
         flow.next()
         assertNull(step)
-        assertEquals(listOf(true to false), app.answers)
+        assertEquals(listOf(true), app.answers)
         assertEquals("what comes next is told once", listOf(true), app.closings)
     }
 
@@ -83,7 +83,7 @@ class SignInFlowTest {
         flow.skip()
         assertNull(step)
         assertFalse(app.daily)
-        assertEquals(listOf(true to false), app.answers)
+        assertEquals(listOf(true), app.answers)
         assertEquals(listOf(true), app.closings)
     }
 
@@ -98,7 +98,7 @@ class SignInFlowTest {
         assertTrue(app.daily)
         flow.next()
         assertNull(step)
-        assertEquals(listOf(true to true), app.answers)
+        assertEquals(listOf(true), app.answers)
     }
 
     @Test
@@ -109,7 +109,7 @@ class SignInFlowTest {
         assertTrue(app.broughtBack.isEmpty())
         // On, the daily backup would bring it back all the same.
         assertFalse(app.daily)
-        assertEquals(listOf(true to false), app.answers)
+        assertEquals(listOf(true), app.answers)
     }
 
     @Test
@@ -231,7 +231,7 @@ class SignInFlowTest {
         signIn(RestoreResult.Success("backup"))
         assertTrue(app.answers.isEmpty())
         flow.next()
-        assertEquals(listOf(true to true), app.answers)
+        assertEquals(listOf(true), app.answers)
     }
 
     @Test
@@ -239,7 +239,7 @@ class SignInFlowTest {
         signIn(RestoreResult.NotFound, firstOpening = false)
         flow.skip()
         assertNull(step)
-        assertEquals(listOf(false to false), app.answers)
+        assertEquals(listOf(false), app.answers)
         assertEquals("nothing comes after it there", listOf(false), app.closings)
     }
 

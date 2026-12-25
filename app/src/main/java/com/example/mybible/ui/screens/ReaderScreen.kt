@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import com.example.mybible.ui.components.BAR_MORPH_MS
 import com.example.mybible.ui.components.ReadingBarAndOffers
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Animatable
@@ -32,9 +33,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -72,6 +77,8 @@ import com.example.mybible.ui.Detour
 import com.example.mybible.ui.MainViewModel
 import com.example.mybible.ui.NavTab
 import com.example.mybible.ui.ReaderPickMode
+import com.example.mybible.ui.TourStep
+import com.example.mybible.ui.TourStop
 import com.example.mybible.ui.components.ReadAloudBar
 import com.example.mybible.ui.components.ReadAloudHint
 import com.example.mybible.ui.components.ReadAloudSheet
@@ -175,7 +182,9 @@ fun ReaderScreen(
     val teluguLineHeightMultiplier by viewModel.teluguLineHeightMultiplier.collectAsState()
     val englishFontFamilyName by viewModel.englishFontFamilyName.collectAsState()
 
-    val isBlurModeEnabled by viewModel.isBlurModeEnabled.collectAsState()
+    // The tour's stop here, which shows on the page what it's about (see TourFlow).
+    val tourStop = (viewModel.tour.step.collectAsState().value as? TourStep.Stop)?.stop
+    val isBlurModeEnabled = viewModel.isBlurModeEnabled.collectAsState().value || tourStop == TourStop.FOCUS_MODE
     val focusedVerseNumber by viewModel.focusedVerseNumber.collectAsState()
     val focusRequest by viewModel.focusRequest.collectAsState()
     val focusedVerseBlurEnabled by viewModel.focusedVerseBlurEnabled.collectAsState()
@@ -586,6 +595,15 @@ fun ReaderScreen(
         if (isBlurModeEnabled) blurFocus()?.let { return it }
         val whole = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index >= 1 && it.offset >= 0 }
         return verses.getOrNull((whole?.index ?: listState.firstVisibleItemIndex) - 1)?.number ?: verses.firstOrNull()?.number ?: 1
+    }
+
+    // On the tour's stop about reading aloud, that verse is lit as if it were being read.
+    var litOnTour by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(tourStop, currentBook, currentChapter) {
+        litOnTour = if (tourStop != TourStop.READ_ALOUD) null else {
+            snapshotFlow { listState.layoutInfo.visibleItemsInfo.size }.first { it > 1 }
+            startingVerse()
+        }
     }
 
     // Turning Telugu or Greek/Hebrew on or off changes every verse's height, so the Reader is put back on
@@ -1604,7 +1622,7 @@ fun ReaderScreen(
                             quotation = quotationSides[verse.number],
                             isBlurModeEnabled = effectiveBlurEnabled,
                             isFocusedVerse = isFocused,
-                            isBeingRead = verse.number == verseBeingRead,
+                            isBeingRead = verse.number == (verseBeingRead ?: litOnTour),
                             readingTelugu = readAloudState.telugu,
                             verseSpacingDp = verseSpacingDp,
                             englishLineHeightMultiplier = englishLineHeightMultiplier,
@@ -1912,6 +1930,7 @@ fun ReaderScreen(
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier
+                            .pointedOut(tourStop == TourStop.READING)
                             .clickable { viewModel.setShowBookPicker(true) }
                             .padding(horizontal = 8.dp, vertical = 6.dp)
                             .testTag("pill_book_chapter")
@@ -1955,16 +1974,16 @@ fun ReaderScreen(
                             // doc for why this anchor is needed.
                             keepPlaceAcrossToggle { anchor, keepFocus, blur -> viewModel.toggleInterlinear(anchor, keepFocus, blur) }
                         },
-                        modifier = Modifier.testTag("pill_greek_toggle"),
+                        modifier = Modifier.pointedOut(tourStop == TourStop.VERSES).testTag("pill_greek_toggle"),
                         offsetY = (-1).dp
                     )
 
                     PillIconToggle(
                         icon = Icons.Default.BlurOn,
                         active = isBlurModeEnabled,
-                        contentDescription = "Blur mode",
+                        contentDescription = "Focus mode",
                         onClick = { viewModel.toggleBlurMode() },
-                        modifier = Modifier.testTag("pill_blur_toggle")
+                        modifier = Modifier.pointedOut(tourStop == TourStop.FOCUS_MODE).testTag("pill_blur_toggle")
                     )
 
                     VerticalDivider(
@@ -1990,7 +2009,7 @@ fun ReaderScreen(
                     Box {
                         IconButton(
                             onClick = { showReaderMenu = true },
-                            modifier = Modifier.size(34.dp).testTag("pill_menu")
+                            modifier = Modifier.pointedOut(tourStop == TourStop.READ_ALOUD).size(34.dp).testTag("pill_menu")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Menu,
@@ -2070,6 +2089,25 @@ fun ReaderScreen(
             }
         }
 
+    }
+}
+
+/** On the tour, a ring round what in the bar its stop is about. */
+@Composable
+private fun Modifier.pointedOut(on: Boolean): Modifier {
+    val shown by animateFloatAsState(if (on) 1f else 0f, tween(300), label = "PointedOut")
+    val color = MaterialTheme.colorScheme.primary
+    return drawBehind {
+        if (shown == 0f) return@drawBehind
+        val line = 1.5.dp.toPx()
+        drawRoundRect(
+            color,
+            topLeft = Offset(line / 2, line / 2),
+            size = Size(size.width - line, size.height - line),
+            cornerRadius = CornerRadius(size.height / 2),
+            style = Stroke(line),
+            alpha = shown
+        )
     }
 }
 

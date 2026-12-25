@@ -150,7 +150,8 @@ private fun SearchPage(
     // before they can type. Skipped when arriving via "Return to search
     // results" (see suppressNextSearchAutofocus), since that flow is meant
     // to drop the user back into browsing their existing results, not
-    // straight into the keyboard.
+    // straight into the keyboard. And on the tour, whose sheet the keyboard
+    // would come up over.
     val searchFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -191,7 +192,7 @@ private fun SearchPage(
     LaunchedEffect(Unit) {
         if (suppressAutofocus) {
             viewModel.consumeSuppressSearchAutofocus()
-        } else {
+        } else if (viewModel.tour.step.value == null) {
             // The field sits in Scaffold's content, which is composed as the
             // page is first laid out. When Search is in the app's very first
             // frame (a widget shortcut opening it), this can run before that

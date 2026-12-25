@@ -22,6 +22,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.LinkAnnotation
@@ -42,6 +44,8 @@ import com.example.mybible.reminders.ReminderScheduler
 import com.example.mybible.reminders.ReminderTheme
 import com.example.mybible.ui.MainViewModel
 import com.example.mybible.ui.NavTab
+import com.example.mybible.ui.TourStep
+import com.example.mybible.ui.TourStop
 import com.example.mybible.ui.components.BackTopBar
 import com.example.mybible.ui.components.DsNote
 import com.example.mybible.ui.components.DsNotice
@@ -60,16 +64,19 @@ import com.example.mybible.ui.theme.GelasioFontFamily
 import com.example.mybible.ui.theme.LoraFontFamily
 import com.example.mybible.ui.theme.MerriweatherFontFamily
 import com.example.mybible.ui.theme.PlayfairDisplayFontFamily
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private fun formatBackupTimestamp(millis: Long): String {
     if (millis <= 0L) return "Never"
     return SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()).format(Date(millis))
 }
 
-private fun ThemeMode.displayLabel(): String = when (this) {
+internal fun ThemeMode.displayLabel(): String = when (this) {
     ThemeMode.PAPER -> "Paper"
     ThemeMode.SEPIA -> "Sepia"
     ThemeMode.LIGHT -> "Light"
@@ -147,11 +154,18 @@ fun SettingsScreen(
     // same as Notes/Studied/Search — save scroll position on the way out so
     // leaving and coming back doesn't reset to the top of the page.
     val savedScrollPosition by viewModel.settingsScrollPosition.collectAsState()
-    val scrollState = rememberScrollState(initial = savedScrollPosition)
+    val tourStop = (viewModel.tour.step.collectAsState().value as? TourStep.Stop)?.stop
+    val scrollState = rememberScrollState(initial = if (tourStop == null) savedScrollPosition else 0)
     DisposableEffect(Unit) {
         onDispose {
             viewModel.saveSettingsScrollPosition(scrollState.value)
         }
+    }
+    // Some of the tour's stops are about a part of this page: it's brought up.
+    val partAt = remember { mutableStateMapOf(TourStop.SETTINGS to 0) }
+    fun Modifier.partFor(stop: TourStop) = onPlaced { partAt[stop] = it.positionInParent().y.roundToInt() }
+    LaunchedEffect(tourStop) {
+        if (tourStop != null) scrollState.animateScrollTo(snapshotFlow { partAt[tourStop] }.filterNotNull().first())
     }
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -419,7 +433,7 @@ fun SettingsScreen(
         HorizontalDivider(modifier = Modifier.padding(top = 22.dp), color = MaterialTheme.colorScheme.surfaceVariant)
 
         // ---- Reminders ----
-        DsSectionLabel("Reminders")
+        DsSectionLabel("Reminders", modifier = Modifier.partFor(TourStop.REMINDERS))
         DsToggleRow(
             label = "Reading reminders",
             subLabel = "${ReminderScheduler.slots(reminderStartMinutes, reminderEndMinutes, reminderFrequency).size} nudges a day, " +
@@ -558,7 +572,7 @@ fun SettingsScreen(
         HorizontalDivider(modifier = Modifier.padding(top = 18.dp), color = MaterialTheme.colorScheme.surfaceVariant)
 
         // ---- Backup & sync ----
-        DsSectionLabel("Backup & sync")
+        DsSectionLabel("Backup & sync", modifier = Modifier.partFor(TourStop.BACKUP))
         Text(
             text = "Notes, tags, highlights, completed verses, and saved words",
             fontSize = 13.5.sp,
@@ -681,7 +695,7 @@ fun SettingsScreen(
         // ---- Help ----
         DsSectionLabel("Help")
         Text(
-            text = "A quick refresher on navigating, highlighting, notes, and offline sync.",
+            text = "A look around the app: what it does, and where to find it.",
             fontSize = 15.5.sp,
             fontFamily = FontFamily.SansSerif,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

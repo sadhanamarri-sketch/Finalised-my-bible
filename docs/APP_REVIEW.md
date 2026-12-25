@@ -49,9 +49,9 @@ from about 41 MB to about 70 MB before any shrinking (see E2). It removes 1 to 5
 3. Phones that put apps to sleep (Samsung) can stop reminders and the daily backup. A short help note.
 
 ## D. Welcome, looks and movement
-*1 to 3: what's left is drawn, to choose from (backlog 78).*
-1. **No setup.** First launch is only "quick tour or everything?". Proposed, each step skippable: looks and Telugu,
-   sign in and restore (done 24 Dec, backlog 75), reminders (done 24 Dec, backlog 77). Left: looks and Telugu.
+*1 to 3 done 24 and 25 Dec (backlog 75, 77, 78).*
+1. **No setup.** First launch is only "quick tour or everything?". Proposed, each step skippable: sign in and restore,
+   reminders, and a theme.
 2. **Skip on the short tour still says "That's the essentials!"**
 3. **The tour leaves out Verse Scroll and reading aloud.** Back during it isn't handled.
 4. **No "follow the phone" theme**; the app always starts dark.
@@ -76,6 +76,6 @@ Notes save as they're written; reading aloud handles calls, unplugged headphones
 Undo; backups merge and remember deletions; most text contrast is good, and Classic Dark's all is.
 
 ## Order proposed
-1. Data inside the app (A): done. 2. Backup and reminders (B2 to B6, C): done. 3. The welcome step left, the tour,
-and the new sign-in method (D1 to D3, B8).
+1. Data inside the app (A): done. 2. Backup and reminders (B2 to B6, C): done. 3. The welcome and the tour (D1 to
+D3): done; the new sign-in method (B8) is left.
 4. Looks and accessibility (D4 to D12). 5. Release (E), sooner if it's going on Play.

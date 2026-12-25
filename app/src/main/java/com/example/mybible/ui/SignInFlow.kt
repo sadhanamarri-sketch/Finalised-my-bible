@@ -54,7 +54,7 @@ class SignInFlow(private val scope: CoroutineScope, private val app: App) {
         fun backUpDaily()
 
         /** They've answered, one way or the other: the page isn't shown by itself again. */
-        fun answered(firstOpening: Boolean, broughtBack: Boolean)
+        fun answered(firstOpening: Boolean)
 
         /** The page is going, for what comes after it to take its place. */
         fun closed(firstOpening: Boolean)
@@ -112,7 +112,7 @@ class SignInFlow(private val scope: CoroutineScope, private val app: App) {
 
     private fun ready(step: SignInStep.Ready = SignInStep.Ready()) {
         app.backUpDaily()
-        app.answered(firstOpening, step.broughtBack != null)
+        app.answered(firstOpening)
         _step.value = step
     }
 
@@ -162,7 +162,7 @@ class SignInFlow(private val scope: CoroutineScope, private val app: App) {
             is SignInStep.Ask, SignInStep.NotAllowed -> Unit
             null -> return
         }
-        app.answered(firstOpening, broughtBack = false)
+        app.answered(firstOpening)
         close()
     }
 
