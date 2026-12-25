@@ -1,5 +1,6 @@
 # The Telugu app's wording: My Bible's English on the left, the Telugu shown for it on the right.
 # To change a word in the app, change it after the " = ". "{}" is a number or a name filled in by the app.
+# On a Tab, "ఫోన్" in any line shows as "ట్యాబ్"; a line that starts with "Tab: " is only for a Tab.
 # (Read by app/src/main/java/com/example/mybible/edition/Wording.kt.)
 
 # Menu and page names
@@ -448,6 +449,7 @@ Share {} = {} పంపు
 {} as a {} picture = {} బొమ్మ, {}
 Status = స్టేటస్
 Phone = ఫోన్
+Tab = ట్యాబ్
 Wallpaper = వాల్‌పేపర్
 Post = పోస్ట్
 Square = చతురస్రం
@@ -619,3 +621,4 @@ Read aloud, in the menu, reads the chapter to you, and goes on with the screen o
 Turn on “Blur unread verses” in Settings to keep your eyes on the verse you're reading, one at a time, without the rest of the page pulling your attention ahead. = సెట్టింగులలో “చదవని వచనాలను మసకబార్చు” ఆన్ చేస్తే, మీరు చదువుతున్న వచనం ఒక్కటే స్పష్టంగా కనిపిస్తుంది.
 Turn on reading reminders for a few gentle nudges a day — the frequency, active hours, and which message themes rotate are all yours to set. = బైబిల్ చదవమని రోజుకు కొన్నిసార్లు గుర్తు చేయించుకోవచ్చు — ఎన్నిసార్లు, ఏ సమయంలో, ఏ అంశాలపై అన్నది మీరే ఎంచుకోండి.
 Keep your highlighted verses in a file, and bring them back on another phone. = మీరు రంగు వేసిన వచనాలను ఒక ఫైల్‌లో భద్రపరచి, వేరే ఫోన్‌లో తెచ్చుకోవచ్చు.
+Tab: Keep your highlighted verses in a file, and bring them back on another phone. = మీరు రంగు వేసిన వచనాలను ఒక ఫైల్‌లో భద్రపరచి, వేరే ట్యాబ్‌లో లేదా ఫోన్‌లో తెచ్చుకోవచ్చు.

@@ -32,6 +32,19 @@ class SharePictureTest {
     }
 
     @Test
+    fun aTabsWallpaperIsTheShapeOfItsScreenTheWayItsHeld() {
+        assertEquals(PictureSize(1728, 1080), ShareShape.SCREEN.size(2560, 1600, tab = true))
+        assertEquals(PictureSize(1080, 1728), ShareShape.SCREEN.size(1600, 2560, tab = true))
+        assertEquals(PictureSize(1080, 1920), ShareShape.SCREEN.size(0, 0, tab = true))
+        // The other shapes are as on a phone.
+        for (shape in ShareShape.entries - ShareShape.SCREEN) assertEquals(shape.size(1080, 2400), shape.size(2560, 1600, tab = true))
+        // Sideways, the words are at its left, as on its cards.
+        assertEquals(PixelRect(86, 324, 1106, 929), SharePictureLayout.textFrame(ShareShape.SCREEN, PictureSize(1728, 1080)))
+        assertEquals("Psalms-23-1-Tab.jpg", SharePictureLayout.fileName("Psalms 23:1", ShareShape.SCREEN, "Tab"))
+        assertEquals("Psalms-23-1-9x16.jpg", SharePictureLayout.fileName("Psalms 23:1", ShareShape.STORY))
+    }
+
+    @Test
     fun aPhotoIsCroppedAsTheCardsCropIt() {
         // A scene photo (900 × 1950) into 9:16: all its width, and the part a little below the middle.
         assertEquals(PixelRect(0, 210, 900, 1810), SharePictureLayout.crop(900, 1950, 1080, 1920))

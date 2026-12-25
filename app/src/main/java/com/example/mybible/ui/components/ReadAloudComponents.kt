@@ -130,6 +130,7 @@ import com.example.mybible.audio.ReadingPlace
 import com.example.mybible.audio.Recordings
 import com.example.mybible.audio.SleepTimer
 import com.example.mybible.audio.VoiceOption
+import com.example.mybible.ui.rememberTurned
 import com.example.mybible.ui.theme.WorkSansFontFamily
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -664,7 +665,7 @@ fun ReadAloudSheet(
     val recordings = readAloud.recordings as? Recordings
     val noRecordings = remember { MutableStateFlow(emptyMap<Boolean, Recordings.Status>()) }
     val recordingStatus by (recordings?.status ?: noRecordings).collectAsState()
-    var pickingFor by remember { mutableStateOf<Boolean?>(null) }
+    var pickingFor by rememberTurned<Boolean?>(null)
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { folder ->
         val telugu = pickingFor
         pickingFor = null

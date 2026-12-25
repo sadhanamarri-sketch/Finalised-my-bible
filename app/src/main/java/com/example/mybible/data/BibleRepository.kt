@@ -1,6 +1,7 @@
 package com.example.mybible.data
 
 import com.example.mybible.edition.Edition
+import com.example.mybible.edition.isTab
 import com.example.mybible.model.inPalette
 import com.example.mybible.model.isColorsOwnName
 import com.example.mybible.search.TeluguReference
@@ -62,6 +63,9 @@ import java.util.Locale
 private const val DEFAULT_FONT_SIZE = 22        // Capacitor: 19px
 private const val DEFAULT_TELUGU_FONT_SIZE = 18 // Capacitor: 16px
 private const val DEFAULT_GREEK_FONT_SIZE = 17  // Capacitor: 15px
+
+// The Telugu app's letters on a Tab, which is held further away than a phone.
+private const val TAB_FONT_SIZE = 24
 
 // Capacitor's fixed line-height (1.85) for both English and Telugu text —
 // now the *default* for each independently-adjustable slider rather than a
@@ -161,8 +165,11 @@ class BibleRepository(private val context: Context) {
     // empirical pass (~+15%) to get the *default* look closer — tune the
     // three EMPIRICAL_*_BUMP constants below based on side-by-side feedback
     // rather than re-deriving them.
-    fun getSavedFontSize(): Int = prefs.getInt("font_size", DEFAULT_FONT_SIZE).coerceIn(15, 26)
-    fun saveFontSize(size: Int) = prefs.edit().putInt("font_size", size.coerceIn(15, 26)).apply()
+    private val onTab = isTab(context)
+    /** The sizes a verse's letters come in: larger ones too on a Tab. */
+    val fontSizes: IntRange = 15..(if (onTab) 40 else 26)
+    fun getSavedFontSize(): Int = prefs.getInt("font_size", if (onTab) TAB_FONT_SIZE else DEFAULT_FONT_SIZE).coerceIn(fontSizes)
+    fun saveFontSize(size: Int) = prefs.edit().putInt("font_size", size.coerceIn(fontSizes)).apply()
 
     fun getSavedTeluguFontSize(): Int = prefs.getInt("telugu_font_size", DEFAULT_TELUGU_FONT_SIZE).coerceIn(12, 24)
     fun saveTeluguFontSize(size: Int) = prefs.edit().putInt("telugu_font_size", size.coerceIn(12, 24)).apply()

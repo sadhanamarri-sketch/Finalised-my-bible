@@ -32,60 +32,66 @@ object PictureVeil {
         listOf(Triple(rgb(0x3D312A), 1.0, 4.5), Triple(rgb(0x3D312A), 0.8, 3.0), Triple(rgb(0x5E4813), 1.0, 3.0))
     )
 
-    // The card the picture is laid on (a phone's, in dp, as the photos were measured), and where text sits.
-    const val CARD_W = 78
-    const val CARD_H = 169
+    /** The card a picture is laid on, in small: [width] by [height], its text [side] of the width in from its edges. */
+    class Card(val width: Int, val height: Int, val side: Double)
+
+    /** A phone's card, as the photos were measured on. */
+    val PHONE = Card(78, 169, 24.0 / 390)
+
+    /** A Tab's, held upright: it shows all of a 9:16 picture's width (sideways, a picture is beside the words). */
+    val TAB = Card(100, 160, 56.0 / 800)
+
+    // Where text sits down the card.
     private const val BAND_TOP = 0.09
     private const val BAND_BOTTOM = 0.86
-    private const val SIDE = 24.0 / 390
 
     /**
-     * The veil for a picture already laid on the card: [pixels] ARGB, [CARD_W] by [CARD_H] (see
+     * The veil for a picture already laid on the [card]: [pixels] ARGB, as many as the card's (see
      * [cardCrop] for where to cut it from the picture). Measured small, it's given a little more, as fine
      * bright detail (stars, glints) evens out at this size.
      */
-    fun measure(pixels: IntArray): Veil =
-        Veil((needed(pixels, DARK) + MARGIN).coerceAtMost(0.95f), (needed(pixels, LIGHT) + MARGIN).coerceAtMost(0.95f))
+    fun measure(pixels: IntArray, card: Card = PHONE): Veil =
+        Veil((needed(pixels, card, DARK) + MARGIN).coerceAtMost(0.95f), (needed(pixels, card, LIGHT) + MARGIN).coerceAtMost(0.95f))
 
     private const val MARGIN = 0.03f
 
     /**
-     * Where the card cuts a [width] by [height] picture, as the card shows it (filling the card, centred
+     * Where the [card] cuts a [width] by [height] picture, as the card shows it (filling the card, centred
      * across and a little above centre down): left, top, width, height in the picture's own pixels.
      */
-    fun cardCrop(width: Int, height: Int): IntArray {
-        val scale = max(CARD_W.toDouble() / width, CARD_H.toDouble() / height)
-        val w = (CARD_W / scale).toInt().coerceIn(1, width)
-        val h = (CARD_H / scale).toInt().coerceIn(1, height)
+    fun cardCrop(width: Int, height: Int, card: Card = PHONE): IntArray {
+        val scale = max(card.width.toDouble() / width, card.height.toDouble() / height)
+        val w = (card.width / scale).toInt().coerceIn(1, width)
+        val h = (card.height / scale).toInt().coerceIn(1, height)
         val left = (width - w) / 2
         val top = ((height - h) * 0.6).toInt()
         return intArrayOf(left, top, w, h)
     }
 
-    private fun needed(pixels: IntArray, family: Family): Float {
-        if (passes(pixels, family, 0.0)) return 0f
+    private fun needed(pixels: IntArray, card: Card, family: Family): Float {
+        if (passes(pixels, card, family, 0.0)) return 0f
         var lo = 0.0
         var hi = 0.95
         repeat(8) {
             val mid = (lo + hi) / 2
-            if (passes(pixels, family, mid)) hi = mid else lo = mid
+            if (passes(pixels, card, family, mid)) hi = mid else lo = mid
         }
         return (ceil(hi * 100) / 100).toFloat()
     }
 
-    private fun passes(pixels: IntArray, family: Family, k: Double): Boolean {
-        val top = (CARD_H * BAND_TOP).toInt()
-        val bottom = (CARD_H * BAND_BOTTOM).toInt()
-        val x0 = (CARD_W * SIDE).toInt()
-        val x1 = CARD_W - x0
+    private fun passes(pixels: IntArray, card: Card, family: Family, k: Double): Boolean {
+        val top = (card.height * BAND_TOP).toInt()
+        val bottom = (card.height * BAND_BOTTOM).toInt()
+        val x0 = (card.width * card.side).toInt()
+        val x1 = card.width - x0
         val n = (bottom - top) * (x1 - x0)
         val behind = DoubleArray(n * 3)
         var i = 0
         for (y in top until bottom) {
-            val base = gradient(family.stops, y / (CARD_H - 1.0))
+            val base = gradient(family.stops, y / (card.height - 1.0))
             val a = 1 - (1 - base) * (1 - k)
             for (x in x0 until x1) {
-                val p = pixels[y * CARD_W + x]
+                val p = pixels[y * card.width + x]
                 behind[i * 3] = ((p shr 16) and 0xFF) / 255.0 * (1 - a) + family.veil[0] * a
                 behind[i * 3 + 1] = ((p shr 8) and 0xFF) / 255.0 * (1 - a) + family.veil[1] * a
                 behind[i * 3 + 2] = (p and 0xFF) / 255.0 * (1 - a) + family.veil[2] * a

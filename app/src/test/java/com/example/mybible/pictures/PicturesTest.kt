@@ -94,15 +94,17 @@ class PicturesTest {
 
     @Test
     fun aDarkPictureNeedsLittleDimmingUnderLightTextAndALightOneMore() {
-        val black = IntArray(PictureVeil.CARD_W * PictureVeil.CARD_H) { 0xFF000000.toInt() }
-        val white = IntArray(PictureVeil.CARD_W * PictureVeil.CARD_H) { 0xFFFFFFFF.toInt() }
-        val onBlack = PictureVeil.measure(black)
-        val onWhite = PictureVeil.measure(white)
-        // Light text on black, dark text on white: as good as no dimming (the small margin it's always given).
-        assertEquals(0.03f, onBlack.dark, 0.001f)
-        assertEquals(0.03f, onWhite.light, 0.001f)
-        assertTrue(onWhite.dark > 0.5f)
-        assertTrue(onBlack.light > 0.5f)
+        for (card in listOf(PictureVeil.PHONE, PictureVeil.TAB)) {
+            val black = IntArray(card.width * card.height) { 0xFF000000.toInt() }
+            val white = IntArray(card.width * card.height) { 0xFFFFFFFF.toInt() }
+            val onBlack = PictureVeil.measure(black, card)
+            val onWhite = PictureVeil.measure(white, card)
+            // Light text on black, dark text on white: as good as no dimming (the small margin it's always given).
+            assertEquals(0.03f, onBlack.dark, 0.001f)
+            assertEquals(0.03f, onWhite.light, 0.001f)
+            assertTrue(onWhite.dark > 0.5f)
+            assertTrue(onBlack.light > 0.5f)
+        }
     }
 
     @Test
@@ -113,6 +115,16 @@ class PicturesTest {
         assertEquals(0, top)
         assertEquals((900 - width) / 2, left)
         assertTrue(width in 730..745)
+    }
+
+    @Test
+    fun aTabHeldUprightShowsAPicturesWholeWidth() {
+        val (left, top, width, height) = PictureVeil.cardCrop(900, 1600, PictureVeil.TAB)
+        assertEquals(0, left)
+        assertEquals(900, width)
+        // The rest, a tenth of its height, comes off its top and its bottom: a little more off the top, as on a phone.
+        assertEquals(1440, height)
+        assertEquals(96, top)
     }
 
     /**

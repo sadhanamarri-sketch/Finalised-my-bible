@@ -15,10 +15,16 @@ enum class ShareShape(val label: String, val use: String) {
     SQUARE("1:1", "Square"),
     WIDE("16:9", "Wide");
 
-    /** Its size; for [SCREEN], the shape of the phone's screen ([screenWidth] by [screenHeight], either way round). */
-    fun size(screenWidth: Int, screenHeight: Int): PictureSize = when (this) {
+    /**
+     * Its size; for [SCREEN], the shape of the phone's screen ([screenWidth] by [screenHeight], either way round),
+     * or, on a [tab], of the Tab's, the way it's held.
+     */
+    fun size(screenWidth: Int, screenHeight: Int, tab: Boolean = false): PictureSize = when (this) {
         STORY -> PictureSize(SHORT_SIDE, SHORT_SIDE * 16 / 9)
-        SCREEN -> {
+        SCREEN -> if (tab && screenWidth > 0 && screenHeight > 0) {
+            val long = (SHORT_SIDE.toLong() * max(screenWidth, screenHeight) / min(screenWidth, screenHeight)).toInt().let { it - it % 2 }
+            if (screenWidth > screenHeight) PictureSize(long, SHORT_SIDE) else PictureSize(SHORT_SIDE, long)
+        } else {
             val short = min(screenWidth, screenHeight)
             val long = max(screenWidth, screenHeight)
             // A screen not known, or squarer than 9:16 (a folding phone open): 9:16.
@@ -73,14 +79,18 @@ object SharePictureLayout {
     /**
      * Where the words go on a [size] picture of [shape]: clear of the edges, and of what other apps put
      * over a picture: a story's name and buttons, a lock screen's clock. A wide picture's are beside its
-     * photo, or across it when there's no [photo].
+     * photo, or across it when there's no [photo]; a wallpaper's for a Tab held sideways, at the left, as
+     * on its cards.
      */
     fun textFrame(shape: ShareShape, size: PictureSize, photo: Boolean = true): PixelRect {
         val margin = (min(size.width, size.height) * 0.08f).roundToInt()
         return when (shape) {
             ShareShape.WIDE -> PixelRect((if (photo) panelWidth(size) else 0) + margin, margin, size.width - margin, size.height - margin)
             ShareShape.STORY -> PixelRect(margin, (size.height * 0.13f).roundToInt(), size.width - margin, (size.height * 0.82f).roundToInt())
-            ShareShape.SCREEN -> PixelRect(margin, (size.height * 0.30f).roundToInt(), size.width - margin, (size.height * 0.86f).roundToInt())
+            ShareShape.SCREEN -> {
+                val right = if (size.width > size.height) (size.width * 0.64f).roundToInt() else size.width - margin
+                PixelRect(margin, (size.height * 0.30f).roundToInt(), right, (size.height * 0.86f).roundToInt())
+            }
             ShareShape.POST, ShareShape.SQUARE -> PixelRect(margin, margin, size.width - margin, size.height - margin)
         }
     }
@@ -100,9 +110,9 @@ object SharePictureLayout {
         return smallest + low * step
     }
 
-    /** A file name for [label]'s picture in [shape]: "John-3-16-9x16.jpg". */
-    fun fileName(label: String, shape: ShareShape): String {
+    /** A file name for [label]'s picture in [shape] (called [shapeName] here): "John-3-16-9x16.jpg". */
+    fun fileName(label: String, shape: ShareShape, shapeName: String = shape.label): String {
         val name = label.replace(Regex("[^A-Za-z0-9]+"), "-").trim('-')
-        return "$name-${shape.label.replace(':', 'x')}.jpg"
+        return "$name-${shapeName.replace(':', 'x')}.jpg"
     }
 }

@@ -9,6 +9,12 @@ numpy and Pillow):
   is dimmed under the text in dark themes (`kd`) and light ones (`kl`).
 - `discover.tsv`: the verses Discover deals from, with their weights and tiers.
 
+The Telugu app has more, for a Tab, under `telugu/src/main/assets/verse_scroll/`:
+
+- `wide/*.webp`: the same photos cut wide (1920 by 1200), for a Tab held sideways.
+- `tab.json`: their dimming there (`wide`), and the dimming the phone's photos need on a Tab held upright
+  (`upright`), which shows more of each photo's width than a phone.
+
 To regenerate:
 
 ```sh
@@ -17,6 +23,18 @@ python3 fit_veils.py /tmp/photos json > /tmp/veils.json   # measures the dimming
 python3 check_veils.py /tmp/photos /tmp/veils.json        # lowest contrast per app theme, for the record
 python3 make_assets.py eng-kjv.osis.xml cross_references.txt /tmp/photos /tmp/veils.json \
     ../../app/src/main/assets/verse_scroll
+```
+
+And for a Tab:
+
+```sh
+python3 fetch_photos.py /tmp/wide /tmp/wide-cache wide
+python3 fit_veils.py /tmp/wide json wide > /tmp/wide-veils.json
+python3 fit_veils.py /tmp/photos json upright > /tmp/upright-veils.json
+python3 check_veils.py /tmp/wide /tmp/wide-veils.json wide
+python3 check_veils.py /tmp/photos /tmp/upright-veils.json upright
+python3 make_tab_assets.py /tmp/wide /tmp/wide-veils.json /tmp/upright-veils.json \
+    ../../telugu/src/main/assets/verse_scroll
 ```
 
 `eng-kjv.osis.xml` and `cross_references.txt` are the same files the app downloads (see

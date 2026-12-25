@@ -35,7 +35,9 @@ import com.example.mybible.reminders.ReminderFrequency
 import com.example.mybible.reminders.ReminderScheduler
 import com.example.mybible.reminders.ReminderTheme
 import com.example.mybible.ui.MainViewModel
-import com.example.mybible.ui.NavTab
+import com.example.mybible.ui.ROWS_WIDTH
+import com.example.mybible.ui.pageWidth
+import com.example.mybible.ui.rememberTurned
 import com.example.mybible.ui.components.BackTopBar
 import com.example.mybible.ui.components.DsOutlineAccentButton
 import com.example.mybible.ui.components.DsSectionLabel
@@ -116,9 +118,9 @@ fun SettingsScreen(
     val reminderStartMinutes by viewModel.reminderStartMinutes.collectAsState()
     val reminderEndMinutes by viewModel.reminderEndMinutes.collectAsState()
     val reminderEnabledThemes by viewModel.reminderEnabledThemes.collectAsState()
-    var showStartTimePicker by remember { mutableStateOf(false) }
-    var showEndTimePicker by remember { mutableStateOf(false) }
-    var readAloudOpen by remember { mutableStateOf(false) }
+    var showStartTimePicker by rememberTurned(false)
+    var showEndTimePicker by rememberTurned(false)
+    var readAloudOpen by rememberTurned(false)
 
     val driveAccount by viewModel.driveAccount.collectAsState()
     val isDriveSyncing by viewModel.isDriveSyncing.collectAsState()
@@ -149,7 +151,7 @@ fun SettingsScreen(
 
     Scaffold(
         topBar = {
-            BackTopBar(title = "Settings", onBack = { viewModel.selectTab(NavTab.READER) })
+            BackTopBar(title = "Settings", onBack = viewModel::leaveSettings)
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         modifier = modifier
@@ -159,6 +161,7 @@ fun SettingsScreen(
             .fillMaxSize()
             .padding(padding)
             .verticalScroll(scrollState)
+            .pageWidth(ROWS_WIDTH)
             .padding(horizontal = 20.dp, vertical = 4.dp),
     ) {
         // ---- Appearance ----

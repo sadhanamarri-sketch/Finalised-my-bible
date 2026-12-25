@@ -85,7 +85,12 @@ import com.example.mybible.model.SearchOutcome
 import com.example.mybible.model.TopicCard
 import com.example.mybible.model.TopicSource
 import com.example.mybible.model.ThemeMode
+import com.example.mybible.ui.KeepPlaceBeside
+import com.example.mybible.ui.LocalBeside
+import com.example.mybible.ui.LocalRoom
 import com.example.mybible.ui.MainViewModel
+import com.example.mybible.ui.Room
+import com.example.mybible.ui.rememberTurned
 import com.example.mybible.ui.components.BackTopBar
 import com.example.mybible.ui.components.DsSwitch
 import com.example.mybible.ui.components.NeSectionLabel
@@ -134,7 +139,7 @@ private fun SearchPage(
     val picked by viewModel.searchPicked.collectAsState()
     val words = remember(outcomeInPlace, picked) { wordChips(outcomeInPlace, picked) }
     val readerBook by viewModel.currentBook.collectAsState()
-    var showFilterSheet by remember { mutableStateOf(false) }
+    var showFilterSheet by rememberTurned(false, key = "search_filter")
 
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = savedScrollIndex,
@@ -146,8 +151,11 @@ private fun SearchPage(
     // scroll after landing (same "scroll to clear" idea as Reader's
     // xrefFocusActive), not on a timer or tap, since scrolling is the
     // natural signal that they've moved on to browsing something else.
-    LaunchedEffect(lastTappedKey) {
-        if (lastTappedKey == null) return@LaunchedEffect
+    //
+    // Beside the chapter (a Tab sideways) it stays: it's the one shown there.
+    val beside = LocalBeside.current != null
+    LaunchedEffect(lastTappedKey, beside) {
+        if (lastTappedKey == null || beside) return@LaunchedEffect
         val landedIndex = listState.firstVisibleItemIndex
         val landedOffset = listState.firstVisibleItemScrollOffset
         snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
@@ -202,10 +210,15 @@ private fun SearchPage(
         }
     }
 
-    LaunchedEffect(Unit) {
+    // On a Tab, only when it's opened to search (see searchFocusAsked).
+    val onTab = LocalRoom.current != Room.PHONE
+    val focusAsked by viewModel.searchFocusAsked.collectAsState()
+    LaunchedEffect(if (onTab) focusAsked else Unit) {
+        val asked = focusAsked != viewModel.searchFocusGiven
+        viewModel.searchFocusGiven = focusAsked
         if (suppressAutofocus) {
             viewModel.consumeSuppressSearchAutofocus()
-        } else {
+        } else if (asked || !onTab) {
             // The field sits in Scaffold's content, which is composed as the
             // page is first laid out. When Search is in the app's very first
             // frame (a widget shortcut opening it), this can run before that
@@ -216,6 +229,7 @@ private fun SearchPage(
         }
     }
 
+    KeepPlaceBeside(listState, viewModel::saveSearchScrollPosition)
     // SearchScreen is fully disposed (not just hidden) when the user
     // switches tabs — save scroll position on the way out so "return to
     // search results" lands back in the same spot.
@@ -552,7 +566,14 @@ private fun SearchPage(
                     SearchResultCard(
                         hit = hit,
                         isLastTapped = hit.key() == lastTappedKey,
-                        onClick = { viewModel.openSearchResult(hit.verse) }
+                        onClick = {
+                            if (beside) {
+                                // The page stays, but the typing's done.
+                                keyboardController?.hide()
+                                focusManager.clearFocus()
+                            }
+                            viewModel.openSearchResult(hit.verse)
+                        }
                     )
                 }
                 items(outcome.hits.subList(0, outcome.exactCount), key = { it.key() }) { card(it) }

@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -32,10 +33,19 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.mybible.audio.ReadAloudService
 import com.example.mybible.model.SavedWordItem
 import com.example.mybible.model.SavedWordLanguage
+import com.example.mybible.model.ThemeMode
+import com.example.mybible.ui.LocalBeside
+import com.example.mybible.ui.LocalRoom
 import com.example.mybible.ui.MainViewModel
 import com.example.mybible.ui.NavTab
 import com.example.mybible.ui.ReaderPickMode
+import com.example.mybible.ui.Room
+import com.example.mybible.ui.noWider
+import com.example.mybible.ui.opensBeside
+import com.example.mybible.ui.roomOf
 import com.example.mybible.edition.Edition
+import com.example.mybible.edition.Wording
+import com.example.mybible.edition.isTab
 import com.example.mybible.ui.TourMode
 import com.example.mybible.ui.components.*
 import com.example.mybible.ui.screens.*
@@ -128,8 +138,8 @@ class MainActivity : ComponentActivity() {
     private fun openFromWidget(tab: NavTab) {
         // Or a note left open over the tabs would cover it.
         viewModel.closePagesOverTabs()
-        // Verse Scroll in its chosen mode, not a search's verses left from earlier.
-        if (tab == NavTab.VERSE_SCROLL) viewModel.openVerseScroll() else viewModel.selectTab(tab)
+        // (Verse Scroll in its chosen mode, not a search's verses left from earlier.)
+        viewModel.openPage(tab)
         instantNavigationTo = tab
     }
 
@@ -147,6 +157,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Wording.onTab = isTab(this)
         enableEdgeToEdge()
         // Only on a fresh start. Rebuilt (a rotation, a dark-mode switch),
         // the activity gets back the intent it was first started with —
@@ -157,6 +168,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             val viewModel: MainViewModel = viewModel()
             val context = LocalContext.current
+            // A phone's page, a Tab's, or on a Tab sideways two of them side by side.
+            val room = roomOf(LocalConfiguration.current)
+            SideEffect { viewModel.twoPages = room == Room.WIDE }
 
             // POST_NOTIFICATIONS (Android 13+) is required for the reminder
             // notifications to actually display; ReminderScheduler.setEnabled
@@ -326,6 +340,13 @@ class MainActivity : ComponentActivity() {
                 // any, shows its banner (backlog 65). Opened again from the
                 // Reader's menu with its banner still up, back to that verse
                 // as it was.
+                //
+                // On two pages (a Tab sideways) the list is beside the
+                // Reader, which is where it was already: only the list goes.
+                if (viewModel.twoPages && activeTab.opensBeside) {
+                    viewModel.closeListBeside()
+                    return@BackHandler
+                }
                 when (activeTab) {
                     // Back to the word page the search came from ("Find every verse with
                     // this word"), else to the Reader by backToSearchSourceVerse, as above.
@@ -346,6 +367,10 @@ class MainActivity : ComponentActivity() {
                     // Back to whatever opened it: the Reader, or Search's results for "Scroll these".
                     NavTab.VERSE_SCROLL -> {
                         viewModel.closeVerseScroll()
+                        return@BackHandler
+                    }
+                    NavTab.SETTINGS -> {
+                        viewModel.leaveSettings()
                         return@BackHandler
                     }
                     else -> {}
@@ -435,11 +460,20 @@ class MainActivity : ComponentActivity() {
                 // Notes/Studied/Search/Settings each carry their own small
                 // back-arrow top bar (BackTopBar) since they're destinations
                 // you drill into from Reader's pill, not sibling tabs.
+                CompositionLocalProvider(LocalRoom provides room) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
                 ) {
+                    // On two pages, a list is no page of its own but beside the Reader. (Asked of the view
+                    // model whenever the tab or the detour changes: each comes from its own flow, and by
+                    // those, a moment apart, the list would go and come back.)
+                    val list = if (room == Room.WIDE) remember(activeTab, shownDetour) { viewModel.listOpenNow() } else null
+                    val page = if (list != null) NavTab.READER else activeTab
+                    // The Reader keeps it as it goes, for another page to come.
+                    val readersList = remember { arrayOfNulls<NavTab>(1) }
+                    if (page == NavTab.READER) readersList[0] = list
                     // Holds Reader back until MainViewModel's cold-start
                     // restore has fully landed (chapter loaded, saved verse
                     // applied). A blank themed background for that one brief
@@ -451,9 +485,9 @@ class MainActivity : ComponentActivity() {
                     // other tabs don't depend on that restore, so a widget
                     // shortcut to one of them shows it straight away rather
                     // than that blank background first.
-                    if (initialRestoreComplete || activeTab != NavTab.READER) {
+                    if (initialRestoreComplete || page != NavTab.READER) {
                     AnimatedContent(
-                        targetState = activeTab,
+                        targetState = page,
                         transitionSpec = {
                             if (instantNavigationTo != null) {
                                 // Opened from a widget shortcut: its page is simply there.
@@ -483,7 +517,10 @@ class MainActivity : ComponentActivity() {
                                 .background(MaterialTheme.colorScheme.background)
                         ) {
                         when (tab) {
-                            NavTab.READER -> ReaderScreen(viewModel = viewModel)
+                            NavTab.READER -> ReaderScreen(
+                                viewModel = viewModel,
+                                beside = readersList[0]?.let { open -> { ListBeside(viewModel, open, themeMode) } }
+                            )
                             NavTab.STUDIED -> StudiedScreen(viewModel = viewModel)
                             NavTab.NOTES -> NotesScreen(viewModel = viewModel)
                             NavTab.SEARCH -> SearchScreen(viewModel = viewModel, themeMode = themeMode)
@@ -523,7 +560,7 @@ class MainActivity : ComponentActivity() {
                     val progress = importProgress
                     if (progress != null) {
                         BibleDataImportBanner(
-                            modifier = Modifier.align(Alignment.BottomCenter),
+                            modifier = Modifier.align(Alignment.BottomCenter).noWider(560.dp),
                             label = progress.label,
                             detail = progress.detail,
                             done = progress.done,
@@ -531,7 +568,7 @@ class MainActivity : ComponentActivity() {
                         )
                     } else if (importError != null) {
                         BibleDataImportErrorBanner(
-                            modifier = Modifier.align(Alignment.BottomCenter),
+                            modifier = Modifier.align(Alignment.BottomCenter).noWider(560.dp),
                             message = importError!!,
                             onRetry = { viewModel.retryBibleDataImport() }
                         )
@@ -809,6 +846,28 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
+                }
+            }
+        }
+    }
+}
+
+/** [list] beside the chapter, on two pages (see MainViewModel.listOpenNow): its own page, closed by its ×. */
+@Composable
+private fun ListBeside(viewModel: MainViewModel, list: NavTab, themeMode: ThemeMode) {
+    CompositionLocalProvider(LocalBeside provides viewModel::closeListBeside) {
+        when (list) {
+            NavTab.SEARCH -> SearchScreen(viewModel = viewModel, themeMode = themeMode)
+            NavTab.HIGHLIGHTS -> HighlightedVersesScreen(
+                viewModel = viewModel,
+                themeMode = themeMode,
+                onOpenVerse = { viewModel.openHighlightedVerse(it) },
+                onClose = viewModel::closeListBeside
+            )
+            else -> {
+                // One verse's list can take another's place, and starts from its own.
+                val source by viewModel.crossReferenceSourceVerse.collectAsState()
+                key(source?.let { Triple(it.book, it.chapter, it.number) }) { CrossReferenceScreen(viewModel = viewModel) }
             }
         }
     }

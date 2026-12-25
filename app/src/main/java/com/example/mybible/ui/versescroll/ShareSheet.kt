@@ -30,6 +30,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import com.example.mybible.edition.Text
+import com.example.mybible.edition.isTab
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,14 +45,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.example.mybible.ui.LocalRoom
+import com.example.mybible.ui.Room
 import com.example.mybible.ui.theme.WorkSansFontFamily
 import com.example.mybible.versescroll.PictureSize
 import com.example.mybible.versescroll.ShareShape
@@ -74,8 +80,14 @@ internal fun ShareSheet(card: VerseFeedCard, controller: VerseScrollController, 
     val scope = rememberCoroutineScope()
     val maker = remember(context) { SharePictureMaker(context) }
     val screen = remember(context) { screenSize(context) }
+    val tab = remember(context) { isTab(context) }
+    val shape = controller.shareShape
+    val size = shape.size(screen.width, screen.height, tab)
+    // A wallpaper for a Tab held sideways: its own cut of a nature photo, or your own picture beside the words.
+    val sideways = shape == ShareShape.SCREEN && size.width > size.height
     val content = card.content
-    val scene = remember(card.uid) { controller.sceneFor(card) }
+    val scene = remember(card.uid, sideways) { controller.sceneFor(card, if (sideways) Room.WIDE else Room.PHONE) }
+    val drawnAs = if (sideways && scene?.own == true) ShareShape.WIDE else shape
     val showTelugu = controller.showTelugu
     val verse = remember(card.uid, showTelugu) {
         SharedVerse(
@@ -92,28 +104,26 @@ internal fun ShareSheet(card: VerseFeedCard, controller: VerseScrollController, 
     val veil = scene?.let { if (colors.dark) it.kd else it.kl } ?: 0f
 
     // The photo, read afresh to draw on; read once it has been (or when there's none to read).
-    var photo by remember(card.uid) { mutableStateOf<Bitmap?>(null) }
-    var photoRead by remember(card.uid) { mutableStateOf(scene == null) }
-    LaunchedEffect(card.uid) {
+    var photo by remember(card.uid, scene?.id) { mutableStateOf<Bitmap?>(null) }
+    var photoRead by remember(card.uid, scene?.id) { mutableStateOf(scene == null) }
+    LaunchedEffect(card.uid, scene?.id) {
         if (scene != null) {
             photo = controller.sharePhoto(scene.id)
             photoRead = true
         }
     }
 
-    val shape = controller.shareShape
-    val size = shape.size(screen.width, screen.height)
     // The picture in the shape chosen, drawn once the photo's been read.
     var picture by remember(card.uid, showTelugu) { mutableStateOf<Pair<ShareShape, Bitmap>?>(null) }
     LaunchedEffect(shape, photoRead, verse) {
         if (!photoRead || picture?.first == shape) return@LaunchedEffect
-        val drawn = withContext(Dispatchers.Default) { maker.draw(verse, shape, size, photo, veil, palette) }
+        val drawn = withContext(Dispatchers.Default) { maker.draw(verse, drawnAs, size, photo, veil, palette) }
         picture = shape to drawn
     }
     val shown = picture?.takeIf { it.first == shape }?.second
     val preview = remember(shown) { shown?.asImageBitmap() }
 
-    val name = SharePictureLayout.fileName(content.label, shape)
+    val name = SharePictureLayout.fileName(content.label, shape, shapeName(shape, tab))
     var sharing by remember { mutableStateOf(false) }
     var shareFailed by remember(shape) { mutableStateOf(false) }
     var saved by remember(shape) { mutableStateOf<Boolean?>(null) }
@@ -166,7 +176,7 @@ internal fun ShareSheet(card: VerseFeedCard, controller: VerseScrollController, 
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(PREVIEW_HEIGHT)
+                    .height(previewHeight())
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -178,7 +188,7 @@ internal fun ShareSheet(card: VerseFeedCard, controller: VerseScrollController, 
                     if (preview != null) {
                         Image(
                             bitmap = preview,
-                            contentDescription = tr("${content.label} as a ${shape.label} picture"),
+                            contentDescription = tr("${content.label} as a ${shapeName(shape, tab)} picture"),
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -189,7 +199,7 @@ internal fun ShareSheet(card: VerseFeedCard, controller: VerseScrollController, 
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 ShareShape.entries.forEach { option ->
-                    ShapeChip(option, selected = option == shape, colors = colors, modifier = Modifier.weight(1f)) {
+                    ShapeChip(shapeName(option, tab), option.use, selected = option == shape, colors = colors, modifier = Modifier.weight(1f)) {
                         controller.chooseShareShape(option)
                     }
                 }
@@ -222,9 +232,12 @@ internal fun ShareSheet(card: VerseFeedCard, controller: VerseScrollController, 
     }
 }
 
-/** One of the shapes to share in: its proportions, and what it's for. */
+// Its proportions, or whose screen's.
+private fun shapeName(shape: ShareShape, tab: Boolean): String = if (tab && shape == ShareShape.SCREEN) "Tab" else shape.label
+
+/** One of the shapes to share in: its [name], and what it's for. */
 @Composable
-private fun ShapeChip(shape: ShareShape, selected: Boolean, colors: VsColors, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun ShapeChip(name: String, use: String, selected: Boolean, colors: VsColors, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
@@ -236,7 +249,7 @@ private fun ShapeChip(shape: ShareShape, selected: Boolean, colors: VsColors, mo
             .padding(start = 2.dp, end = 2.dp, top = 9.dp, bottom = 9.dp)
     ) {
         Text(
-            text = shape.label,
+            text = name,
             color = if (selected) colors.onPrimary else colors.ink,
             fontFamily = WorkSansFontFamily,
             fontWeight = FontWeight.SemiBold,
@@ -244,7 +257,7 @@ private fun ShapeChip(shape: ShareShape, selected: Boolean, colors: VsColors, mo
             maxLines = 1
         )
         Text(
-            text = shape.use,
+            text = use,
             color = if (selected) colors.onPrimary.copy(alpha = 0.85f) else colors.soft,
             fontFamily = WorkSansFontFamily,
             fontSize = 11.sp,
@@ -253,17 +266,23 @@ private fun ShapeChip(shape: ShareShape, selected: Boolean, colors: VsColors, mo
     }
 }
 
-// The phone's whole screen, its bars included, for a wallpaper the shape of it.
+// The phone's (or Tab's) whole screen, its bars included, for a wallpaper the shape of it.
 private fun screenSize(context: Context): PictureSize {
     val windows = context.getSystemService(WindowManager::class.java)
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        windows.maximumWindowMetrics.bounds.let { PictureSize(it.width(), it.height()) }
-    } else {
-        val metrics = DisplayMetrics()
-        @Suppress("DEPRECATION")
-        windows.defaultDisplay.getRealMetrics(metrics)
-        PictureSize(metrics.widthPixels, metrics.heightPixels)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val screen = windows.maximumWindowMetrics.bounds
+        if (!screen.isEmpty) return PictureSize(screen.width(), screen.height())
     }
+    val metrics = DisplayMetrics()
+    @Suppress("DEPRECATION")
+    windows.defaultDisplay.getRealMetrics(metrics)
+    return PictureSize(metrics.widthPixels, metrics.heightPixels)
 }
 
 private val PREVIEW_HEIGHT = 320.dp
+
+// On a small Tab held sideways less, so the buttons under it are in sight too.
+@Composable
+private fun previewHeight(): Dp =
+    if (LocalRoom.current == Room.PHONE) PREVIEW_HEIGHT
+    else (LocalConfiguration.current.screenHeightDp.dp - 390.dp).coerceIn(180.dp, PREVIEW_HEIGHT)

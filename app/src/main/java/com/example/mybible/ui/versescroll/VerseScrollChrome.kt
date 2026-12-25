@@ -54,8 +54,10 @@ import com.example.mybible.edition.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,6 +105,9 @@ import com.example.mybible.ui.components.rememberSleepLeft
 import com.example.mybible.ui.components.sleepLeftLabel
 import com.example.mybible.ui.components.PickerDarkGold
 import com.example.mybible.ui.components.PickerPaperGold
+import com.example.mybible.ui.noWider
+import com.example.mybible.ui.pageWidth
+import com.example.mybible.ui.rememberTurned
 import com.example.mybible.versescroll.VerseSource
 import java.util.Locale
 
@@ -111,6 +116,9 @@ private val BAR_BUTTON_WIDTH = 36.dp
 private val BAR_BUTTON_HEIGHT = 42.dp
 
 private val OnColorInk = Color(0xFF2C221E)
+
+// The widest what comes up over a card is on a Tab: the color box, what's just been done, the first hint.
+private val BOX_WIDTH = 560.dp
 
 /** The strip behind the top bar: the theme background fading out, or a darker (lighter) wash over a scene. */
 private fun topScrim(colors: VsColors, scenes: Boolean): Brush =
@@ -358,6 +366,8 @@ internal fun BoxScope.VerseScrollBottomBar(
             .fillMaxWidth()
             .background(bottomScrim(colors, scenes))
             .navigationBarsPadding()
+            // Together under a thumb, not spread across a Tab.
+            .pageWidth(460.dp)
             .padding(start = 12.dp, end = 12.dp, top = 18.dp, bottom = 12.dp)
     ) {
         BarButton(
@@ -524,6 +534,7 @@ internal fun ColorBox(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
             .padding(start = 6.dp, end = 6.dp, bottom = 8.dp + bottom)
+            .noWider(BOX_WIDTH)
             .fillMaxWidth()
             .shadow(14.dp, RoundedCornerShape(18.dp))
             .clip(RoundedCornerShape(18.dp))
@@ -618,6 +629,7 @@ internal fun BoxScope.ToastBar(toast: VsToast, colors: VsColors, onDismiss: () -
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .padding(start = 14.dp, end = 14.dp, bottom = 90.dp + bottom)
+            .noWider(BOX_WIDTH)
             .fillMaxWidth()
             .shadow(12.dp, RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp))
@@ -674,6 +686,7 @@ internal fun BoxScope.FirstTimeHint(colors: VsColors, reduceMotion: Boolean, onD
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .padding(start = 18.dp, end = 18.dp, bottom = 118.dp + bottom)
+            .noWider(BOX_WIDTH)
             .fillMaxWidth()
             .shadow(16.dp, RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
@@ -858,13 +871,20 @@ internal fun VerseScrollSourceSheet(
     onDismiss: () -> Unit
 ) {
     // null: the list of choices; a book's name: its chapters; "": the books.
-    var picking by remember { mutableStateOf<String?>(null) }
+    var picking by rememberTurned<String?>(null)
     // "1 verse", "2,000 verses"; [kind] goes before it: "5 highlighted verses".
     fun verses(n: Int, kind: String = "") = if (n == 1) "1 ${kind}verse" else String.format(Locale.US, "%,d ${kind}verses", n)
     // A search's verses: the words picked so far (every one of them is the same as none), and the
     // verses they'd show.
     val found = current as? VerseSource.Found
-    var picked by remember(found) { mutableStateOf(found?.only.orEmpty()) }
+    var picked by key(found) {
+        // (Kept, as the screen's turned, by their places among its words.)
+        val places = listSaver<Set<MatchedWord>, Int>(
+            save = { words -> words.map { word -> found?.words.orEmpty().indexOfFirst { it.first == word } } },
+            restore = { at -> at.mapNotNull { found?.words?.getOrNull(it)?.first }.toSet() }
+        )
+        rememberTurned(found?.only.orEmpty(), places)
+    }
     val pending = remember(found, picked) {
         found?.copy(only = picked.takeIf { it.size < found.words.size }.orEmpty())
     }

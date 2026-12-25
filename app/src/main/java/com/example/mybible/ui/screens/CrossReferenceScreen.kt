@@ -21,6 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.mybible.model.CrossReferenceItem
+import com.example.mybible.ui.KeepPlaceBeside
+import com.example.mybible.ui.LocalBeside
 import com.example.mybible.ui.MainViewModel
 import com.example.mybible.ui.components.BackTopBar
 import com.example.mybible.ui.components.QuoteTag
@@ -57,8 +60,11 @@ fun CrossReferenceScreen(
     // scroll after landing (same "scroll to clear" idea as Reader's
     // xrefFocusActive), not on a timer or tap, since scrolling is the
     // natural signal that they've moved on to browsing something else.
-    LaunchedEffect(lastTappedKey) {
-        if (lastTappedKey == null) return@LaunchedEffect
+    //
+    // Beside the chapter (a Tab sideways) it stays: it's the one shown there.
+    val beside = LocalBeside.current != null
+    LaunchedEffect(lastTappedKey, beside) {
+        if (lastTappedKey == null || beside) return@LaunchedEffect
         val landedIndex = listState.firstVisibleItemIndex
         val landedOffset = listState.firstVisibleItemScrollOffset
         snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
@@ -69,6 +75,7 @@ fun CrossReferenceScreen(
             }
     }
 
+    KeepPlaceBeside(listState, viewModel::saveCrossReferenceScrollPosition)
     // CrossReferenceScreen is fully disposed (not just hidden) when the
     // user switches tabs — save scroll position on the way out so "return
     // to cross references" lands back in the same spot. Same pattern as
@@ -175,82 +182,78 @@ fun CrossReferenceScreen(
                         items(list) { item ->
                             val itemKey = "${item.targetBook}:${item.targetChapter}:${item.targetVerse}"
                             val isLastTapped = itemKey == lastTappedKey
-                            Card(
-                                onClick = {
-                                    viewModel.navigateToCrossReference(
-                                        item.targetBook,
-                                        item.targetChapter,
-                                        item.targetVerse
-                                    )
-                                },
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                // Same left-edge accent bar as Reader's
-                                // highlight style (idea #1) — height(Min) is
-                                // required for the bar's fillMaxHeight to
-                                // have anything bounded to fill, since this
-                                // Row sits in a wrap-content Card.
-                                Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                                    // Fades out slowly rather than an instant
-                                    // on/off — appears immediately on landing
-                                    // (enter = None) but eases out over a full
-                                    // second once cleared (see
-                                    // clearCrossReferenceLastTapped's caller),
-                                    // giving the eye time to register which
-                                    // card it was before it's gone.
-                                    AnimatedVisibility(
-                                        visible = isLastTapped,
-                                        enter = EnterTransition.None,
-                                        exit = fadeOut(animationSpec = tween(durationMillis = 1000))
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .width(3.dp)
-                                                .fillMaxHeight()
-                                                .background(MaterialTheme.colorScheme.primary)
-                                        )
-                                    }
-                                    Column(modifier = Modifier.weight(1f).padding(12.dp)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            // A quotation (always first): its reference in its side's colour, tagged.
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(
-                                                    text = "${item.targetBook} ${item.targetChapter}:${item.targetVerse}".uppercase(),
-                                                    fontSize = 13.sp,
-                                                    fontFamily = WorkSansFontFamily,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    letterSpacing = 0.5.sp,
-                                                    color = item.quote?.let { quoteColor(it) } ?: MaterialTheme.colorScheme.tertiary
-                                                )
-                                                item.quote?.let { QuoteTag(it, quoteColor(it), Modifier.padding(start = 8.dp)) }
-                                            }
-                                            Icon(
-                                                imageVector = Icons.Default.ArrowForward,
-                                                contentDescription = "Navigate",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = item.previewText,
-                                            fontSize = 17.sp,
-                                            fontFamily = com.example.mybible.ui.theme.SourceSerif4FontFamily,
-                                            lineHeight = 29.07.sp,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                }
+                            CrossReferenceCard(item, isLastTapped) {
+                                viewModel.navigateToCrossReference(item.targetBook, item.targetChapter, item.targetVerse)
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** A verse the source verse goes with: its reference and words, a tap going to it. */
+@Composable
+fun CrossReferenceCard(item: CrossReferenceItem, isLastTapped: Boolean, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        // Same left-edge accent bar as Reader's highlight style (idea #1) — height(Min) is required for
+        // the bar's fillMaxHeight to have anything bounded to fill, since this Row sits in a wrap-content
+        // Card.
+        Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+            // Fades out slowly rather than an instant on/off — appears immediately on landing (enter =
+            // None) but eases out over a full second once cleared (see clearCrossReferenceLastTapped's
+            // caller), giving the eye time to register which card it was before it's gone.
+            AnimatedVisibility(
+                visible = isLastTapped,
+                enter = EnterTransition.None,
+                exit = fadeOut(animationSpec = tween(durationMillis = 1000))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.primary)
+                )
+            }
+            Column(modifier = Modifier.weight(1f).padding(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // A quotation (always first): its reference in its side's colour, tagged.
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "${item.targetBook} ${item.targetChapter}:${item.targetVerse}".uppercase(),
+                            fontSize = 13.sp,
+                            fontFamily = WorkSansFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.5.sp,
+                            color = item.quote?.let { quoteColor(it) } ?: MaterialTheme.colorScheme.tertiary
+                        )
+                        item.quote?.let { QuoteTag(it, quoteColor(it), Modifier.padding(start = 8.dp)) }
+                    }
+                    Icon(
+                        imageVector = Icons.Default.ArrowForward,
+                        contentDescription = "Navigate",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = item.previewText,
+                    fontSize = 17.sp,
+                    fontFamily = com.example.mybible.ui.theme.SourceSerif4FontFamily,
+                    lineHeight = 29.07.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             }
         }
     }

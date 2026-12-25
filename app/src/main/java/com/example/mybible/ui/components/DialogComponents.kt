@@ -41,6 +41,7 @@ import java.time.format.DateTimeFormatter
 import com.example.mybible.model.EnglishDictionaryEntry
 import com.example.mybible.model.HighlightColorDef
 import com.example.mybible.model.RefRange
+import com.example.mybible.ui.rememberTurned
 import com.example.mybible.ui.theme.FrauncesFontFamily
 import com.example.mybible.ui.theme.LiterataFontFamily
 import com.example.mybible.ui.theme.WorkSansFontFamily
@@ -392,7 +393,7 @@ fun RenameHighlightColorDialog(
     onDismiss: () -> Unit,
     onRename: (newLabel: String) -> Unit
 ) {
-    var label by remember(colorDef.colorHex) { mutableStateOf(colorDef.label) }
+    var label by key(colorDef.colorHex) { rememberTurned(colorDef.label) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Rename Color") },

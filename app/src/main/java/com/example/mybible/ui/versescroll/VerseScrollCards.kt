@@ -108,8 +108,9 @@ private val CardTopPadding = 74.dp
 private val InThreadTopPadding = 112.dp
 private val CardBottomPadding = 122.dp
 
-// One size for every verse, whatever its length. A verse with more than the card has room for is cut
-// short with "…" (Read shows the rest).
+// One size for every verse, whatever its length. A verse with more than the card has room for is cut short
+// with "…" (Read shows the rest). On a Tab the size is larger (see CardSize), and a verse too long for it is
+// set smaller first, down to this, a phone's.
 private const val VERSE_SIZE = 26f
 private const val VERSE_LINE_HEIGHT = 1.4f
 
@@ -208,6 +209,8 @@ private val WORD_PATTERN = Regex("[A-Za-z]+(?:['\u2019][A-Za-z]+)*")
  * looks it up, and anywhere else plays or pauses the reading (each once it's clear it isn't a double-tap);
  * double-tap opens the color box, long-press the full verse sheet.
  *
+ * @param beside the card's own picture stands whole beside the words, on a Tab held sideways, this wide for
+ *   the card's height; 0, behind them, as on a phone.
  * @param verseHeld the card's own picture is showing alone first: the verse, and the dimming under it,
  *   come in once this goes false (rising a little into place, unless the phone asks for less motion).
  * @param teluguSize the Telugu under the verse's size, in sp (when [showTelugu]).
@@ -240,11 +243,13 @@ internal fun VerseCardPage(
     burst: CardBurst? = null,
     onWord: (String) -> Unit = {},
     onTapAround: () -> Unit = {},
-    verseHeld: Boolean = false
+    verseHeld: Boolean = false,
+    beside: Float = 0f
 ) {
     val content = card.content
+    val size = cardSize(beside)
     val long = content.wordCount > LONG_VERSE_WORDS
-    val onScene = scene != null
+    val onScene = scene != null && beside == 0f
     val c = if (onScene) colors.onScene() else colors
     val haptics = LocalHapticFeedback.current
     val bursts = remember { mutableStateListOf<Burst>() }
@@ -272,7 +277,9 @@ internal fun VerseCardPage(
             .fillMaxSize()
             .background(colors.bg)
     ) {
-        if (scene != null) {
+        if (beside > 0f) {
+            PictureBeside(image, beside)
+        } else if (scene != null) {
             SceneLayer(
                 scene = scene,
                 cardKey = content.ref.key,
@@ -308,20 +315,22 @@ internal fun VerseCardPage(
                         }
                     )
                 }
+                .clearOf(beside)
                 // Cards inside a Rabbit hole leave room for the "Back to …" button under the top bar.
-                .padding(cardPadding(top = if (card.from != null) InThreadTopPadding else CardTopPadding))
+                .padding(cardPadding(size, top = if (card.from != null) InThreadTopPadding else CardTopPadding))
         ) {
             VerseStack(
                 eyebrow = {
                     when {
-                        card.from != null -> LinkedFromEyebrow(card.from, c, onLinkedFrom)
-                        card.newThread -> IconEyebrow(VerseScrollIcons.Spark, "New thread", c)
-                        else -> Eyebrow(genreOf(content.ref.book), c)
+                        card.from != null -> LinkedFromEyebrow(card.from, c, size, onLinkedFrom)
+                        card.newThread -> IconEyebrow(VerseScrollIcons.Spark, "New thread", c, size)
+                        else -> Eyebrow(genreOf(content.ref.book), c, size)
                     }
                 },
                 lines = content.lines,
                 refs = content.refs,
                 long = long,
+                size = size,
                 colors = c,
                 onScene = onScene,
                 showTelugu = showTelugu,
@@ -340,10 +349,10 @@ internal fun VerseCardPage(
 }
 
 @Composable
-private fun cardPadding(top: Dp = CardTopPadding): PaddingValues {
+private fun cardPadding(size: CardSize, top: Dp = CardTopPadding): PaddingValues {
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    return PaddingValues(start = 24.dp, end = 24.dp, top = top + statusBar, bottom = CardBottomPadding + bottom)
+    return PaddingValues(start = size.side, end = size.side, top = top + statusBar, bottom = CardBottomPadding + bottom)
 }
 
 /**
@@ -377,9 +386,9 @@ private val ReferenceLineStyle = TextStyle(
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
 )
 
-/** [line] in its type: one line of text, so the English and the Telugu stand on one baseline. */
-private fun referenceText(line: ReferenceLine): AnnotatedString = buildAnnotatedString {
-    withStyle(ReferenceEnglish) { append(line.text) }
+/** [line] in its type, [scale] times a phone's: one line of text, so the English and the Telugu stand on one baseline. */
+private fun referenceText(line: ReferenceLine, scale: Float): AnnotatedString = buildAnnotatedString {
+    withStyle(ReferenceEnglish.copy(fontSize = ReferenceEnglish.fontSize * scale)) { append(line.text) }
     // The Telugu app's is all in one font, the verse's.
     if (!Edition.TELUGU_ONLY) line.telugu?.let { addStyle(ReferenceTelugu, it.first, it.last + 1) }
 }
@@ -391,6 +400,7 @@ private fun VerseStack(
     lines: List<VerseLine>,
     refs: List<VerseRef>,
     long: Boolean,
+    size: CardSize,
     colors: VsColors,
     onScene: Boolean,
     showTelugu: Boolean,
@@ -402,7 +412,7 @@ private fun VerseStack(
     cardWords: CardWords
 ) {
     val telugu = if (showTelugu) lines.mapNotNull { it.telugu }.joinToString(" ") else ""
-    val style = verseStyle(colors, onScene)
+    val style = verseStyle(colors, onScene, size)
     // The chips next to the reference say what found the verse, for a search's, outlined, and how the
     // card's verses are highlighted, in their colors: the verse's text itself is left plain.
     val chips = cardColors(refs.map { it.verse }, refs.map(highlightHexes))
@@ -417,10 +427,10 @@ private fun VerseStack(
                         text = { i, words -> verseString(lines[i], showNumber = lines.size > 1, colors.soft, words) },
                         words = { i -> wordsOf(lines[i].text).size },
                         style = style
-                    ) { i, text ->
+                    ) { i, text, fitted ->
                         Text(
                             text = text,
-                            style = style,
+                            style = fitted,
                             onTextLayout = { cardWords.laidOut(i, it) },
                             modifier = Modifier.onGloballyPositioned { cardWords.placed(i, it) }
                         )
@@ -441,9 +451,11 @@ private fun VerseStack(
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             // The reference, "ROMANS 8:28", and with the Telugu "ROMANS · రోమీయులకు 8:28".
                             Text(
-                                text = remember(refs, telugu.isNotEmpty()) { referenceText(referenceLineOf(referencePartsOf(refs), telugu.isNotEmpty())) },
+                                text = remember(refs, telugu.isNotEmpty(), size) {
+                                    referenceText(referenceLineOf(referencePartsOf(refs), telugu.isNotEmpty()), size.labels)
+                                },
                                 color = colors.gold,
-                                style = ReferenceLineStyle,
+                                style = ReferenceLineStyle.copy(lineHeight = ReferenceLineStyle.lineHeight * size.labels),
                                 modifier = Modifier
                                     .align(Alignment.CenterVertically)
                                     .padding(end = 5.dp)
@@ -454,7 +466,7 @@ private fun VerseStack(
                                     color = colors.gold,
                                     fontFamily = labelFont(WorkSansFontFamily),
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = labelSize(10f, 14f),
+                                    fontSize = labelSize(10f, 14f) * size.labels,
                                     letterSpacing = 0.1.em,
                                     maxLines = 1,
                                     modifier = Modifier
@@ -469,7 +481,7 @@ private fun VerseStack(
                                     color = Color(0xFF2C221E),
                                     fontFamily = labelFont(WorkSansFontFamily),
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = labelSize(10f, 14f),
+                                    fontSize = labelSize(10f, 14f) * size.labels,
                                     letterSpacing = 0.1.em,
                                     maxLines = 1,
                                     modifier = Modifier
@@ -504,6 +516,7 @@ private fun VerseStack(
                 }
             ),
             modifier = Modifier
+                .widthIn(max = size.most)
                 .fillMaxWidth()
                 .then(if (long && onScene) Modifier.readingPanel(colors.dark) else Modifier)
         ) { (top, verses, below), constraints ->
@@ -531,7 +544,8 @@ private fun VerseStack(
 /**
  * A card's verses, one under another, in the room the card has for them. A verse that runs out of room
  * stops at its last whole word that fits, with "…"; a verse with no room for even a line is left out,
- * and the one before it then gives up its last words so that it ends in "…". Read shows the rest.
+ * and the one before it then gives up its last words so that it ends in "…". Read shows the rest. Before
+ * any of that, type larger than a phone's ([style], on a Tab) is set as much smaller as it takes to fit.
  *
  * @param text a verse's text: whole (words null), or its first so-many words and "…".
  */
@@ -541,14 +555,18 @@ private fun VerseLines(
     text: (index: Int, words: Int?) -> AnnotatedString,
     words: (index: Int) -> Int,
     style: TextStyle,
-    verse: @Composable (index: Int, text: AnnotatedString) -> Unit
+    verse: @Composable (index: Int, text: AnnotatedString, style: TextStyle) -> Unit
 ) {
     val measurer = rememberTextMeasurer()
     SubcomposeLayout(Modifier.fillMaxWidth()) { constraints ->
         val width = constraints.maxWidth
         val gap = VERSE_GAP.roundToPx()
-        val oneLine = (VERSE_SIZE * VERSE_LINE_HEIGHT).sp.roundToPx()
-        fun heightOf(t: AnnotatedString) = measurer.measure(t, style, constraints = Constraints(maxWidth = width)).size.height
+        var fitted = style
+        fun heightOf(t: AnnotatedString) = measurer.measure(t, fitted, constraints = Constraints(maxWidth = width)).size.height
+        while (fitted.fontSize.value > VERSE_SIZE && (0 until count).sumOf { heightOf(text(it, null)) } + gap * (count - 1) > constraints.maxHeight) {
+            fitted = fitted.copy(fontSize = (fitted.fontSize.value - 1f).coerceAtLeast(VERSE_SIZE).sp)
+        }
+        val oneLine = (fitted.fontSize * VERSE_LINE_HEIGHT).roundToPx()
         // The most words of verse i (and "…") that fit in room; at least one.
         fun cut(i: Int, room: Int): AnnotatedString {
             var lo = 1
@@ -577,7 +595,7 @@ private fun VerseLines(
             else if (shown.isNotEmpty()) shown[shown.lastIndex] = cut(shown.lastIndex, heights.last())
             break
         }
-        val placed = shown.mapIndexed { i, t -> subcompose(i) { verse(i, t) }.first().measure(Constraints(maxWidth = width)) }
+        val placed = shown.mapIndexed { i, t -> subcompose(i) { verse(i, t, fitted) }.first().measure(Constraints(maxWidth = width)) }
         val height = placed.sumOf { it.height } + gap * (placed.size - 1).coerceAtLeast(0)
         layout(width, height) {
             var y = 0
@@ -621,9 +639,9 @@ private fun verseString(line: VerseLine, showNumber: Boolean, numberColor: Color
         append(text.substring(at))
     }
 
-/** The type every verse is set in: one size, whatever the verse's length. */
+/** The type every verse is set in: one [size], whatever the verse's length. */
 @Composable
-private fun verseStyle(colors: VsColors, onScene: Boolean): TextStyle {
+private fun verseStyle(colors: VsColors, onScene: Boolean, size: CardSize): TextStyle {
     val density = LocalDensity.current
     val shadow = if (!onScene) null else with(density) {
         if (colors.dark) Shadow(Color.Black.copy(alpha = 0.35f), Offset(0f, 1.dp.toPx()), 12.dp.toPx())
@@ -632,7 +650,7 @@ private fun verseStyle(colors: VsColors, onScene: Boolean): TextStyle {
     return TextStyle(
         color = colors.ink,
         fontFamily = GelasioFontFamily,
-        fontSize = VERSE_SIZE.sp,
+        fontSize = (VERSE_SIZE * size.verse).sp,
         lineHeight = VERSE_LINE_HEIGHT.em,
         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
         lineBreak = LineBreak.Paragraph,
@@ -641,29 +659,29 @@ private fun verseStyle(colors: VsColors, onScene: Boolean): TextStyle {
 }
 
 @Composable
-private fun Eyebrow(text: String, colors: VsColors) {
+private fun Eyebrow(text: String, colors: VsColors, size: CardSize) {
     Text(
         text = text.uppercase(),
         color = colors.gold,
         fontFamily = labelFont(WorkSansFontFamily),
         fontWeight = FontWeight.SemiBold,
-        fontSize = labelSize(10.5f, 14f),
+        fontSize = labelSize(10.5f, 14f) * size.labels,
         lineHeight = 1.3.em,
         letterSpacing = 0.14.em
     )
 }
 
 @Composable
-private fun IconEyebrow(icon: ImageVector, text: String, colors: VsColors) {
+private fun IconEyebrow(icon: ImageVector, text: String, colors: VsColors, size: CardSize) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Icon(icon, contentDescription = null, tint = colors.gold, modifier = Modifier.size(13.dp))
-        Eyebrow(text, colors)
+        Icon(icon, contentDescription = null, tint = colors.gold, modifier = Modifier.size(13.dp * size.labels))
+        Eyebrow(text, colors, size)
     }
 }
 
 /** "Linked from Isaiah 41:10 · 2 of 3" on a Rabbit hole card; tapping the verse goes back to it. */
 @Composable
-private fun LinkedFromEyebrow(from: LinkedFrom, colors: VsColors, onClick: () -> Unit) {
+private fun LinkedFromEyebrow(from: LinkedFrom, colors: VsColors, size: CardSize, onClick: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -673,13 +691,13 @@ private fun LinkedFromEyebrow(from: LinkedFrom, colors: VsColors, onClick: () ->
                 .clickable(role = Role.Button, onClickLabel = tr("Go back to ${from.label}"), onClick = onClick)
                 .padding(vertical = 8.dp)
         ) {
-            Icon(VerseScrollIcons.Links, contentDescription = null, tint = colors.gold, modifier = Modifier.size(13.dp))
+            Icon(VerseScrollIcons.Links, contentDescription = null, tint = colors.gold, modifier = Modifier.size(13.dp * size.labels))
             Text(
                 text = "Linked from ${from.label}".uppercase(),
                 color = colors.gold,
                 fontFamily = labelFont(WorkSansFontFamily),
                 fontWeight = FontWeight.SemiBold,
-                fontSize = labelSize(10.5f, 14f),
+                fontSize = labelSize(10.5f, 14f) * size.labels,
                 lineHeight = 1.3.em,
                 letterSpacing = 0.14.em,
                 textDecoration = TextDecoration.Underline
@@ -691,7 +709,7 @@ private fun LinkedFromEyebrow(from: LinkedFrom, colors: VsColors, onClick: () ->
                 color = colors.soft,
                 fontFamily = labelFont(WorkSansFontFamily),
                 fontWeight = FontWeight.SemiBold,
-                fontSize = labelSize(10.5f, 14f),
+                fontSize = labelSize(10.5f, 14f) * size.labels,
                 letterSpacing = 0.14.em
             )
         }
@@ -803,21 +821,22 @@ internal fun CheckInPage(
     backToLabel: String = "Discover",
     onBackToDiscover: () -> Unit = {}
 ) {
+    val size = cardSize()
     Box(
         Modifier
             .fillMaxSize()
             .background(colors.bg)
-            .padding(cardPadding()),
+            .padding(cardPadding(size)),
         contentAlignment = Alignment.CenterStart
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Eyebrow("Check-in", colors)
+            Eyebrow("Check-in", colors, size)
             Text(
                 text = "That's $versesToday verse${if (versesToday == 1) "" else "s"}.",
                 color = colors.ink,
                 fontFamily = FrauncesFontFamily,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 31.sp,
+                fontSize = 31.sp * size.labels,
                 lineHeight = 1.15.em
             )
             val text = buildString {
@@ -834,9 +853,9 @@ internal fun CheckInPage(
                 text = text,
                 color = colors.soft,
                 fontFamily = WorkSansFontFamily,
-                fontSize = 15.5.sp,
+                fontSize = 15.5.sp * size.labels,
                 lineHeight = 1.5.em,
-                modifier = Modifier.widthIn(max = 300.dp)
+                modifier = Modifier.widthIn(max = 300.dp * size.labels)
             )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -844,12 +863,12 @@ internal fun CheckInPage(
                 modifier = Modifier.padding(top = 8.dp)
             ) {
                 if (lastVerse != null) {
-                    PillButton("Read ${lastVerse.book} ${lastVerse.chapter}", primary = true, colors = colors, onClick = onRead)
+                    PillButton("Read ${lastVerse.book} ${lastVerse.chapter}", primary = true, colors = colors, onClick = onRead, scale = size.labels)
                 }
                 if (rabbitHoleFrom != null) {
-                    PillButton("Back to $backToLabel", primary = false, colors = colors, onClick = onBackToDiscover)
+                    PillButton("Back to $backToLabel", primary = false, colors = colors, onClick = onBackToDiscover, scale = size.labels)
                 }
-                PillButton(if (rabbitHoleFrom != null) "Keep going" else "Keep scrolling", primary = false, colors = colors, onClick = onKeepGoing)
+                PillButton(if (rabbitHoleFrom != null) "Keep going" else "Keep scrolling", primary = false, colors = colors, onClick = onKeepGoing, scale = size.labels)
             }
         }
     }
@@ -867,38 +886,39 @@ internal fun EndPage(
     onStartAgain: () -> Unit,
     onOtherVerses: () -> Unit
 ) {
+    val size = cardSize()
     Box(
         Modifier
             .fillMaxSize()
             .background(colors.bg)
-            .padding(cardPadding()),
+            .padding(cardPadding(size)),
         contentAlignment = Alignment.CenterStart
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Eyebrow("The end", colors)
+            Eyebrow("The end", colors, size)
             Text(
                 text = "That's the end of $label.",
                 color = colors.ink,
                 fontFamily = FrauncesFontFamily,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 31.sp,
+                fontSize = 31.sp * size.labels,
                 lineHeight = 1.15.em
             )
             Text(
                 text = "Go through it again from the start, or choose other verses to scroll.",
                 color = colors.soft,
                 fontFamily = WorkSansFontFamily,
-                fontSize = 15.5.sp,
+                fontSize = 15.5.sp * size.labels,
                 lineHeight = 1.5.em,
-                modifier = Modifier.widthIn(max = 300.dp)
+                modifier = Modifier.widthIn(max = 300.dp * size.labels)
             )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(top = 8.dp)
             ) {
-                PillButton("Start again", primary = true, colors = colors, onClick = onStartAgain)
-                PillButton("Other verses", primary = false, colors = colors, onClick = onOtherVerses)
+                PillButton("Start again", primary = true, colors = colors, onClick = onStartAgain, scale = size.labels)
+                PillButton("Other verses", primary = false, colors = colors, onClick = onOtherVerses, scale = size.labels)
             }
         }
     }
@@ -906,13 +926,13 @@ internal fun EndPage(
 
 /** The design's rounded buttons: filled for the main action, outlined for the other. */
 @Composable
-internal fun PillButton(label: String, primary: Boolean, colors: VsColors, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun PillButton(label: String, primary: Boolean, colors: VsColors, onClick: () -> Unit, modifier: Modifier = Modifier, scale: Float = 1f) {
     Text(
         text = label,
         color = if (primary) colors.onPrimary else colors.ink,
         fontFamily = WorkSansFontFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
+        fontSize = 14.sp * scale,
         textAlign = TextAlign.Center,
         modifier = modifier
             .clip(CircleShape)
@@ -921,6 +941,6 @@ internal fun PillButton(label: String, primary: Boolean, colors: VsColors, onCli
                 else Modifier.border(1.dp, colors.line, CircleShape)
             )
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 11.dp)
+            .padding(horizontal = 18.dp * scale, vertical = 11.dp * scale)
     )
 }

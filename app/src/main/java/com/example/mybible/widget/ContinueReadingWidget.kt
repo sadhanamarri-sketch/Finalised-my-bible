@@ -37,6 +37,7 @@ import androidx.glance.text.TextStyle
 import com.example.mybible.MainActivity
 import com.example.mybible.R
 import com.example.mybible.edition.Edition
+import com.example.mybible.edition.isTab
 import com.example.mybible.edition.labelSize
 import com.example.mybible.edition.tr
 import com.example.mybible.ui.NavTab
@@ -93,7 +94,8 @@ private fun ContinueReadingContent(
     // Measured on-device (see commit history): default 4x1 placement is
     // 416x94dp, resized to 4x2 is 416x188dp — 140dp sits with a healthy
     // ~46dp margin on both sides of that gap.
-    val isExpanded = LocalSize.current.height >= 140.dp
+    // On a Tab one row alone can be that tall, with only a sliver left above the buttons.
+    val isExpanded = LocalSize.current.height >= if (isTab(context)) 164.dp else 140.dp
     // Quick-action cards below are fixed at this height regardless of how
     // tall the widget gets dragged — 4x2's reference math (188dp widget,
     // minus 2x10dp outer padding, minus the pill's 74dp, minus a 10dp

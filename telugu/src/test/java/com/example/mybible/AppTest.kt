@@ -149,6 +149,7 @@ abstract class AppTest {
     @get:Rule val ui = createEmptyComposeRule()
     protected lateinit var activity: MainActivity
     protected lateinit var viewModel: MainViewModel
+    private lateinit var scenario: ActivityScenario<MainActivity>
     protected val context: Context get() = RuntimeEnvironment.getApplication()
 
     /** A voice that never finishes a verse. */
@@ -173,10 +174,20 @@ abstract class AppTest {
     /** The app opened; past the tour it offers the first time, unless [tour]. */
     protected fun open(imported: Boolean = true, tour: Boolean = false) {
         if (imported) runBlocking { TeluguBibleImporter.importInto(context, AppDatabase.getInstance(context).bibleDao()) }
-        ActivityScenario.launch(MainActivity::class.java).onActivity {
+        scenario = ActivityScenario.launch(MainActivity::class.java).onActivity {
             activity = it
             viewModel = ViewModelProvider(it)[MainViewModel::class.java]
             if (!tour) viewModel.finishTour()
+        }
+        settle(40)
+    }
+
+    /** The phone or Tab turned, or its screen shared with another app: the window is now [qualifiers]'. */
+    protected fun turn(qualifiers: String) {
+        RuntimeEnvironment.setQualifiers(qualifiers)
+        scenario.recreate().onActivity {
+            activity = it
+            viewModel = ViewModelProvider(it)[MainViewModel::class.java]
         }
         settle(40)
     }
@@ -189,7 +200,8 @@ abstract class AppTest {
 
     protected fun app(action: () -> Unit) { activity.runOnUiThread(action); settle() }
 
-    protected fun shot(name: String) {
+    /** The whole screen, kept in build/screens as [name]. */
+    protected fun shot(name: String): Bitmap {
         settle()
         val views = WindowInspector.getGlobalWindowViews().filter { it.isShown }
         val picture = Bitmap.createBitmap(views[0].width, views[0].height, Bitmap.Config.ARGB_8888)
@@ -204,6 +216,7 @@ abstract class AppTest {
             view.draw(canvas)
         }
         File("build/screens").apply { mkdirs() }.resolve("$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return picture
     }
 
     // Every page's leftover English, told together at the end.

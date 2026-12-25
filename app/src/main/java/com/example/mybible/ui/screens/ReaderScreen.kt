@@ -2,6 +2,7 @@ package com.example.mybible.ui.screens
 
 import com.example.mybible.edition.Edition
 import com.example.mybible.edition.tr
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -41,6 +42,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -48,6 +50,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,9 +70,19 @@ import com.example.mybible.model.NoteItem
 import com.example.mybible.model.Verse
 import com.example.mybible.ui.components.RenameHighlightColorDialog
 import com.example.mybible.ui.Detour
+import com.example.mybible.ui.LocalRoom
 import com.example.mybible.ui.MainViewModel
 import com.example.mybible.ui.NavTab
 import com.example.mybible.ui.ReaderPickMode
+import com.example.mybible.ui.Room
+import com.example.mybible.ui.SIDE_PAGE_MS
+import com.example.mybible.ui.SidePage
+import com.example.mybible.ui.VerseBeside
+import com.example.mybible.ui.opensBeside
+import com.example.mybible.ui.readingMargin
+import com.example.mybible.ui.rememberDoneTyping
+import com.example.mybible.ui.rememberTurned
+import com.example.mybible.ui.sideWidth
 import com.example.mybible.ui.components.ReadAloudBar
 import com.example.mybible.ui.components.ReadAloudHint
 import com.example.mybible.ui.components.ReadAloudOffer
@@ -139,7 +152,9 @@ private fun bannerOnButtonColor(identity: Color): Color =
 @Composable
 fun ReaderScreen(
     viewModel: MainViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // On a Tab sideways, the list open beside the chapter, if one is.
+    beside: (@Composable () -> Unit)? = null
 ) {
     val verses by viewModel.verses.collectAsState()
     val verseNumbersWithXrefs by viewModel.verseNumbersWithXrefs.collectAsState()
@@ -180,8 +195,11 @@ fun ReaderScreen(
     // A verse opened from a Nave's topic page returns to that page (see TopicScreen).
     val searchTopic by viewModel.openTopic.collectAsState()
     val lexiconReturnTab by viewModel.lexiconReturnTab.collectAsState()
-    // The banner up: the newest detour's, along the trail of them (backlog 65).
-    val shownDetour by viewModel.shownDetour.collectAsState()
+    // The banner up: the newest detour's, along the trail of them (backlog 65). On two pages, none for a list,
+    // which is there beside the chapter.
+    val room = LocalRoom.current
+    val newestDetour by viewModel.shownDetour.collectAsState()
+    val shownDetour = newestDetour?.takeUnless { room == Room.WIDE && it.opensBeside }
     val readerAnchor by viewModel.readerAnchor.collectAsState()
 
     val completedVerses by viewModel.completedVerses.collectAsState(initial = emptyList())
@@ -209,7 +227,7 @@ fun ReaderScreen(
     val readingMovedFrom by viewModel.readingMovedFrom.collectAsState()
     val chapterReadThrough by viewModel.chapterReadThrough.collectAsState()
     val teluguForReading by viewModel.teluguForReading.collectAsState()
-    var readAloudSheetOpen by remember { mutableStateOf(false) }
+    var readAloudSheetOpen by rememberTurned(false)
     var readAloudBarHeightPx by remember { mutableStateOf(0) }
     // The page moved by hand while a verse is being read, to look around (see LOOK_AROUND_MS), and the
     // times it was let go (a fling coming to rest).
@@ -328,6 +346,28 @@ fun ReaderScreen(
     // which should snap the reader back to the top of the chapter.
     var lastFocusEffectChapterKey by remember { mutableStateOf<Pair<String, Int>?>(null) }
 
+    // A Tab sideways: beside the chapter, the verse tapped (its colors, and the verses it goes with), or
+    // else the list open.
+    val windowWidth = LocalConfiguration.current.screenWidthDp.dp
+    val sideWidth = sideWidth(windowWidth)
+    val sideOpen = room == Room.WIDE && (selectedVerse != null || beside != null)
+    fun marginWith(side: Boolean) = if (room == Room.PHONE) 16.dp else readingMargin(if (side) windowWidth - sideWidth else windowWidth)
+    // The chapter is narrower beside it, and its lines may break elsewhere: as it opens or closes, the verse
+    // tapped (or the first in view) stays where it is on the screen, and one jumped to lands again (below).
+    val tappedItem = remember(currentBook, currentChapter) { intArrayOf(-1) }
+    val sideWasOpen = remember { booleanArrayOf(sideOpen) }
+    SideEffect {
+        if (sideWasOpen[0] == sideOpen) return@SideEffect
+        sideWasOpen[0] = sideOpen
+        xrefFocusLandedRequest = -1
+        itemHeights.clear()
+        val inView = listState.layoutInfo.visibleItemsInfo
+        val kept = inView.firstOrNull { it.index == tappedItem[0] } ?: inView.firstOrNull { it.offset >= 0 }
+        if (kept != null) listState.requestScrollToItem(kept.index, -kept.offset)
+    }
+    // It comes in from the right, the chapter moving over for it.
+    val sideShown by animateFloatAsState(if (sideOpen) 1f else 0f, tween(SIDE_PAGE_MS), label = "sidePage")
+
     // Scroll to top (or the focused cross-reference/search verse) when the
     // chapter changes. Keyed on `verses` too, not just currentBook/
     // currentChapter: those two update synchronously the moment navigation
@@ -343,7 +383,7 @@ fun ReaderScreen(
     // currentBook/currentChapter (loadChapter is called with the same
     // values, which a MutableStateFlow drops as a no-op), so without this
     // key a same-chapter xref tap wouldn't re-scroll or re-focus at all.
-    LaunchedEffect(currentBook, currentChapter, verses, focusedVerseNumber, focusedVerseBlurEnabled, focusedVersePinToTop, readerAnchor, focusRequest) {
+    LaunchedEffect(currentBook, currentChapter, verses, focusedVerseNumber, focusedVerseBlurEnabled, focusedVersePinToTop, readerAnchor, focusRequest, sideOpen) {
         if (verses.isEmpty()) return@LaunchedEffect
         // Guard against a stale `verses` list from before a tab switch —
         // e.g. returning from a Greek/Hebrew lexicon citation tears down
@@ -488,6 +528,8 @@ fun ReaderScreen(
         if (xrefFocusLandedRequest != focusRequest) return@LaunchedEffect
         snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
             .collect { (idx, offset) ->
+                // The page beside opened or closed: to land again.
+                if (xrefFocusLandedRequest != focusRequest) return@collect
                 if (idx != xrefFocusLandedIndex || kotlin.math.abs(offset - xrefFocusLandedOffset) > 4) {
                     xrefFocusActive = false
                     viewModel.clearVerseFocus()
@@ -599,7 +641,8 @@ fun ReaderScreen(
         }
     }
 
-    var showReaderMenu by remember { mutableStateOf(false) }
+    var showReaderMenu by rememberTurned(false)
+    val doneTyping = rememberDoneTyping()
 
     // --- Auto-hide the bottom pill on scroll, matching Capacitor's
     // setupAutoHideBars/hideBars/showBars. Capacitor drives this off
@@ -615,8 +658,9 @@ fun ReaderScreen(
     // Mirrors Capacitor's canHide(): bars are never allowed to hide while
     // a cross-reference back-bar is showing, a sheet/menu is open, or a
     // verse is selected (selection already swaps the pill for the action
-    // toolbar, but this also covers the moment the toolbar is dismissing).
-    val canHideBars = shownDetour == null && !showReaderMenu && selectedVerse == null &&
+    // toolbar, but this also covers the moment the toolbar is dismissing). On two pages the verse's
+    // colors aren't over the bars but beside them.
+    val canHideBars = shownDetour == null && !showReaderMenu && (selectedVerse == null || room == Room.WIDE) &&
         readerPickMode == ReaderPickMode.NONE &&
         readerPickMode == ReaderPickMode.NONE
 
@@ -905,13 +949,152 @@ fun ReaderScreen(
         }
     }
 
+    // Which color's rename dialog is open, if any — rendered as its
+    // own AlertDialog (a separate window), so its position in this Box
+    // doesn't matter — declared once here rather than nested inside the
+    // toolbar branch below so it isn't torn down if the toolbar itself
+    // closes while the rename dialog is still open.
+    var renaming by rememberTurned<String?>(null)
+    val colorToRename = highlightColorDefs.firstOrNull { it.colorHex == renaming }
+
+    // Reading aloud's bar: previous and next (held, the chapter's start), play or pause, the verse being
+    // read (a tap goes to it), its settings, and stop. Over the pill, it can be drawn in to its button
+    // ([compact], see compactBar); with a verse's sheet, it's always the bar.
+    val readingBar: @Composable (Modifier, Boolean?) -> Unit = { barModifier, compact ->
+        ReadAloudBar(
+            state = readAloudState,
+            language = viewModel.readAloudSettings.language,
+            onPlayPause = {
+                if (readAloudState.status == ReadAloudState.Status.PLAYING) viewModel.pauseReading() else viewModel.resumeReading()
+            },
+            onPrevious = { viewModel.readPreviousVerse() },
+            onNext = { viewModel.readNextVerse() },
+            onChapterStart = { viewModel.readFromChapterStart() },
+            onOpenVerse = {
+                val reading = readAloudState.verse
+                if (reading != null && reading.book == currentBook && reading.chapter == currentChapter) {
+                    followReading()
+                } else if (reading != null) {
+                    viewModel.jumpToVerse(reading.book, reading.chapter, reading.verse, focusVerse = false)
+                }
+            },
+            // No other language to go to (no Telugu voice or recording): the settings say why.
+            onLanguage = { if (!viewModel.nextReadLanguage()) readAloudSheetOpen = true },
+            onSettings = { readAloudSheetOpen = true },
+            onStop = { viewModel.stopReading() },
+            sleepLeft = viewModel.readAloud::sleepLeftMs,
+            onSleepIn = viewModel::sleepIn,
+            onSleepAtChapterEnd = viewModel::sleepAtChapterEnd,
+            onCancelSleep = viewModel::cancelSleep,
+            modifier = barModifier,
+            compact = compact,
+            onOpen = { barOpen = true; barTouches++ },
+            onUsed = { barOpen = true; barTouches++ },
+            onMenu = { barMenuOpen = it },
+            progress = readingProgress
+        )
+    }
+
+    // The tapped verse's colors, notes and reading aloud: a sheet over the page, or on a Tab sideways the top
+    // of the page [panelWidth] wide beside it.
+    val verseActions: @Composable (Verse, Dp?) -> Unit = { verse, panelWidth ->
+        // A group printed together acts as one: its colors, notes and reading for all its verses.
+        val members = groupOf(verse)
+        val notesOnVerse = notes.filter { n -> members.any { n.matchesVerse(it.book, it.chapter, it.number) } }
+        val currentHighlights = highlights.onVerse(verse.book, verse.chapter, verse.number)
+        // A quick note goes with the color put on last.
+        val currentHighlight = currentHighlights.lastOrNull()
+
+        VerseActionToolbar(
+            verse = verse,
+            label = "${verse.book} ${verse.chapter}:${members.first().number}" + if (members.size > 1) "\u2013${members.last().number}" else "",
+            highlightColorDefs = highlightColorDefs,
+            currentHighlightColorHexes = currentHighlights.map { it.colorHex },
+            highlightHasLinkedNote = currentHighlight?.noteId != null,
+            existingNotes = notesOnVerse,
+            onToggleHighlight = { hex ->
+                viewModel.toggleHighlightColorOn(members, hex)
+            },
+            onClearHighlight = {
+                viewModel.clearHighlights(members)
+            },
+            onAddQuickNote = { noteText ->
+                val currentHex = currentHighlight?.colorHex
+                if (currentHex != null) {
+                    val colorLabel = highlightColorDefs.find { it.colorHex == currentHex }?.label ?: "Highlight"
+                    viewModel.addHighlightQuickNote(members, currentHex, colorLabel, noteText)
+                }
+            },
+            onAddNote = {
+                // Same "dismiss before navigating" as onOpenNote below —
+                // without this the sheet (now a real modal with a scrim)
+                // stayed open underneath the full-screen Note Editor
+                // instead of closing when the user left it.
+                viewModel.setSelectedVerse(null)
+                viewModel.openNoteEditor(defaultVerses = members)
+            },
+            onOpenNote = { note ->
+                // Matches the note-marker dot: opens straight into a
+                // read-only view of the note, not the editor — editing
+                // is a separate explicit action (the note's own overflow
+                // menu), not something a plain tap should land you in.
+                viewModel.setSelectedVerse(null)
+                viewModel.openNoteReader(note, originTab = NavTab.READER)
+            },
+            onToggleInterlinear = toggle@{
+                if (Edition.TELUGU_ONLY) return@toggle
+                // Anchor on the verse in focus, else the one at the top
+                // of the viewport, same as the pill toggle below — not on
+                // `verse` itself, which is just whichever verse this
+                // selection toolbar happens to be attached to (often
+                // off-screen or near the bottom, since the toolbar is
+                // bottom-aligned) and would jump the view to it instead
+                // of preserving where the user was reading.
+                keepPlaceAcrossToggle { anchor, keepFocus, blur -> viewModel.toggleInterlinear(anchor, keepFocus, blur) }
+            },
+            onDismiss = {
+                viewModel.setSelectedVerse(null)
+            },
+            onRenameColor = { def -> renaming = def.colorHex },
+            onReadAloud = {
+                viewModel.setSelectedVerse(null)
+                // Paused on another verse of this chapter: on from this one in the same reading.
+                if (readingInReader && verseBeingRead != null) {
+                    lookingAround = false
+                    lastReadVerse = null
+                    viewModel.readFromTap(verse.book, verse.chapter, verse.number)
+                } else {
+                    readAloudFrom(verse.number)
+                }
+            },
+            // Paused, the reading bar stays with a sheet: its Play goes on (and closes the sheet). Beside the
+            // chapter, it's under the chapter as always.
+            readingBar = if (readingInReader && panelWidth == null) ({ readingBar(Modifier, null) }) else null,
+            panelWidth = panelWidth
+        )
+    }
+
+    // Back closes the verse beside the chapter (a sheet has its own) before anything else.
+    BackHandler(enabled = room == Room.WIDE && selectedVerse != null) { viewModel.setSelectedVerse(null) }
+
     // Reader owns the whole screen edge-to-edge now (no Scaffold bars to
     // reserve space) — statusBarsPadding here replaces what the old
     // Scaffold topBar used to provide, so the chapter title/first verse
     // never sits under the status bar/notch.
+    //
+    // On a Tab sideways it's the left of two pages (see SidePage, at the end).
+    Box(modifier = modifier.fillMaxSize()) {
     Box(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
+            .then(
+                if (room != Room.WIDE) Modifier else Modifier
+                    .padding(end = if (sideOpen) sideWidth else 0.dp)
+                    .graphicsLayer {
+                        val over = (marginWith(side = false) - marginWith(side = true)).toPx()
+                        translationX = if (sideOpen) (1f - sideShown) * over else -sideShown * over
+                    }
+            )
             .statusBarsPadding()
             .nestedScroll(nestedScrollConnection)
     ) {
@@ -1463,9 +1646,12 @@ fun ReaderScreen(
                 val studiedHere = remember(completedVerses, currentBook, currentChapter) {
                     completedVerses.filter { it.book == currentBook && it.chapter == currentChapter }.mapTo(HashSet()) { it.verse }
                 }
+                val margin = marginWith(sideOpen)
                 LazyColumn(
                     state = listState,
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomOverlayPaddingDp),
+                    contentPadding = PaddingValues(
+                        start = margin, end = margin, top = if (room == Room.PHONE) 8.dp else 20.dp, bottom = bottomOverlayPaddingDp
+                    ),
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("reader_verses_list")
@@ -1538,6 +1724,7 @@ fun ReaderScreen(
                         // from it at once, and nothing opens. Picking verses still picks.
                         val readsOnTap = listening && readerPickMode == ReaderPickMode.NONE
                         fun runUnlessBlurred(action: () -> Unit) {
+                            tappedItem[0] = idx + 1
                             if (readsOnTap) {
                                 if (xrefFocusActive) {
                                     xrefFocusActive = false
@@ -1613,6 +1800,7 @@ fun ReaderScreen(
                             joinedAbove = group != null && verse.number > group.first,
                             joinedBelow = group != null && verse.number < group.last,
                             onVerseClick = {
+                                if (room == Room.WIDE) doneTyping()
                                 runUnlessBlurred {
                                     if (readerPickMode != ReaderPickMode.NONE) {
                                         viewModel.onPickModeVersesTap(groupOf(verse))
@@ -1677,51 +1865,6 @@ fun ReaderScreen(
             }
         }
 
-        // Which color's rename dialog is open, if any — rendered as its
-        // own AlertDialog (a separate window), so its position in this Box
-        // doesn't matter — declared once here rather than nested inside the
-        // toolbar branch below so it isn't torn down if the toolbar itself
-        // closes while the rename dialog is still open.
-        var colorToRename by remember { mutableStateOf<HighlightColorDef?>(null) }
-
-        // Reading aloud's bar: previous and next (held, the chapter's start), play or pause, the verse being
-        // read (a tap goes to it), its settings, and stop. Over the pill, it can be drawn in to its button
-        // ([compact], see compactBar); with a verse's sheet, it's always the bar.
-        val readingBar: @Composable (Modifier, Boolean?) -> Unit = { barModifier, compact ->
-            ReadAloudBar(
-                state = readAloudState,
-                language = viewModel.readAloudSettings.language,
-                onPlayPause = {
-                    if (readAloudState.status == ReadAloudState.Status.PLAYING) viewModel.pauseReading() else viewModel.resumeReading()
-                },
-                onPrevious = { viewModel.readPreviousVerse() },
-                onNext = { viewModel.readNextVerse() },
-                onChapterStart = { viewModel.readFromChapterStart() },
-                onOpenVerse = {
-                    val reading = readAloudState.verse
-                    if (reading != null && reading.book == currentBook && reading.chapter == currentChapter) {
-                        followReading()
-                    } else if (reading != null) {
-                        viewModel.jumpToVerse(reading.book, reading.chapter, reading.verse, focusVerse = false)
-                    }
-                },
-                // No other language to go to (no Telugu voice or recording): the settings say why.
-                onLanguage = { if (!viewModel.nextReadLanguage()) readAloudSheetOpen = true },
-                onSettings = { readAloudSheetOpen = true },
-                onStop = { viewModel.stopReading() },
-                sleepLeft = viewModel.readAloud::sleepLeftMs,
-                onSleepIn = viewModel::sleepIn,
-                onSleepAtChapterEnd = viewModel::sleepAtChapterEnd,
-                onCancelSleep = viewModel::cancelSleep,
-                modifier = barModifier,
-                compact = compact,
-                onOpen = { barOpen = true; barTouches++ },
-                onUsed = { barOpen = true; barTouches++ },
-                onMenu = { barMenuOpen = it },
-                progress = readingProgress
-            )
-        }
-
         if (readAloudSheetOpen) {
             ReadAloudSheet(
                 readAloud = viewModel.readAloud,
@@ -1734,10 +1877,10 @@ fun ReaderScreen(
         colorToRename?.let { def ->
             RenameHighlightColorDialog(
                 colorDef = def,
-                onDismiss = { colorToRename = null },
+                onDismiss = { renaming = null },
                 onRename = { newLabel ->
                     viewModel.renameHighlightColor(def.colorHex, newLabel)
-                    colorToRename = null
+                    renaming = null
                 }
             )
         }
@@ -1747,80 +1890,8 @@ fun ReaderScreen(
         // nav bar, so it no longer needs to report its height back into
         // bottomOverlayHeightPx: the scrim already makes the rest of the
         // screen non-interactive while it's open.
-        if (selectedVerse != null) {
-            val verse = selectedVerse!!
-            // A group printed together acts as one: its colors, notes and reading for all its verses.
-            val members = groupOf(verse)
-            val notesOnVerse = notes.filter { n -> members.any { n.matchesVerse(it.book, it.chapter, it.number) } }
-            val currentHighlights = highlights.onVerse(verse.book, verse.chapter, verse.number)
-            // A quick note goes with the color put on last.
-            val currentHighlight = currentHighlights.lastOrNull()
-
-            VerseActionToolbar(
-                verse = verse,
-                label = "${verse.book} ${verse.chapter}:${members.first().number}" + if (members.size > 1) "\u2013${members.last().number}" else "",
-                highlightColorDefs = highlightColorDefs,
-                currentHighlightColorHexes = currentHighlights.map { it.colorHex },
-                highlightHasLinkedNote = currentHighlight?.noteId != null,
-                existingNotes = notesOnVerse,
-                onToggleHighlight = { hex ->
-                    viewModel.toggleHighlightColorOn(members, hex)
-                },
-                onClearHighlight = {
-                    viewModel.clearHighlights(members)
-                },
-                onAddQuickNote = { noteText ->
-                    val currentHex = currentHighlight?.colorHex
-                    if (currentHex != null) {
-                        val colorLabel = highlightColorDefs.find { it.colorHex == currentHex }?.label ?: "Highlight"
-                        viewModel.addHighlightQuickNote(members, currentHex, colorLabel, noteText)
-                    }
-                },
-                onAddNote = {
-                    // Same "dismiss before navigating" as onOpenNote below —
-                    // without this the sheet (now a real modal with a scrim)
-                    // stayed open underneath the full-screen Note Editor
-                    // instead of closing when the user left it.
-                    viewModel.setSelectedVerse(null)
-                    viewModel.openNoteEditor(defaultVerses = members)
-                },
-                onOpenNote = { note ->
-                    // Matches the note-marker dot: opens straight into a
-                    // read-only view of the note, not the editor — editing
-                    // is a separate explicit action (the note's own overflow
-                    // menu), not something a plain tap should land you in.
-                    viewModel.setSelectedVerse(null)
-                    viewModel.openNoteReader(note, originTab = NavTab.READER)
-                },
-                onToggleInterlinear = toggle@{
-                    if (Edition.TELUGU_ONLY) return@toggle
-                    // Anchor on the verse in focus, else the one at the top
-                    // of the viewport, same as the pill toggle below — not on
-                    // `verse` itself, which is just whichever verse this
-                    // selection toolbar happens to be attached to (often
-                    // off-screen or near the bottom, since the toolbar is
-                    // bottom-aligned) and would jump the view to it instead
-                    // of preserving where the user was reading.
-                    keepPlaceAcrossToggle { anchor, keepFocus, blur -> viewModel.toggleInterlinear(anchor, keepFocus, blur) }
-                },
-                onDismiss = {
-                    viewModel.setSelectedVerse(null)
-                },
-                onRenameColor = { def -> colorToRename = def },
-                onReadAloud = {
-                    viewModel.setSelectedVerse(null)
-                    // Paused on another verse of this chapter: on from this one in the same reading.
-                    if (readingInReader && verseBeingRead != null) {
-                        lookingAround = false
-                        lastReadVerse = null
-                        viewModel.readFromTap(verse.book, verse.chapter, verse.number)
-                    } else {
-                        readAloudFrom(verse.number)
-                    }
-                },
-                // Paused, the reading bar stays with the sheet: its Play goes on (and closes the sheet).
-                readingBar = if (readingInReader) ({ readingBar(Modifier, null) }) else null
-            )
+        if (selectedVerse != null && room != Room.WIDE) {
+            verseActions(selectedVerse!!, null)
         } else {
             // Reading aloud: its bar just over the pill — staying on screen while the pill hides, down where
             // the pill was, and drawn in to a round button at the right while it plays — and over it, what
@@ -1992,7 +2063,7 @@ fun ReaderScreen(
 
                     // --- Full settings screen ---
                     IconButton(
-                        onClick = { viewModel.selectTab(NavTab.SETTINGS) },
+                        onClick = { viewModel.openPage(NavTab.SETTINGS) },
                         modifier = Modifier.size(34.dp).testTag("pill_settings")
                     ) {
                         Icon(
@@ -2060,7 +2131,7 @@ fun ReaderScreen(
                                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                                 onClick = {
                                     showReaderMenu = false
-                                    viewModel.selectTab(NavTab.SEARCH)
+                                    viewModel.openPage(NavTab.SEARCH)
                                 }
                             )
                             DropdownMenuItem(
@@ -2068,7 +2139,7 @@ fun ReaderScreen(
                                 leadingIcon = { Icon(Icons.Default.Highlight, contentDescription = null) },
                                 onClick = {
                                     showReaderMenu = false
-                                    viewModel.selectTab(NavTab.HIGHLIGHTS)
+                                    viewModel.openPage(NavTab.HIGHLIGHTS)
                                 }
                             )
                             // One verse at a time, full screen — see VerseScrollScreen.
@@ -2077,7 +2148,7 @@ fun ReaderScreen(
                                 leadingIcon = { Icon(Icons.Default.SwipeUp, contentDescription = null) },
                                 onClick = {
                                     showReaderMenu = false
-                                    viewModel.openVerseScroll()
+                                    viewModel.openPage(NavTab.VERSE_SCROLL)
                                 }
                             )
                         }
@@ -2086,6 +2157,13 @@ fun ReaderScreen(
             }
         }
 
+    }
+    if (sideOpen) {
+        SidePage(width = sideWidth, shown = { sideShown }) {
+            val verse = selectedVerse
+            if (verse == null) beside?.invoke() else VerseBeside(viewModel, verse) { verseActions(verse, sideWidth) }
+        }
+    }
     }
 }
 

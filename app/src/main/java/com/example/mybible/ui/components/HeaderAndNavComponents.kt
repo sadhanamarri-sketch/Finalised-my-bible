@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import com.example.mybible.edition.Edition
 import com.example.mybible.edition.Icon
 import com.example.mybible.edition.Text
 import androidx.compose.runtime.*
@@ -30,9 +31,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mybible.model.ThemeMode
+import com.example.mybible.ui.LocalBeside
+import com.example.mybible.ui.LocalRoom
+import com.example.mybible.ui.Room
+import com.example.mybible.ui.pageWidth
+import com.example.mybible.ui.rememberDoneTyping
+import com.example.mybible.ui.rememberTurned
 import com.example.mybible.ui.theme.FrauncesFontFamily
 import com.example.mybible.ui.theme.WorkSansFontFamily
 
@@ -87,6 +95,9 @@ fun BackTopBar(
     // the Notes editor/reader screens use this instead of bottom buttons.
     actions: @Composable RowScope.() -> Unit = {}
 ) {
+    // Beside the chapter (a Tab sideways), the page isn't gone back from but closed.
+    val closeBeside = LocalBeside.current
+    val doneTyping = rememberDoneTyping()
     Column(modifier = modifier) {
         TopAppBar(
             title = {
@@ -97,7 +108,17 @@ fun BackTopBar(
                 Text(text = title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, fontFamily = FrauncesFontFamily)
             },
             navigationIcon = {
-                IconButton(onClick = onBack, modifier = Modifier.testTag("back_to_reader")) {
+                if (closeBeside != null) {
+                    IconButton(
+                        onClick = {
+                            doneTyping()
+                            closeBeside()
+                        },
+                        modifier = Modifier.testTag("close_beside")
+                    ) {
+                        Icon(imageVector = Icons.Default.Close, contentDescription = "Close")
+                    }
+                } else IconButton(onClick = onBack, modifier = Modifier.testTag("back_to_reader")) {
                     Icon(imageVector = backIcon, contentDescription = backContentDescription)
                 }
             },
@@ -213,8 +234,8 @@ fun BookChapterPickerSheet(
     getVerseCount: suspend (String, Int) -> Int,
     modifier: Modifier = Modifier
 ) {
-    var selectedBookName by remember { mutableStateOf<String?>(null) }
-    var selectedChapter by remember { mutableStateOf<Int?>(null) }
+    var selectedBookName by rememberTurned<String?>(null)
+    var selectedChapter by rememberTurned<Int?>(null)
     val listState = rememberLazyListState()
 
     // This sheet is a plain boolean-flag overlay on top of Reader (see
@@ -292,14 +313,18 @@ fun BookChapterPickerSheet(
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            when {
-                selectedBookName == null -> BookListStep(
+            val bookList: @Composable () -> Unit = {
+                BookListStep(
                     listState = listState,
                     otCount = otCount,
                     currentBook = currentBook,
                     goldColor = goldColor,
                     onBookSelected = { selectedBookName = it }
                 )
+            }
+            when {
+                selectedBookName == null && LocalRoom.current == Room.PHONE -> bookList()
+                selectedBookName == null -> AllBooks(currentBook, goldColor, onBookSelected = { selectedBookName = it }, asList = bookList)
                 selectedChapter == null -> ChapterGridStep(
                     bookName = selectedBookName!!,
                     onBack = { selectedBookName = null },
@@ -388,16 +413,22 @@ internal fun BookListStep(
 }
 
 @Composable
-private fun BookListGroupBanner(text: String, color: Color) {
+internal fun BookListGroupBanner(text: String, color: Color, size: TextUnit = 10.sp) {
     Text(
         text = text.uppercase(),
-        fontSize = 10.sp,
+        fontSize = size,
         fontFamily = FrauncesFontFamily,
         letterSpacing = 2.sp,
         color = color,
         modifier = Modifier.padding(top = 18.dp, bottom = 6.dp)
     )
 }
+
+// The chapter and verse numbers' boxes: six across on a phone, and as many on a Tab as go across so much of it.
+private val NUMBERS_WIDTH = 860.dp
+
+@Composable
+private fun numberBoxes(): GridCells = if (LocalRoom.current == Room.PHONE) GridCells.Fixed(6) else GridCells.Adaptive(72.dp)
 
 // `chapters` defaults to the book's full 1..N range (BookChapterPickerSheet's
 // use case). The Studied browser shows every chapter too, and overrides
@@ -425,6 +456,7 @@ internal fun ChapterGridStep(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .pageWidth(NUMBERS_WIDTH)
             .padding(horizontal = 18.dp)
     ) {
         Text(
@@ -440,7 +472,7 @@ internal fun ChapterGridStep(
         )
         header()
         LazyVerticalGrid(
-            columns = GridCells.Fixed(6),
+            columns = numberBoxes(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp),
@@ -511,6 +543,7 @@ internal fun VerseGridStep(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .pageWidth(NUMBERS_WIDTH)
             .padding(horizontal = 18.dp)
     ) {
         Text(
@@ -557,7 +590,7 @@ internal fun VerseGridStep(
                 modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp)
             )
             else -> LazyVerticalGrid(
-                columns = GridCells.Fixed(6),
+                columns = numberBoxes(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp),

@@ -79,6 +79,10 @@ import com.example.mybible.pictures.PictureScene
 import com.example.mybible.pictures.PictureScenes
 import com.example.mybible.pictures.PictureShelf
 import com.example.mybible.pictures.Pictures
+import com.example.mybible.ui.ROWS_WIDTH
+import com.example.mybible.ui.pageWidth
+import com.example.mybible.ui.rememberTurned
+import com.example.mybible.ui.rowsMargin
 import com.example.mybible.ui.components.BackTopBar
 import com.example.mybible.ui.components.DsNote
 import com.example.mybible.ui.components.DsOutlineAccentButton
@@ -118,7 +122,9 @@ internal fun PicturesPage(pictures: Pictures, onClose: () -> Unit) {
     // The scene a picture is being picked for, and the scene several start from, kept through the picker.
     var pickingFor by rememberSaveable { mutableStateOf<String?>(null) }
     var severalFrom by rememberSaveable { mutableStateOf<String?>(null) }
-    var previewing by remember { mutableStateOf<PictureScene?>(null) }
+    // The scene whose picture is shown large, by its name.
+    var previewingName by rememberTurned<String?>(null)
+    val previewing = previewingName?.let { name -> scenes.scenes.firstOrNull { it.name == name } }
     var removing by remember { mutableStateOf<Pair<PictureScene, Picture>?>(null) }
     var added by remember { mutableStateOf<Pair<List<Added>, Int>?>(null) }
     val snackbar = remember { SnackbarHostState() }
@@ -205,7 +211,7 @@ internal fun PicturesPage(pictures: Pictures, onClose: () -> Unit) {
     }
 
     BackHandler {
-        if (previewing != null) previewing = null else onClose()
+        if (previewing != null) previewingName = null else onClose()
     }
 
     Box(
@@ -221,8 +227,9 @@ internal fun PicturesPage(pictures: Pictures, onClose: () -> Unit) {
         ) { padding ->
             val done = inBook.count { shelf.forPlace(it.name).isNotEmpty() }
             val nextEmpty = remember(inBook, shelf) { nextEmptyScene(inBook, shelf) }
+            val side = rowsMargin(20.dp)
             LazyColumn(
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 32.dp),
+                contentPadding = PaddingValues(start = side, end = side, top = 16.dp, bottom = 32.dp),
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
@@ -307,7 +314,7 @@ internal fun PicturesPage(pictures: Pictures, onClose: () -> Unit) {
                             onCopyPrompt = { copy("Prompt", scene.prompt) },
                             onCopyName = { copy("Name", scene.name) },
                             onAdd = { addOne(scene) },
-                            onPreview = { previewing = scene },
+                            onPreview = { previewingName = scene.name },
                             onSeveral = { addSeveral(scene) },
                             onRemove = { own.firstOrNull()?.let { removing = scene to it } }
                         )
@@ -329,7 +336,7 @@ internal fun PicturesPage(pictures: Pictures, onClose: () -> Unit) {
                 pictures = pictures,
                 onChange = { addOne(shown) },
                 onRemove = { removing = shown to picture },
-                onClose = { previewing = null }
+                onClose = { previewingName = null }
             )
         }
     }
@@ -344,7 +351,7 @@ internal fun PicturesPage(pictures: Pictures, onClose: () -> Unit) {
                     removing = null
                     scope.launch {
                         if (pictures.remove(picture)) {
-                            if (shelf.forPlace(scene.name).none { it.uri != picture.uri }) previewing = null
+                            if (shelf.forPlace(scene.name).none { it.uri != picture.uri }) previewingName = null
                         } else {
                             say("That picture couldn't be removed.")
                         }
@@ -625,6 +632,7 @@ private fun PicturePreview(
                 .fillMaxWidth()
                 .background(Color.Black.copy(alpha = 0.6f))
                 .navigationBarsPadding()
+                .pageWidth(ROWS_WIDTH)
                 .padding(horizontal = 20.dp, vertical = 14.dp)
         ) {
             Text(

@@ -1461,6 +1461,25 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     *In steps:* 1. the Reader, a verse's sheet and the books (built 23 Dec); 2. read aloud and Verse Scroll (built 23 Dec);
     3. Search (by voice; "యోహాను 3:16" and "యోహాను మూడు పదహారు" open the verse; సమాధానం finds సమాధానము),
     Highlighted Verses and Cross References (built 23 Dec); 4. Settings, widgets, reminders and the tour (built 23 Dec).
+    *On a Tab (built 25 Dec, to try on one):* "Plan it for using in Tab too not just phone" — previews and a plan
+    sent — "Very nice Build everything." The same app and look on both; a phone's screens are as they were,
+    and My Bible is laid out as on a phone on every screen. (A Tab: a screen 600dp or more on its narrow side.)
+    - *Upright, one page,* as on a phone, with larger letters (24 to start with, up to 40), and all 66 books in view.
+    - *Sideways, two:* the chapter at the left, and what's opened from it beside it: a verse tapped (its colors in
+      two rows, and the verses it goes with), Search, Highlighted Verses, Cross References. A verse picked there
+      opens in the chapter, the list staying. Back goes back along the trail (65), then closes the list. Turned
+      (or put beside another app), the place, the list and whatever's open are kept: the detours are the same.
+      How much room there is: ui/Room.kt (PHONE, PAGE, WIDE); MainViewModel.twoPages.
+    - *Verse Scroll:* larger words, sized by the room there is (CardSize.kt), a verse too long for that set
+      smaller, down to a phone's size, before any of it is cut. Sideways, each photo in a wide cut of its own
+      (107 more, 17 MB, with their own dimming: tools/verse_scroll/README.md), and your own pictures, which
+      are upright, whole beside the words. The wallpaper in Share is the Tab's shape, as it's held.
+    - Settings, the Pictures page, the tour and the boxes that come up aren't stretched across it; the widget
+      shows its buttons only once there's room for them under the chapter; "ఫోన్" in the wording shows as
+      "ట్యాబ్" (a line starting "Tab: " is a Tab's own).
+    - Turning a phone now keeps an open sheet or page open too (in the Telugu app; My Bible closes it).
+    - Not joined: a phone's highlights and a Tab's are each its own until Google Drive backup is on (a backup
+      file opened on the other adds them), and the recordings' folder is copied to each.
 
 ## Noted 30 Oct 2026
 

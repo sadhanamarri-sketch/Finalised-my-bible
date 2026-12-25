@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.ClickableText
@@ -625,14 +626,16 @@ fun VerseActionToolbar(
     // Reads the chapter aloud from this verse; null hides the button.
     onReadAloud: (() -> Unit)? = null,
     // A reading paused in the Reader: its bar, at the sheet's top, to play on from there.
-    readingBar: (@Composable () -> Unit)? = null
+    readingBar: (@Composable () -> Unit)? = null,
+    // On a Tab sideways, the top of the page this wide beside the chapter instead of a sheet over it: the
+    // same, its colors larger and in rows.
+    panelWidth: Dp? = null
 ) {
     // A real modal bottom sheet (dimmed scrim, swipe-down-to-dismiss, drag
     // handle) rather than a floating Surface pinned above the nav bar —
     // matches the sheet pattern already used for Notes' filter sheet and
     // the Tag editor, instead of being the one action panel in Reader that
     // looked like a toolbar wedged into the layout.
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     // The quick-note field below can hold focus (and the keyboard open)
@@ -647,17 +650,12 @@ fun VerseActionToolbar(
         focusManager.clearFocus(force = true)
         onDismiss()
     }
-    ModalBottomSheet(
-        onDismissRequest = dismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        modifier = modifier
-    ) {
+    VerseSheet(asPanel = panelWidth != null, onDismiss = dismiss, modifier = modifier) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
+                .then(if (panelWidth == null) Modifier.navigationBarsPadding() else Modifier.padding(top = 18.dp, bottom = 6.dp))
+                .padding(horizontal = PANEL_MARGIN)
                 .padding(bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -784,25 +782,22 @@ fun VerseActionToolbar(
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = if (onRenameColor != null) "Highlight: (long-press a color to rename)" else "Highlight:",
-                    fontSize = 12.sp,
+                    fontSize = if (panelWidth == null) 12.sp else 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
+                Spacer(modifier = Modifier.height(if (panelWidth == null) 6.dp else 10.dp))
+                // A little less than their share, so that rounded to the screen's dots they still fit in a row.
+                val cell = panelWidth?.let { (it - PANEL_MARGIN * 2 - 4.dp) / SWATCHES_IN_A_ROW }
+                SwatchRow(inRows = panelWidth != null) {
                     // Clear swatch — always first: every color off.
                     HighlightSwatchItem(
                         label = "Clear",
+                        cell = cell,
                         content = {
                             Icon(
                                 Icons.Default.FormatColorReset,
                                 contentDescription = "Clear Highlight",
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(if (cell == null) 14.dp else 17.dp)
                             )
                         },
                         swatchColor = MaterialTheme.colorScheme.background,
@@ -817,6 +812,7 @@ fun VerseActionToolbar(
                         val isActive = currentHighlightColorHexes.any { it.equals(def.colorHex, ignoreCase = true) }
                         HighlightSwatchItem(
                             label = def.label,
+                            cell = cell,
                             swatchColor = parseHexColorOrNull(def.colorHex) ?: Color.Gray,
                             isActive = isActive,
                             onClick = {
@@ -916,9 +912,51 @@ private fun notePreviewLine(note: NoteItem, maxChars: Int = 90): String {
     return if (firstLine.length > maxChars) firstLine.take(maxChars - 1) + "…" else firstLine
 }
 
+// The verse's sheet's margins, and how many colors go in a row on the page beside the chapter.
+private val PANEL_MARGIN = 20.dp
+private const val SWATCHES_IN_A_ROW = 5
+
+/** The verse's sheet over the chapter, or ([asPanel]) the top of the page beside it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VerseSheet(asPanel: Boolean, onDismiss: () -> Unit, modifier: Modifier, content: @Composable () -> Unit) {
+    if (asPanel) {
+        Surface(color = MaterialTheme.colorScheme.surface, modifier = modifier.fillMaxWidth(), content = content)
+    } else {
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.surface,
+            modifier = modifier
+        ) { content() }
+    }
+}
+
+/** The colors in one row that scrolls sideways, or [inRows], all of them in sight. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SwatchRow(inRows: Boolean, content: @Composable () -> Unit) {
+    if (inRows) {
+        FlowRow(
+            maxItemsInEachRow = SWATCHES_IN_A_ROW,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) { content() }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.Top
+        ) { content() }
+    }
+}
+
 /** One labeled swatch in the highlight-color row: circle + short label
  *  underneath, checkmark overlay when active — matches Capacitor's
- *  `.hl-swatch-item` (dot + `.hl-label`, `.active` shows a check). */
+ *  `.hl-swatch-item` (dot + `.hl-label`, `.active` shows a check).
+ *  With a [cell], larger, in the middle of a place that wide (see SwatchRow). */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HighlightSwatchItem(
@@ -931,19 +969,20 @@ private fun HighlightSwatchItem(
     content: (@Composable () -> Unit)? = null,
     // Long-press to rename — see RenameHighlightColorDialog. Null on the
     // Clear swatch, which isn't a real color and has nothing to rename.
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    cell: Dp? = null
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             // A longer name widens its swatch a little ("Encouragement") and takes a
             // second line ("Prayer request") rather than being cut off.
-            .widthIn(min = 48.dp, max = 72.dp)
+            .then(if (cell == null) Modifier.widthIn(min = 48.dp, max = 72.dp) else Modifier.width(cell))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Box(
             modifier = Modifier
-                .size(28.dp)
+                .size(if (cell == null) 28.dp else 34.dp)
                 .clip(CircleShape)
                 .background(if (outlineOnly) Color.Transparent else swatchColor)
                 .border(
@@ -961,15 +1000,15 @@ private fun HighlightSwatchItem(
                     Icons.Default.Check,
                     contentDescription = null,
                     tint = if (swatchColor.luminance() < 0.5f) Color.White else Color.Black,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(if (cell == null) 14.dp else 17.dp)
                 )
             }
         }
         Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = label,
-            fontSize = 9.5.sp,
-            lineHeight = 11.sp,
+            fontSize = if (cell == null) 9.5.sp else 13.sp,
+            lineHeight = if (cell == null) 11.sp else 17.sp,
             letterSpacing = 0.sp,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,

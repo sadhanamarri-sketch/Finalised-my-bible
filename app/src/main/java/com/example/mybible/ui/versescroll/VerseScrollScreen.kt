@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -30,11 +31,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -61,8 +62,11 @@ import com.example.mybible.model.HIGHLIGHT_COLOR_DEFS
 import com.example.mybible.model.HighlightItem
 import com.example.mybible.model.NoteItem
 import com.example.mybible.model.Verse
+import com.example.mybible.ui.LocalRoom
 import com.example.mybible.ui.MainViewModel
 import com.example.mybible.ui.NavTab
+import com.example.mybible.ui.Room
+import com.example.mybible.ui.rememberTurned
 import com.example.mybible.ui.components.ReadAloudSheet
 import com.example.mybible.ui.components.readLanguageName
 import com.example.mybible.ui.components.rememberReadAloudNotificationAsk
@@ -176,6 +180,14 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
         }
     }
     val motion = controller.motion && !reduceMotion
+    val room = LocalRoom.current
+    // How wide a card's own picture is for the card's height when it stands beside the words, on a Tab held
+    // sideways (it's an upright picture); 0 when it's behind them, or the card has none.
+    @Composable
+    fun besideOn(card: VerseFeedCard?): Float {
+        val scene = card?.takeIf { room == Room.WIDE }?.let { controller.sceneFor(it, room) } ?: return 0f
+        return if (scene.own) pictureBeside(controller.shapeOf(scene)) else 0f
+    }
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
@@ -196,22 +208,24 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
     }
 
     // ---- screen-only state ----
-    var pickerIndex by remember { mutableIntStateOf(-1) }
+    var pickerIndex by rememberTurned(-1)
     var pickerArm by remember { mutableIntStateOf(0) }
-    var pickerMillis by remember { mutableLongStateOf(0L) }
+    var pickerMillis by rememberTurned(0L)
     // A color picked in the box a double-tap opened: the card's ring pops in it.
-    var pickerFromTap by remember { mutableStateOf(false) }
+    var pickerFromTap by rememberTurned(false)
     // A tap that only closed the color box does nothing more (no look-up, no play or pause).
     var pressClosedPicker by remember { mutableStateOf(false) }
     var burst by remember { mutableStateOf<Pair<Int, CardBurst>?>(null) }
     var toast by remember { mutableStateOf<VsToast?>(null) }
-    var sheetCard by remember { mutableStateOf<VerseFeedCard?>(null) }
-    var shareCard by remember { mutableStateOf<VerseFeedCard?>(null) }
-    var settingsOpen by remember { mutableStateOf(false) }
+    // A card kept by its number.
+    val cardSaver = Saver<VerseFeedCard?, Long>(save = { it?.uid }, restore = { uid -> controller.cards.firstOrNull { it.uid == uid } as? VerseFeedCard })
+    var sheetCard by rememberTurned<VerseFeedCard?>(null, cardSaver)
+    var shareCard by rememberTurned<VerseFeedCard?>(null, cardSaver)
+    var settingsOpen by rememberTurned(false)
     // The Pictures page, kept open through a trip to the phone's picture picker.
     var picturesOpen by rememberSaveable { mutableStateOf(false) }
-    var sourcesOpen by remember { mutableStateOf(false) }
-    var readAloudOpen by remember { mutableStateOf(false) }
+    var sourcesOpen by rememberTurned(false)
+    var readAloudOpen by rememberTurned(false)
     val readAloudState by viewModel.readAloudState.collectAsState()
     val askForNotifications = rememberReadAloudNotificationAsk()
     val feedAlpha = remember { Animatable(1f) }
@@ -303,7 +317,7 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
     val lookingUp by viewModel.selectedEnglishWord.collectAsState()
     val writingNote by viewModel.showNoteEditor.collectAsState()
     val readingNote by viewModel.noteToRead.collectAsState()
-    var pausedForLook by remember { mutableStateOf(false) }
+    var pausedForLook by rememberTurned(false)
     fun pauseForLook() {
         if (viewModel.readAloudState.value.status != ReadAloudState.Status.PLAYING) return
         viewModel.pauseReading()
@@ -396,17 +410,21 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
             ) { page ->
                 when (val card = cards.getOrNull(page)) {
                     is VerseFeedCard -> {
-                        val scene = controller.sceneFor(card)
+                        val scene = controller.sceneFor(card, room)
+                        val beside = besideOn(card)
                         val sceneId = scene?.id
                         val image by produceState(initialValue = sceneId?.let { controller.cachedImage(it) }, sceneId) {
                             value = sceneId?.let { controller.cachedImage(it) ?: controller.loadImage(it) }
                         }
                         val firstNote = card.content.refs.firstNotNullOfOrNull { notesByKey[it.key]?.firstOrNull() }
                         val isCurrent = pagerState.settledPage == page
-                        // A card with its own picture shows it alone first, once it has come to rest.
-                        val held = controller.holdsVerse(card)
-                        LaunchedEffect(card.uid, isCurrent, held) {
+                        // A card with its own picture shows it alone first, once it has come to rest; with the
+                        // picture beside the words, not over it, there's nothing to wait for.
+                        val holds = controller.holdsVerse(card)
+                        val held = holds && beside == 0f
+                        LaunchedEffect(card.uid, isCurrent, holds, held) {
                             if (isCurrent && held) controller.startReveal(card)
+                            else if (isCurrent && holds) controller.showVerse(card)
                         }
                         VerseCardPage(
                             card = card,
@@ -417,6 +435,7 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
                             reduceMotion = reduceMotion,
                             isCurrent = isCurrent,
                             verseHeld = held,
+                            beside = beside,
                             showTelugu = controller.showTelugu,
                             teluguSize = controller.teluguSize,
                             // A search's verses (not a Rabbit hole's links): what found each.
@@ -498,7 +517,7 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
             LaunchedEffect(pagerState) {
                 snapshotFlow { pagerState.currentPage to cards.size }.collect { (page, _) ->
                     for (j in (page - 1)..(page + 2)) {
-                        (cards.getOrNull(j) as? VerseFeedCard)?.let { controller.sceneFor(it) }?.let { controller.loadImage(it.id) }
+                        (cards.getOrNull(j) as? VerseFeedCard)?.let { controller.sceneFor(it, room) }?.let { controller.loadImage(it.id) }
                     }
                 }
             }
@@ -506,135 +525,140 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
             val current = cards.getOrNull(pagerState.settledPage)
             val verseCard = current as? VerseFeedCard
             val picking = pickerIndex >= 0 && pickerIndex == pagerState.settledPage
-            // The card on screen has a photo or picture behind it: the bars are drawn for that.
-            val scenes = verseCard?.let { controller.sceneFor(it) } != null
+            // The card on screen has a photo or picture behind it: the bars are drawn for that. A picture beside
+            // the words is left clear of everything.
+            val beside = besideOn(verseCard)
+            val clear by animateFloatAsState(beside, tween(BARS_MOVE_MS), label = "clearOfPicture")
+            val scenes = beside == 0f && verseCard?.let { controller.sceneFor(it, room) } != null
 
             val inRabbitHole = controller.mode == FeedMode.RABBIT_HOLE
-            VerseScrollTopBar(
-                colors = colors,
-                scenes = scenes,
-                rabbitHole = inRabbitHole,
-                backTo = controller.rabbitHoleRoot(pagerState.settledPage)?.content?.label,
-                modeLabel = controller.source.label,
-                language = viewModel.readAloudSettings.language,
-                reading = controller.speakerOn,
-                sleepButton = if (readAloudState.place == ReadingPlace.VERSE_SCROLL) {
-                    {
-                        SleepButton(
-                            readAloudState, colors, viewModel.readAloud::sleepLeftMs,
-                            onSleepIn = viewModel::sleepIn, onCancel = viewModel::cancelSleep
-                        )
-                    }
-                } else null,
-                onBack = {
-                    if (inRabbitHole) {
-                        leave(toRoot = true) { root -> if (root != null) "Out of the Rabbit hole \u00b7 back at $root" else "Out of the Rabbit hole" }
-                    } else {
-                        viewModel.closeVerseScroll()
-                    }
-                },
-                onDiscover = {
-                    if (inRabbitHole) {
-                        leave(toRoot = false) { "${controller.source.label} \u00b7 ${controller.source.blurb}" }
-                    } else {
-                        hidePicker()
-                        sourcesOpen = true
-                    }
-                },
-                onRabbitHole = {
-                    if (!inRabbitHole) {
-                        val index = controller.verseIndexAtOrBefore(pagerState.settledPage)
-                        val from = index?.let { cards[it] as? VerseFeedCard }
-                        if (index != null && from != null) {
-                            hidePicker()
-                            controller.followFrom(index, link = null, advance = false)
-                            showToast("Rabbit hole \u00b7 your next swipes follow links from ${from.content.label}")
-                        }
-                    }
-                },
-                onBackTo = {
-                    leave(toRoot = true) { root -> if (root != null) "Out of the Rabbit hole \u00b7 back at $root" else "Out of the Rabbit hole" }
-                },
-                onLanguage = {
-                    hidePicker()
-                    if (viewModel.nextReadLanguage()) {
-                        showToast("Reading in ${readLanguageName(viewModel.readAloudSettings.language)}")
-                    } else {
-                        // No other language to go to (no Telugu voice or recording): the settings say why.
-                        readAloudOpen = true
-                    }
-                },
-                onSettings = {
-                    hidePicker()
-                    settingsOpen = true
-                }
-            )
-
-            if (verseCard != null && !picking) {
-                VersesTodayCounter(controller.versesToday, if (scenes) colors.onScene() else colors)
-                if (readAloudState.active && readAloudState.place == ReadingPlace.VERSE_SCROLL && controller.reads(verseCard)) {
-                    CardProgress(
-                        card = verseCard,
-                        language = viewModel.readAloudSettings.language,
-                        progress = viewModel.readAloud::progress,
-                        colors = if (scenes) colors.onScene() else colors,
-                        onSeek = { part, at -> viewModel.readAloud.seek(part, at) },
-                        onVerse = { verse -> verseCard.content.ref.let { viewModel.readAloud.moveTo(it.book, it.chapter, verse) } }
-                    )
-                }
-                // Read to its end, too, when it's most wanted.
-                if (readAloudState.place == ReadingPlace.VERSE_SCROLL && controller.canReplay(verseCard)) {
-                    ReplayButton(if (scenes) colors.onScene() else colors, scenes) { controller.replay() }
-                }
-                VerseScrollBottomBar(
+            Box(Modifier.fillMaxSize().clearOf(clear)) {
+                VerseScrollTopBar(
                     colors = colors,
                     scenes = scenes,
-                    highlight = colorsOf(verseCard).takeIf { it.isNotEmpty() }?.let { hexes ->
-                        BarHighlight(hexes, labelOf(hexes.first()) + if (hexes.size > 1) " +${hexes.size - 1}" else "")
+                    rabbitHole = inRabbitHole,
+                    backTo = controller.rabbitHoleRoot(pagerState.settledPage)?.content?.label,
+                    modeLabel = controller.source.label,
+                    language = viewModel.readAloudSettings.language,
+                    reading = controller.speakerOn,
+                    sleepButton = if (readAloudState.place == ReadingPlace.VERSE_SCROLL) {
+                        {
+                            SleepButton(
+                                readAloudState, colors, viewModel.readAloud::sleepLeftMs,
+                                onSleepIn = viewModel::sleepIn, onCancel = viewModel::cancelSleep
+                            )
+                        }
+                    } else null,
+                    onBack = {
+                        if (inRabbitHole) {
+                            leave(toRoot = true) { root -> if (root != null) "Out of the Rabbit hole \u00b7 back at $root" else "Out of the Rabbit hole" }
+                        } else {
+                            viewModel.closeVerseScroll()
+                        }
                     },
-                    // The color box, where Remove lives too.
-                    onHighlight = { showPicker(pagerState.settledPage) },
-                    onNote = { viewModel.openNoteEditor(defaultVerse = asVerse(verseCard)) },
-                    onRead = {
-                        val ref = verseCard.content.ref
-                        viewModel.readFromVerseScroll(ref.book, ref.chapter, ref.verse)
+                    onDiscover = {
+                        if (inRabbitHole) {
+                            leave(toRoot = false) { "${controller.source.label} \u00b7 ${controller.source.blurb}" }
+                        } else {
+                            hidePicker()
+                            sourcesOpen = true
+                        }
                     },
-                    onShare = {
+                    onRabbitHole = {
+                        if (!inRabbitHole) {
+                            val index = controller.verseIndexAtOrBefore(pagerState.settledPage)
+                            val from = index?.let { cards[it] as? VerseFeedCard }
+                            if (index != null && from != null) {
+                                hidePicker()
+                                controller.followFrom(index, link = null, advance = false)
+                                showToast("Rabbit hole \u00b7 your next swipes follow links from ${from.content.label}")
+                            }
+                        }
+                    },
+                    onBackTo = {
+                        leave(toRoot = true) { root -> if (root != null) "Out of the Rabbit hole \u00b7 back at $root" else "Out of the Rabbit hole" }
+                    },
+                    onLanguage = {
                         hidePicker()
-                        toast = null
-                        shareCard = verseCard
+                        if (viewModel.nextReadLanguage()) {
+                            showToast("Reading in ${readLanguageName(viewModel.readAloudSettings.language)}")
+                        } else {
+                            // No other language to go to (no Telugu voice or recording): the settings say why.
+                            readAloudOpen = true
+                        }
+                    },
+                    onSettings = {
+                        hidePicker()
+                        settingsOpen = true
                     }
                 )
-            }
 
-            val slide = with(LocalDensity.current) { 10.dp.roundToPx() }
-            AnimatedVisibility(
-                visible = picking && verseCard != null,
-                enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { slide },
-                exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { slide },
-                modifier = Modifier.align(Alignment.BottomCenter)
-            ) {
-                val boxCard = verseCard
-                if (boxCard != null) {
-                    ColorBox(
+                if (verseCard != null && !picking) {
+                    VersesTodayCounter(controller.versesToday, if (scenes) colors.onScene() else colors)
+                    if (readAloudState.active && readAloudState.place == ReadingPlace.VERSE_SCROLL && controller.reads(verseCard)) {
+                        CardProgress(
+                            card = verseCard,
+                            language = viewModel.readAloudSettings.language,
+                            progress = viewModel.readAloud::progress,
+                            colors = if (scenes) colors.onScene() else colors,
+                            onSeek = { part, at -> viewModel.readAloud.seek(part, at) },
+                            onVerse = { verse -> verseCard.content.ref.let { viewModel.readAloud.moveTo(it.book, it.chapter, verse) } }
+                        )
+                    }
+                    // Read to its end, too, when it's most wanted.
+                    if (readAloudState.place == ReadingPlace.VERSE_SCROLL && controller.canReplay(verseCard)) {
+                        ReplayButton(if (scenes) colors.onScene() else colors, scenes) { controller.replay() }
+                    }
+                    VerseScrollBottomBar(
                         colors = colors,
-                        defs = colorDefs,
-                        current = colorsOf(boxCard),
-                        onPick = { hex ->
-                            val adding = colorsOf(boxCard).none { it.equals(hex, ignoreCase = true) }
-                            toggleColor(boxCard, hex)
-                            if (adding && pickerFromTap) burst = pagerState.settledPage to CardBurst(System.nanoTime(), hex)
-                            armPicker(PICKER_AFTER_PICK_MS)
+                        scenes = scenes,
+                        highlight = colorsOf(verseCard).takeIf { it.isNotEmpty() }?.let { hexes ->
+                            BarHighlight(hexes, labelOf(hexes.first()) + if (hexes.size > 1) " +${hexes.size - 1}" else "")
                         },
-                        onNote = {
-                            hidePicker()
-                            sheetCard = boxCard
+                        // The color box, where Remove lives too.
+                        onHighlight = { showPicker(pagerState.settledPage) },
+                        onNote = { viewModel.openNoteEditor(defaultVerse = asVerse(verseCard)) },
+                        onRead = {
+                            val ref = verseCard.content.ref
+                            viewModel.readFromVerseScroll(ref.book, ref.chapter, ref.verse)
                         },
-                        onRemove = {
+                        onShare = {
                             hidePicker()
-                            removeColor(boxCard)
+                            toast = null
+                            shareCard = verseCard
                         }
                     )
+                }
+
+                val slide = with(LocalDensity.current) { 10.dp.roundToPx() }
+                AnimatedVisibility(
+                    visible = picking && verseCard != null,
+                    enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { slide },
+                    exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { slide },
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                ) {
+                    val boxCard = verseCard
+                    if (boxCard != null) {
+                        ColorBox(
+                            colors = colors,
+                            defs = colorDefs,
+                            current = colorsOf(boxCard),
+                            onPick = { hex ->
+                                val adding = colorsOf(boxCard).none { it.equals(hex, ignoreCase = true) }
+                                toggleColor(boxCard, hex)
+                                if (adding && pickerFromTap) burst = pagerState.settledPage to CardBurst(System.nanoTime(), hex)
+                                armPicker(PICKER_AFTER_PICK_MS)
+                            },
+                            onNote = {
+                                hidePicker()
+                                sheetCard = boxCard
+                            },
+                            onRemove = {
+                                hidePicker()
+                                removeColor(boxCard)
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -678,12 +702,13 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
         }
 
         val shownToast = toast
-        if (shownToast != null) {
-            ToastBar(shownToast, colors, onDismiss = { toast = null })
-        }
-
-        if (!controller.hintSeen && controller.cards.isNotEmpty()) {
-            FirstTimeHint(colors, reduceMotion, onDismiss = { controller.dismissHint() })
+        val hint = !controller.hintSeen && controller.cards.isNotEmpty()
+        if (shownToast != null || hint) {
+            val beside = besideOn(controller.cards.getOrNull(controller.currentIndex) as? VerseFeedCard)
+            Box(Modifier.fillMaxSize().clearOf(beside)) {
+                if (shownToast != null) ToastBar(shownToast, colors, onDismiss = { toast = null })
+                if (hint) FirstTimeHint(colors, reduceMotion, onDismiss = { controller.dismissHint() })
+            }
         }
 
         if (picturesOpen) {
@@ -798,6 +823,9 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
 // The color box closes this soon after a pick.
 private const val PICKER_AFTER_PICK_MS = 380L
 private const val TOAST_MS = 3800L
+
+// A card with its own picture beside its words come to rest, or left: the bars move out of its way, or back.
+private const val BARS_MOVE_MS = 260
 
 // Reading aloud paused for something opened over the card plays on this soon after it's closed.
 private const val PLAY_ON_AFTER_MS = 300L

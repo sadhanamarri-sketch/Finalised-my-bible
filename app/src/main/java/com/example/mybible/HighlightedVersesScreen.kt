@@ -65,11 +65,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mybible.model.HIGHLIGHT_COLOR_DEFS
 import com.example.mybible.model.ThemeMode
+import com.example.mybible.ui.KeepPlaceBeside
+import com.example.mybible.ui.LocalBeside
 import com.example.mybible.ui.MainViewModel
 import com.example.mybible.ui.components.BIBLE_BOOKS
 import com.example.mybible.ui.components.BackTopBar
 import com.example.mybible.ui.components.NeSectionLabel
 import com.example.mybible.ui.components.parseHexColorOrNull
+import com.example.mybible.ui.rememberDoneTyping
+import com.example.mybible.ui.rememberTurned
 import com.example.mybible.ui.theme.SourceSerif4FontFamily
 import com.example.mybible.ui.theme.WorkSansFontFamily
 import kotlinx.coroutines.launch
@@ -128,7 +132,7 @@ fun HighlightedVersesScreen(
     val currentChapter by viewModel.currentChapter.collectAsState()
     val filter by viewModel.highlightsFilter.collectAsState()
     val newestFirst by viewModel.highlightsNewestFirst.collectAsState()
-    var showFilterSheet by remember { mutableStateOf(false) }
+    var showFilterSheet by rememberTurned(false, key = "highlights_filter")
 
     val shown = remember(highlights, filter, currentBook, currentChapter) {
         highlights.filtered(filter.place, filter.colorHexes, filter.query, currentBook, currentChapter)
@@ -140,6 +144,7 @@ fun HighlightedVersesScreen(
         initialFirstVisibleItemIndex = viewModel.highlightsScrollIndex.value,
         initialFirstVisibleItemScrollOffset = viewModel.highlightsScrollOffset.value
     )
+    KeepPlaceBeside(listState, viewModel::saveHighlightsScrollPosition)
     // The page is torn down with its tab — note where the list was, for a Return.
     DisposableEffect(Unit) {
         onDispose {
@@ -157,6 +162,8 @@ fun HighlightedVersesScreen(
         }
     }
 
+    val beside = LocalBeside.current != null
+    val doneTyping = rememberDoneTyping()
     val searchFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     var focusSearch by remember { mutableStateOf(false) }
@@ -265,7 +272,14 @@ fun HighlightedVersesScreen(
                     groups.forEach { group ->
                         stickyHeader(key = "group:${group.title}") { GroupHeading(group.title, group.items.size) }
                         items(group.items, key = { it.key }) { item ->
-                            HighlightedVerseRow(item = item, onClick = { onOpenVerse(item) })
+                            HighlightedVerseRow(
+                                item = item,
+                                onClick = {
+                                    // Beside the chapter the page stays, but the typing's done.
+                                    if (beside) doneTyping()
+                                    onOpenVerse(item)
+                                }
+                            )
                         }
                     }
                 }

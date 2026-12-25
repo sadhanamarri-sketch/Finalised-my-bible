@@ -2,6 +2,7 @@ package com.example.mybible.pictures
 
 import com.example.mybible.data.TeluguBibleImporter
 import com.example.mybible.edition.Edition
+import com.example.mybible.edition.isTab
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -39,6 +40,9 @@ import kotlin.math.roundToInt
  */
 class Pictures(context: Context, private val scope: CoroutineScope) {
     private val app = context.applicationContext
+
+    // The card the pictures are measured on: this screen's.
+    private val card = if (isTab(app)) PictureVeil.TAB else PictureVeil.PHONE
 
     data class Status(
         /** The folder chosen, by its name; null before one is. */
@@ -245,7 +249,7 @@ class Pictures(context: Context, private val scope: CoroutineScope) {
         for (picture in _shelf.value.pictures) {
             if (picture.uri in _veils.value) continue
             kotlin.coroutines.coroutineContext.ensureActive()
-            val bitmap = decodeSampled(Uri.parse(picture.uri), PictureVeil.CARD_H * 2, Bitmap.Config.ARGB_8888) ?: continue
+            val bitmap = decodeSampled(Uri.parse(picture.uri), card.height * 2, Bitmap.Config.ARGB_8888) ?: continue
             val veil = veilOf(bitmap)
             bitmap.recycle()
             _veils.update { it + (picture.uri to veil) }
@@ -389,14 +393,14 @@ class Pictures(context: Context, private val scope: CoroutineScope) {
 
     // How much [bitmap] needs dimming under a verse: measured on it as a card shows it, small.
     private fun veilOf(bitmap: Bitmap): PictureVeil.Veil {
-        val (left, top, width, height) = PictureVeil.cardCrop(bitmap.width, bitmap.height)
-        val card = Bitmap.createBitmap(bitmap, left, top, width, height)
-        val small = Bitmap.createScaledBitmap(card, PictureVeil.CARD_W, PictureVeil.CARD_H, true)
-        val pixels = IntArray(PictureVeil.CARD_W * PictureVeil.CARD_H)
-        small.getPixels(pixels, 0, PictureVeil.CARD_W, 0, 0, PictureVeil.CARD_W, PictureVeil.CARD_H)
-        if (small !== card) small.recycle()
-        if (card !== bitmap) card.recycle()
-        return PictureVeil.measure(pixels)
+        val (left, top, width, height) = PictureVeil.cardCrop(bitmap.width, bitmap.height, card)
+        val shown = Bitmap.createBitmap(bitmap, left, top, width, height)
+        val small = Bitmap.createScaledBitmap(shown, card.width, card.height, true)
+        val pixels = IntArray(card.width * card.height)
+        small.getPixels(pixels, 0, card.width, 0, 0, card.width, card.height)
+        if (small !== shown) small.recycle()
+        if (shown !== bitmap) shown.recycle()
+        return PictureVeil.measure(pixels, card)
     }
 
     // ---- what's kept between visits ----

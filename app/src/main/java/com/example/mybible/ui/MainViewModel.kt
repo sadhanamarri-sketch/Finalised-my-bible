@@ -130,6 +130,10 @@ private const val DETOUR_SETTLE_MS = 300_000L
 // resetHighlightsPageWhenOffScreen.
 private const val TAB_CHANGE_MS = 400L
 
+// How far below the top of the page a chapter's first verse is put back (see putReaderBack): further than it
+// goes, which is under the chapter's title.
+private const val CHAPTER_TOP_PX = 10_000
+
 // How long the reading bar offers Undo after a tap moved the reading, and Next chapter once a chapter's
 // been read to its end.
 private const val UNDO_OFFER_MS = 5_000L
@@ -453,7 +457,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         finishReaderRestore()
         if (existing.value != null) return
         val anchor = _readerAnchor.value
-        val sourceVerseNumber = anchor?.takeIf {
+        // Beside its list (two pages) the Reader is still on screen, wherever it's been moved to since.
+        val sourceVerseNumber = if (twoPages && readerOnScreen()) liveTopVerse ?: 1 else anchor?.takeIf {
             it.book == _currentBook.value && it.chapter == _currentChapter.value
         }?.verse ?: 1
         existing.value = ReaderScrollAnchor(_currentBook.value, _currentChapter.value, sourceVerseNumber)
@@ -476,6 +481,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // notes where it is in the meantime runs [restore] first.
     private fun leaveReaderThenRestore(tab: NavTab, restore: () -> Unit) {
         selectTab(tab)
+        if (twoPages && tab.opensBeside) {
+            // The list is beside the Reader, which isn't left.
+            restore()
+            return
+        }
         readerRestore = restore
         readerRestoreJob = viewModelScope.launch {
             delay(TAB_CHANGE_MS)
@@ -492,6 +502,92 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         readerRestoreJob = null
         restore()
     }
+
+    // The Reader put back on the verse a list was opened from ([source]), as a Return goes back to that list:
+    // in focus, for when it's next seen. Beside the list (two pages) it's seen all along: just where it was,
+    // and the list done with that verse, the next one picked going back to wherever the Reader is by then.
+    private fun putReaderBack(source: MutableStateFlow<ReaderScrollAnchor?>) {
+        val from = source.value ?: return
+        if (!twoPages) return jumpToVerse(from.book, from.chapter, from.verse)
+        source.value = null
+        setJumpTarget(from.verse, blur = false, pinToTop = true, offsetPx = if (from.verse == 1) CHAPTER_TOP_PX else 0)
+        loadChapter(from.book, from.chapter)
+    }
+
+    // ---- Two pages side by side: a Tab sideways (see Room.WIDE) ----
+
+    /**
+     * Set by MainActivity on a Tab sideways. A list (see listOpen) then opens beside the chapter, not over it,
+     * and stays there while its verses are looked up one after another, the Reader on screen with it. The
+     * detours are the same as on a phone, so turning the Tab goes on from wherever it was.
+     */
+    var twoPages = false
+        set(on) {
+            if (field == on) return
+            field = on
+            // A list opened again over a verse picked from it is, beside that verse, the list it was picked from.
+            if (on && _activeTab.value.opensBeside && listOpen(NavTab.READER, shownDetourNow()) == _activeTab.value) selectTab(NavTab.READER)
+        }
+
+    /** The list open now, if one is (see listOpen): beside the chapter, on two pages. */
+    fun listOpenNow(): NavTab? = listOpen(_activeTab.value, shownDetourNow())
+
+    // On two pages, whether the Reader is one of them: not under Settings, Verse Scroll and such.
+    private fun readerOnScreen(): Boolean = _activeTab.value == NavTab.READER || _activeTab.value.opensBeside
+
+    /**
+     * The × on the list beside the chapter, and Back there with nothing picked from it: the list closed, and the
+     * one it was opened from back in its place, if any. The chapter stays where it is. (Back with a verse picked
+     * goes back to where the chapter was before, the list still there: see backFromDetour.)
+     */
+    fun closeListBeside() {
+        finishReaderRestore()
+        val list = listOpenNow() ?: return
+        if (list == NavTab.CROSS_REFERENCES) {
+            val origin = crossReferenceOrigin
+            _detours.update { it.left(Detour.CROSS_REFERENCES) }
+            endCrossReferenceSession()
+            selectTab(origin)
+            return
+        }
+        // Opened again over a verse picked from it before, that detour is still there to go back along.
+        val openedAgain = _activeTab.value == list
+        if (list == NavTab.SEARCH) {
+            if (!openedAgain || !_searchReturnAvailable.value) endSearchDetour()
+        } else if (!openedAgain || !_highlightsReturnAvailable.value) {
+            val more = endDetour(Detour.HIGHLIGHTS, _highlightsReturnAvailable, _highlightsSourceVerse, highlightsDetoursBelow)
+            if (!more) resetHighlightsPageWhenOffScreen()
+        }
+        selectTab(NavTab.READER)
+    }
+
+    /**
+     * A page opened from the Reader's bar or menu, or the home screen widget. On two pages, a list that's there
+     * already isn't opened over itself, and one with nothing picked from it gives way to another.
+     */
+    fun openPage(tab: NavTab) {
+        if (tab == NavTab.SEARCH) _searchFocusAsked.value++
+        if (twoPages && (tab == NavTab.READER || tab.opensBeside)) {
+            _selectedVerse.value = null
+            if (listOpenNow() == tab) return
+            if (_activeTab.value.opensBeside) closeListBeside()
+            if (listOpenNow() == tab) return
+        }
+        if (twoPages && tab == NavTab.SETTINGS) listUnderSettings = _activeTab.value.takeIf { it.opensBeside }
+        if (tab == NavTab.VERSE_SCROLL) openVerseScroll() else selectTab(tab)
+    }
+
+    // The list Settings was opened over, beside the chapter.
+    private var listUnderSettings: NavTab? = null
+
+    /** Settings' back arrow, and Back there: to the Reader, with the list it had beside it. */
+    fun leaveSettings() = selectTab(listUnderSettings ?: NavTab.READER)
+
+    // Search opened to type in, its box to be focused: how many times, and how many of them it has been. On a
+    // Tab its page also comes back beside the chapter and as the Tab's turned, where the keyboard isn't wanted.
+    private val _searchFocusAsked = MutableStateFlow(0)
+    val searchFocusAsked: StateFlow<Int> = _searchFocusAsked.asStateFlow()
+    var searchFocusGiven = 0
 
     // ---- The detours' trail (backlog 65) ----
 
@@ -563,7 +659,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         crossReferenceSessionEndJob?.cancel()
         crossReferenceSessionEndJob = null
         crossReferenceDetoursBelow.clear()
-        endCrossReferenceSession()
+        // (On two pages, not the list open beside the chapter now: the banner cancelled is another detour's.)
+        if (!twoPages || _activeTab.value != NavTab.CROSS_REFERENCES) endCrossReferenceSession()
         // The word page a "Return to … word" went back to; any under it go with the rest.
         selectGreekWord(null)
         selectHebrewWord(null)
@@ -581,7 +678,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         below: MutableList<ReaderScrollAnchor?>
     ) {
         finishReaderRestore()
-        val again = up.value
+        // One after another from the list beside the Reader (two pages) is still the one detour.
+        val again = up.value && !(twoPages && _activeTab.value == NavTab.READER && shownDetourNow() == kind)
         if (again) {
             below += source.value
             source.value = null
@@ -713,7 +811,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun returnToHighlightedVerses() {
         leaveReaderThenRestore(NavTab.HIGHLIGHTS) {
             _highlightsReturnAvailable.value = false
-            _highlightsSourceVerse.value?.let { jumpToVerse(it.book, it.chapter, it.verse) }
+            putReaderBack(_highlightsSourceVerse)
         }
     }
 
@@ -979,7 +1077,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** From the Reader's menu or the widget: Verse Scroll in its chosen mode. */
     fun openVerseScroll() {
-        verseScrollOrigin = NavTab.READER
+        // On two pages, over the Reader and the list beside it.
+        verseScrollOrigin = _activeTab.value.takeIf { twoPages && it.opensBeside } ?: NavTab.READER
         verseScroll.useSavedSource()
         selectTab(NavTab.VERSE_SCROLL)
     }
@@ -998,7 +1097,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         only: Set<MatchedWord> = emptySet()
     ) {
         if (refs.isEmpty()) return
-        verseScrollOrigin = NavTab.SEARCH
+        // (On two pages, the Reader with a result looked up in it, and the results beside it.)
+        verseScrollOrigin = if (twoPages) _activeTab.value else NavTab.SEARCH
         verseScroll.showFound(title, from, refs, matched, only)
         selectTab(NavTab.VERSE_SCROLL)
     }
@@ -1694,6 +1794,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // Verse Scroll's cards read aloud pause once they're off screen (not when the app is: they read on),
         // to be played on back there.
         if (_activeTab.value == NavTab.VERSE_SCROLL && tab != NavTab.VERSE_SCROLL) verseScroll.leaveReading()
+        if (tab != NavTab.SETTINGS) listUnderSettings = null
         _activeTab.value = if (tab == NavTab.GREEK_WORD || tab == NavTab.HEBREW_WORD) wordPageTab(tab) else tab
     }
 
@@ -2113,7 +2214,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun adjustFontSize(deltaSp: Int) {
-        _fontSizeSp.value = (_fontSizeSp.value + deltaSp).coerceIn(15, 26)
+        _fontSizeSp.value = (_fontSizeSp.value + deltaSp).coerceIn(repository.fontSizes)
         repository.saveFontSize(_fontSizeSp.value)
     }
 
@@ -2806,7 +2907,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // opened *from*, independent of _selectedVerse — the dagger marker
     // (onCrossReferenceMarkerClick) opens xrefs without ever selecting the
     // verse.
-    fun openCrossReferences(verse: Verse, origin: NavTab = NavTab.READER) {
+    // [known]: its list, already looked up (see followLink).
+    fun openCrossReferences(verse: Verse, origin: NavTab = NavTab.READER, known: List<CrossReferenceItem>? = null) {
         finishReaderRestore()
         settleCrossReferences()
         if (_crossReferenceReturnAvailable.value) {
@@ -2822,8 +2924,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // This list's own banner is up once a reference is followed from it.
             _crossReferenceReturnAvailable.value = false
         }
+        // On two pages it opens over the list beside the chapter, which is back once it's closed; over another
+        // verse's cross references with none followed, in their place.
+        val over = _activeTab.value.takeIf { twoPages && it.opensBeside }
+        if (over == NavTab.CROSS_REFERENCES) _detours.update { it.left(Detour.CROSS_REFERENCES) }
+        if (twoPages) _selectedVerse.value = null
         _detours.update { it.began(Detour.CROSS_REFERENCES) }
-        crossReferenceOrigin = origin
+        if (over != NavTab.CROSS_REFERENCES) crossReferenceOrigin = over ?: origin
         _crossReferenceReaderAnchor.value = null
         if (origin != NavTab.READER) captureReaderSourceVerseIfNeeded(_crossReferenceReaderAnchor)
         _crossReferenceSourceVerse.value = verse
@@ -2831,15 +2938,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // list on screen — otherwise re-opening for a different verse
         // could briefly show the old list under the new source-verse
         // header until the fetch below resolves.
-        _crossReferenceList.value = null
+        _crossReferenceList.value = known
         _crossReferenceScrollIndex.value = 0
         _crossReferenceScrollOffset.value = 0
         _crossReferenceLastTappedKey.value = null
         crossReferenceListJob?.cancel()
-        crossReferenceListJob = viewModelScope.launch {
-            _crossReferenceList.value = repository.getCrossReferences(verse.book, verse.chapter, verse.number)
+        if (known == null) crossReferenceListJob = viewModelScope.launch {
+            _crossReferenceList.value = linksOf(verse)
         }
         selectTab(NavTab.CROSS_REFERENCES)
+    }
+
+    /** The verses [verse] goes with, for its cross references, and for the page with its colors beside the chapter. */
+    suspend fun linksOf(verse: Verse): List<CrossReferenceItem> =
+        repository.getCrossReferences(verse.book, verse.chapter, verse.number)
+
+    /**
+     * One of [verse]'s [links] tapped under its colors, beside the chapter: gone to, with the list of them all
+     * beside it from there, as if it had been tapped on that.
+     */
+    fun followLink(verse: Verse, links: List<CrossReferenceItem>, link: CrossReferenceItem) {
+        openCrossReferences(verse, known = links)
+        _crossReferenceScrollIndex.value = links.indexOf(link).coerceAtLeast(0)
+        navigateToCrossReference(link.targetBook, link.targetChapter, link.targetVerse)
     }
 
     // Hops back to CrossReferenceScreen from the Reader's "Return to cross
@@ -3929,10 +4050,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // the system-back "undo the whole search detour" path still needs it
     // for a full exit from Search later.
     fun returnToSearchResults() {
-        _suppressNextSearchAutofocus.value = true
+        // (On two pages the results are there already.)
+        if (!twoPages) _suppressNextSearchAutofocus.value = true
         leaveReaderThenRestore(NavTab.SEARCH) {
             _searchReturnAvailable.value = false
-            _searchSourceVerse.value?.let { jumpToVerse(it.book, it.chapter, it.verse) }
+            putReaderBack(_searchSourceVerse)
         }
     }
 

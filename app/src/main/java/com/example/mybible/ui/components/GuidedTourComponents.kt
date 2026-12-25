@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mybible.ui.NavTab
+import com.example.mybible.ui.noWider
 
 /**
  * One stop on the guided tour — [tab] is switched to (via MainActivity's
@@ -243,6 +244,7 @@ fun GuidedTourOverlay(
         Card(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .noWider(560.dp)
                 .fillMaxWidth()
                 .padding(16.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

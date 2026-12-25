@@ -6,6 +6,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -14,6 +17,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -110,6 +114,32 @@ internal fun SceneLayer(
             }
         }
         Canvas(Modifier.fillMaxSize()) { drawVeil(scene, dark, motion, veil) }
+    }
+}
+
+/**
+ * One of your own pictures beside a card's words, on a Tab held sideways: as tall as the card and [share] of its
+ * height wide, whole, still and undimmed.
+ */
+@Composable
+internal fun BoxScope.PictureBeside(image: ImageBitmap?, share: Float) {
+    val shown by animateFloatAsState(if (image != null) 1f else 0f, tween(350), label = "pictureFadeIn")
+    Box(
+        Modifier
+            .align(Alignment.CenterEnd)
+            .fillMaxHeight()
+            .aspectRatio(share)
+    ) {
+        if (image != null) {
+            Image(
+                bitmap = image,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = shown }
+            )
+        }
     }
 }
 

@@ -26,6 +26,7 @@ import com.example.mybible.model.MatchedWord
 import com.example.mybible.pictures.PictureShelf
 import com.example.mybible.pictures.PictureVeil
 import com.example.mybible.pictures.Pictures
+import com.example.mybible.ui.Room
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -144,10 +145,12 @@ class VerseScrollController(
     private var scenes: List<SceneSpec> = emptyList()
     private var sceneKinds = SceneKinds(emptyMap())
     private val sceneById = HashMap<String, SceneSpec>()
+    // The same photos for a Tab, by the same ids, where the app has them.
+    private val tabScenes = HashMap<Room, Map<String, SceneSpec>>()
     private var discover: DiscoverPool? = null
     private val loadLock = Mutex()
 
-    fun scene(id: String?): SceneSpec? = id?.let { sceneById[it] }
+    fun scene(id: String?, room: Room = Room.PHONE): SceneSpec? = id?.let { tabScenes[room]?.get(it) ?: sceneById[it] }
 
     /** How many background photos there are (0 until the catalog has loaded). */
     val sceneCount: Int get() = scenes.size
@@ -161,7 +164,13 @@ class VerseScrollController(
             val catalog = context.assets.open("verse_scroll/scenes.json").bufferedReader().use { it.readText() }
             scenes = json.decodeFromString(SceneCatalog.serializer(), catalog).scenes
             scenes.forEach { sceneById[it.id] = it }
-            if (Edition.TELUGU_ONLY) sceneKinds = SceneKinds.parse(context.assets.open("scene_kinds.txt").bufferedReader().use { it.readText() })
+            if (Edition.TELUGU_ONLY) {
+                sceneKinds = SceneKinds.parse(context.assets.open("scene_kinds.txt").bufferedReader().use { it.readText() })
+                val onTab = context.assets.open("verse_scroll/tab.json").bufferedReader().use { it.readText() }
+                val tab = json.decodeFromString(TabScenes.serializer(), onTab)
+                tabScenes[Room.WIDE] = tab.wide.associate { it.id to it.copy(id = WIDE + it.id) }
+                tabScenes[Room.PAGE] = tab.upright.associateBy { it.id }
+            }
             val tsv = context.assets.open("verse_scroll/discover.tsv").bufferedReader().use { it.readText() }
             discover = DiscoverPool(parseDiscoverPool(tsv)).also { pool ->
                 pool.restoreRecent(prefs.getString(KEY_RECENT, "").orEmpty().split('|').filter { it.isNotBlank() })
@@ -960,18 +969,24 @@ class VerseScrollController(
     private var pictureTurn = prefs.getInt(KEY_PICTURE_TURN, 0)
 
     /**
-     * What's behind [card]: its own picture (dimmed as it was measured to need), else a nature photo,
-     * else nothing (the plain page).
+     * What's behind [card]: its own picture (dimmed as it was measured to need), else a nature photo (as
+     * it's cut and dimmed for the [room] there is), else nothing (the plain page).
      */
-    fun sceneFor(card: VerseFeedCard): SceneSpec? {
+    fun sceneFor(card: VerseFeedCard, room: Room = Room.PHONE): SceneSpec? {
         val picture = card.picture?.takeIf { showPictures }?.let { shelf[it] }
         if (picture != null) {
             val veil = pictureVeils[picture.uri] ?: UNMEASURED
             // Changed (written again under the same name), it's another scene, read afresh.
-            return SceneSpec("$PICTURE${picture.modified}|${picture.uri}", veil.dark, veil.light)
+            return SceneSpec("${SceneSpec.OWN}${picture.modified}|${picture.uri}", veil.dark, veil.light)
         }
-        return if (backgroundPhotos) scene(card.sceneId) else null
+        return if (backgroundPhotos) scene(card.sceneId, room) else null
     }
+
+    // How wide each of your own pictures read so far is for its height (by scene id).
+    private val shapes = mutableStateMapOf<String, Float>()
+
+    /** How wide [picture] (one of your own) is for its height: until it's been read, as the prompts ask for them. */
+    fun shapeOf(picture: SceneSpec): Float = shapes[picture.id] ?: (9f / 16)
 
     // A card's own picture: the one for its verse that fits best (its scene's), one of a place's
     // several in turn; a book's not on two cards running; one for any card ("Any…") now and then.
@@ -1092,6 +1107,7 @@ class VerseScrollController(
     suspend fun loadImage(sceneId: String): ImageBitmap? {
         images.get(sceneId)?.let { return it }
         val bitmap = decode(sceneId, imageConfig, own = { uri -> pictures.image(uri, imageConfig) }) ?: return null
+        if (sceneId.startsWith(SceneSpec.OWN)) shapes[sceneId] = bitmap.width.toFloat() / bitmap.height
         return bitmap.asImageBitmap().also { images.put(sceneId, it) }
     }
 
@@ -1103,12 +1119,13 @@ class VerseScrollController(
         decode(sceneId, Bitmap.Config.ARGB_8888, own = { uri -> pictures.image(uri, Bitmap.Config.ARGB_8888, SHARE_PICTURE_HEIGHT) })
 
     private suspend fun decode(sceneId: String, config: Bitmap.Config, own: suspend (String) -> Bitmap?): Bitmap? =
-        if (sceneId.startsWith(PICTURE)) {
-            own(sceneId.removePrefix(PICTURE).substringAfter('|'))
+        if (sceneId.startsWith(SceneSpec.OWN)) {
+            own(sceneId.removePrefix(SceneSpec.OWN).substringAfter('|'))
         } else {
+            val file = if (sceneId.startsWith(WIDE)) "wide/${sceneId.removePrefix(WIDE)}" else "scenes/$sceneId"
             withContext(Dispatchers.IO) {
                 try {
-                    context.assets.open("verse_scroll/scenes/$sceneId.webp").use { input ->
+                    context.assets.open("verse_scroll/$file.webp").use { input ->
                         BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply {
                             inPreferredConfig = config
                         })
@@ -1141,8 +1158,8 @@ class VerseScrollController(
         // One of your own pictures, read for a shared picture: at least this tall, for its 1920 pixels.
         private const val SHARE_PICTURE_HEIGHT = 2000
 
-        // A scene id for one of your own pictures: this, then when it was last changed, "|" and its uri.
-        private const val PICTURE = "picture:"
+        // A photo cut for a Tab held sideways is a scene of its own: this, then the phone's photo's id.
+        private const val WIDE = "wide:"
 
         // How a picture not yet measured is dimmed meanwhile: as much as the darkest-needing photos.
         private val UNMEASURED = PictureVeil.Veil(0.55f, 0.65f)
