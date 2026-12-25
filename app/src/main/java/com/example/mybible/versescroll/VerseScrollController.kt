@@ -125,6 +125,8 @@ class VerseScrollController(
     }
 
     fun updateShowTelugu(on: Boolean) {
+        // The Telugu app's verse is the Telugu itself: under it, it would be there twice.
+        if (Edition.TELUGU_ONLY) return
         showTelugu = on
         prefs.edit().putBoolean(KEY_TELUGU, on).apply()
     }

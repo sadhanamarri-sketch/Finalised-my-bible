@@ -1,12 +1,15 @@
 package com.example.mybible
 
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import com.example.mybible.data.local.AppDatabase
 import com.example.mybible.data.local.CrossReferenceEntity
 import com.example.mybible.ui.NavTab
+import com.example.mybible.versescroll.VerseFeedCard
 import com.example.mybible.versescroll.VerseSource
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -109,4 +112,53 @@ class ReadAloudTest : AppTest() {
         assertEquals(setOf(true), voice.said.map { it.second }.toSet())
         app { viewModel.sleepIn(15) }; assertNoEnglish("the bar with the sleep timer"); shot("53-sleep")
     }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w393dp-h852dp-420dpi")
+class ReadAloudInVerseScrollTest : ReadAloudInVerseScroll() {
+    @Test fun onAPhone() = aVerseReadAloudIsThereOnce("43")
+}
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = TAB_SIDEWAYS)
+class ReadAloudInVerseScrollOnATabTest : ReadAloudInVerseScroll() {
+    @Test fun onATab() = aVerseReadAloudIsThereOnce("44")
+}
+
+abstract class ReadAloudInVerseScroll : AppTest() {
+    /**
+     * A verse tapped to hear it, and those the reading goes on to, stay as they were: My Bible brings the Telugu
+     * up under its English for a reading, and here the verse is the Telugu.
+     */
+    protected fun aVerseReadAloudIsThereOnce(shots: String) {
+        open()
+        val scroll = viewModel.verseScroll
+        app { scroll.dismissHint(); viewModel.openVerseScroll(); scroll.choose(VerseSource.Chapter("Psalms", 23)) }; settle(40)
+        fun verse(i: Int) = (scroll.cards[i] as VerseFeedCard).content.lines.single().text
+        fun assertOnce(i: Int, whenever: String) = assertEquals(whenever, 1, words(verse(i)).fetchSemanticsNodes().size)
+        assertOnce(0, "before")
+
+        words(verse(0)).onFirst().performTouchInput { click() }; settle(40)
+        assertTrue("reading", scroll.speakerOn && voice.said.isNotEmpty())
+        assertOnce(0, "while it's read"); assertNoEnglish("a card being read"); shot("$shots-reading")
+        press("నిద్ర టైమర్"); assertNoEnglish("the sleep timer's menu"); shot("$shots-sleep-menu")
+        press("15 నిమిషాలు"); assertNoEnglish("a card with the sleep timer on"); shot("$shots-sleep")
+
+        // On to the next verse, and that one again from its start.
+        ui.onAllNodes(hasScrollAction()).onFirst().performTouchInput { swipeUp() }; settle(40)
+        assertTrue("the next verse is read", voice.said.last().first.startsWith(verse(1).take(12)))
+        assertOnce(1, "the next, while it's read")
+        val said = voice.said.size
+        press("ఈ వచనాన్ని మళ్ళీ చదువు"); settle(20)
+        assertTrue("again", voice.said.size > said)
+        assertOnce(1, "again"); assertNoEnglish("a card read again"); shot("$shots-next-again")
+
+        press("ఈ వచనాన్ని బొమ్మగా పంపండి"); settle(40)
+        assertEquals("the picture shared has the verse once", false, scroll.showTelugu); shot("$shots-share")
+    }
+
+    private fun words(verse: String) = ui.onAllNodes(hasText(verse, substring = true), useUnmergedTree = true)
 }
