@@ -1539,7 +1539,19 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
         worse). It writes అధ్యయము for అధ్యాయము, and now and then a name in English letters. The engine's Python package
         reports its use unless CACTUS_TELEMETRY=0; the library itself (cactus_transcribe) calls nothing of the network's.
         Its makers' figures on a 2021 Samsung Galaxy F62: 10 times as fast as speech, 64 MB of memory.
-      - The app would go from 36 MB to about 68, and ask for the microphone. To be asked.
+      - The app would go from 36 MB to about 68, and ask for the microphone. Not built: "I don't like the accuracy". Nor a
+        bigger one (IndicConformer Telugu, 8-bit, 138 MB, MIT): "no that's too large in size ... not a fair trade". It got the
+        right word first for 89% of the recordings' single words, heard once, so little more for its size. So the
+        microphone stays the phone's own, and needs the internet.
+    - *Words as they're written today* (seen on the way, to be asked): but for a few endings (TeluguSearch.formsOf) Search
+      goes letter for letter, so అబ్రహం, మోషె, దావీద్, ఇజ్రాయెల్, స్తుతించండి, భయపడకండి and గొర్రెలు, typed or said, find nothing: the
+      Bible has అబ్రాహాము, మోషే, దావీదు, ఇశ్రాయేలు, స్తుతించుడి, భయపడకుడి and గొఱ్ఱెలు. Matched by sound as above, of 45 such words
+      that find nothing or little now, the right one comes first for 38 and in the first three for 44 (not ఈజిప్ట్, which is
+      ఐగుప్తు: another word, to be told it). The words were picked by hand.
+      - For the microphone: the phone's own listener can't be run here. Of the words the bigger one above heard, Search as it
+        is finds the verse for 56% of single words, 41% of two and 34% of three; by sound the right word is first for 89%, and
+        the verse nearest of all for 98% and 100% (56 of each).
+      - Nothing to add to the app but code: the Bible's words are in it.
     *One pill at a time (built 26 Dec, to try):* "if reading aloud, can the main pill be hidden when read aloud pill is
     active? remember the rule too". This app's alone, again.
     - From Listen until the reading's over, playing or paused, only the reading's pill is on the page, in the main one's
