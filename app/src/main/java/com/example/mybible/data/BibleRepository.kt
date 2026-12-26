@@ -19,6 +19,7 @@ import com.example.mybible.model.*
 import com.example.mybible.ui.components.BIBLE_BOOKS
 import com.example.mybible.ui.components.BOOK_CHAPTER_COUNTS
 import com.example.mybible.search.BibleIndex
+import com.example.mybible.search.ClosestWords
 import com.example.mybible.search.IndexedVerse
 import com.example.mybible.search.SearchLexicon
 import com.example.mybible.search.PersonSearch
@@ -31,6 +32,7 @@ import com.example.mybible.search.hasOriginalLetter
 import com.example.mybible.search.hasTeluguLetter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -1217,7 +1219,8 @@ class BibleRepository(private val context: Context) {
     // every verse with Search's bundled word data, built once per app run, when Search first
     // opens. So do searches for a Greek or Hebrew word (ἀγάπη, G26). A typed reference ("john 3",
     // "1 john 3:16") opens that chapter or verse instead, and a search typed in Telugu looks
-    // through the Telugu text (TeluguSearch).
+    // through the Telugu text (TeluguSearch), in the Telugu app by the sound when it finds
+    // nothing (ClosestWords).
 
     // Verse search, Nave's topics and a person's own words, sharing the index and word data.
     private class SearchEngine(val verses: SmartSearch, val topics: TopicSearch, val people: PersonSearch)
@@ -1226,9 +1229,20 @@ class BibleRepository(private val context: Context) {
     @Volatile
     private var searchEngineCache: SearchEngine? = null
 
-    /** Builds Search's index ahead of the first search: called as Search opens. */
+    private val closestWordsMutex = Mutex()
+    @Volatile
+    private var closestWordsCache: ClosestWords? = null
+
+    /** Builds Search's index, or the Telugu app's words by their sound, ahead of the first search: called as Search opens. */
     suspend fun prepareSearch() {
-        withContext(Dispatchers.Default) { searchEngine() }
+        withContext(Dispatchers.Default) { if (Edition.TELUGU_ONLY) closestWords() else searchEngine() }
+    }
+
+    // The Telugu app's. Null until the first import has the whole Bible, as for searchEngine.
+    private suspend fun closestWords(): ClosestWords? = if (!Edition.TELUGU_ONLY) null else closestWordsMutex.withLock {
+        closestWordsCache?.let { return@withLock it }
+        if (bibleDao.countTeluguVerses() < FULL_BIBLE_VERSE_THRESHOLD) return@withLock null
+        ClosestWords(bibleDao.getAllTeluguTexts()).also { closestWordsCache = it }
     }
 
     // Null until the first import has the whole KJV: an index built from part of it would stay
@@ -1262,13 +1276,13 @@ class BibleRepository(private val context: Context) {
         val q = query.trim()
         if (q.length < 2) return@withContext SearchOutcome()
 
-        (parseReference(q) ?: teluguReference(q))?.let { ref ->
-            val chapterVerses = getChapterVerses(ref.book, ref.chapter, includeTelugu = true)
-            val verses = if (ref.verse != null) chapterVerses.filter { it.number == ref.verse } else chapterVerses
-            return@withContext SearchOutcome(hits = verses.map { SearchHit(it, it.text) }, exactCount = verses.size)
-        }
+        (parseReference(q) ?: teluguReference(q, TeluguReference::parse))?.let { return@withContext referenceSearch(it) }
 
-        if (hasTeluguLetter(q)) return@withContext teluguSearch(q, disabledSources)
+        if (hasTeluguLetter(q)) {
+            nearestReference(q)?.let { return@withContext it }
+            val found = teluguSearch(q, disabledSources)
+            return@withContext if (found.hits.isEmpty() && found.sources.isEmpty()) nearestWords(q, disabledSources) ?: found else found
+        }
         if (!hasLatinLetter(q) && !hasOriginalLetter(q)) return@withContext textSearch(q, caseSensitive)
         val engine = searchEngine() ?: return@withContext textSearch(q, caseSensitive)
         val outcome = engine.verses.search(q, caseSensitive, disabledSources)
@@ -1310,6 +1324,35 @@ class BibleRepository(private val context: Context) {
     /** A Nave's topic's page, for Search: its headings and verses, or only [lines] of it (see TopicSearch.page). */
     suspend fun topicPage(id: Int, lines: List<Int> = emptyList(), label: String? = null): TopicPage? = withContext(Dispatchers.Default) {
         searchEngine()?.topics?.page(id, lines, label)
+    }
+
+    private suspend fun referenceSearch(ref: ParsedReference): SearchOutcome {
+        val chapterVerses = getChapterVerses(ref.book, ref.chapter, includeTelugu = true)
+        val verses = if (ref.verse != null) chapterVerses.filter { it.number == ref.verse } else chapterVerses
+        return SearchOutcome(hits = verses.map { SearchHit(it, it.text) }, exactCount = verses.size)
+    }
+
+    // The Telugu app's: the verse of a reference with its book spelled another way, యోహన్ 3:16. Before the words are looked
+    // for: యోహన్న is in the Bible, but with a number after it that's hardly who's meant.
+    private suspend fun nearestReference(q: String): SearchOutcome? {
+        val ref = teluguReference(q, TeluguReference::nearest) ?: return null
+        val found = referenceSearch(ref)
+        val name = TeluguBooks.nameOf(ref.book) + " ${ref.chapter}" + ref.verse?.let { ":$it" }.orEmpty()
+        return if (found.hits.isEmpty()) null else found.copy(closest = listOf(ClosestWord(name, found.hits.map { it.verse })))
+    }
+
+    // The Telugu app's, for words the Bible hasn't as they're typed, or as the voice typing heard them: the verses with what
+    // sounds nearest to them (అబ్రహం, అబ్రాహాము), and the next nearest; or when no verse has all of them, each by itself.
+    // Null when nothing's near.
+    private suspend fun nearestWords(q: String, disabledSources: Set<String>): SearchOutcome? {
+        val closest = closestWords() ?: return null
+        suspend fun search(texts: List<String>): List<Pair<String, SearchOutcome>> = coroutineScope {
+            texts.map { async { it to teluguSearch(it, disabledSources) } }.awaitAll().filter { (_, found) -> found.hits.isNotEmpty() }
+        }
+        val near = search(closest.to(q))
+        if (near.isNotEmpty()) return near[0].second.copy(closest = near.map { (text, found) -> ClosestWord(text, found.hits.map { it.verse }) })
+        val each = search(closest.each(q)).map { (word, found) -> WordCount(word, found.hits.size) }
+        return if (each.isEmpty()) null else SearchOutcome(eachWord = each)
     }
 
     // A search typed in Telugu (see TeluguSearch): the verses with its longest word anywhere,
@@ -1442,14 +1485,14 @@ class BibleRepository(private val context: Context) {
         return ParsedReference(book, chapter, verse)
     }
 
-    // The Telugu app's: a reference in Telugu, "యోహాను మూడు పదహారు". Voice typing can run it together, "యోహాను 316":
-    // 3:16, the one way to read it as a verse there is.
-    private suspend fun teluguReference(query: String): ParsedReference? {
+    // The Telugu app's: a reference in Telugu, "యోహాను మూడు పదహారు", as [read]. Voice typing can run it together,
+    // "యోహాను 316": 3:16, the one way to read it as a verse there is.
+    private suspend fun teluguReference(query: String, read: (String) -> TeluguReference.Reference?): ParsedReference? {
         if (!Edition.TELUGU_ONLY || !hasTeluguLetter(query)) return null
-        val typed = TeluguReference.parse(query) ?: return null
-        val read = if (typed.chapter in 1..(BOOK_CHAPTER_COUNTS[typed.book] ?: 0)) typed
+        val typed = read(query) ?: return null
+        val one = if (typed.chapter in 1..(BOOK_CHAPTER_COUNTS[typed.book] ?: 0)) typed
         else TeluguReference.splits(typed).filter { s -> getChapterVerses(s.book, s.chapter, includeTelugu = false).any { it.number == s.verse } }.singleOrNull()
-        return read?.let { ParsedReference(it.book, it.chapter, it.verse) }
+        return one?.let { ParsedReference(it.book, it.chapter, it.verse) }
     }
 
     // Case-insensitive book-name matching that tolerates missing/extra

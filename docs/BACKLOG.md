@@ -1543,15 +1543,24 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
         bigger one (IndicConformer Telugu, 8-bit, 138 MB, MIT): "no that's too large in size ... not a fair trade". It got the
         right word first for 89% of the recordings' single words, heard once, so little more for its size. So the
         microphone stays the phone's own, and needs the internet.
-    - *Words as they're written today* (seen on the way, to be asked): but for a few endings (TeluguSearch.formsOf) Search
-      goes letter for letter, so అబ్రహం, మోషె, దావీద్, ఇజ్రాయెల్, స్తుతించండి, భయపడకండి and గొర్రెలు, typed or said, find nothing: the
-      Bible has అబ్రాహాము, మోషే, దావీదు, ఇశ్రాయేలు, స్తుతించుడి, భయపడకుడి and గొఱ్ఱెలు. Matched by sound as above, of 45 such words
-      that find nothing or little now, the right one comes first for 38 and in the first three for 44 (not ఈజిప్ట్, which is
-      ఐగుప్తు: another word, to be told it). The words were picked by hand.
-      - For the microphone: the phone's own listener can't be run here. Of the words the bigger one above heard, Search as it
-        is finds the verse for 56% of single words, 41% of two and 34% of three; by sound the right word is first for 89%, and
-        the verse nearest of all for 98% and 100% (56 of each).
-      - Nothing to add to the app but code: the Bible's words are in it.
+    - *Words as they're written today (built 26 Dec, to try):* "yes, add the closest-word search". But for a few endings
+      (TeluguSearch.formsOf) Search goes letter for letter, so అబ్రహం, మోషె, దావీద్, స్తుతించండి, భయపడకండి and గొర్రెలు, typed or
+      said, found nothing: the Bible has అబ్రాహాము, మోషే, దావీదు, స్తుతించుడి, భయపడకుడి and గొఱ్ఱెలు. This app's alone, again.
+      - What the Bible has as it's typed is found as before. When it has nothing so, Search shows the verses with what sounds
+        nearest, says over them what that is (“అబ్రహం” దొరకలేదు. దానికి దగ్గరగా ఉన్నది: “అబ్రాహాము”), and gives one or two more to
+        tap when they're nearly as near. Of several words, a verse has all; if none has, each is offered by itself. A
+        reference with its book spelled another way, or in English, opens too: యోహన్ 3:16, జాన్ మూడు పదహారు.
+      - ClosestWords (the Bible's 91,061 different words by their sound, put together from its text as Search opens),
+        TeluguSounds (which letters sound alike, and how far one word is from another), TodaysTelugu (today's endings, and 95
+        words told by hand: names as in English, ఈజిప్ట్, ఐగుప్తు, and everyday ones, కళ్ళు, కన్నులు). Only code: the app is no
+        bigger and asks for nothing new.
+      - How well, tried on a computer with what finds nothing without it: of 231 everyday words and phrases, written by hand
+        before they were tried (what they got wrong then helped to better it), the right one comes first for 199; of 51
+        sentences as they'd be said today, the verse for 38. Of what the two listeners above heard, for 83% of the bigger
+        one's single words, 95% of two and 98% of three (72%, 96% and 94% of the small one's). The phone's own listener can't
+        be run here: that's to try.
+      - For a word that's nowhere near the Bible (రైలు, కంప్యూటర్) it mostly says there's nothing, as before; of 93 such, 34 bring
+        something that only sounds a little like it (కరోనా, కరుణ).
     *One pill at a time (built 26 Dec, to try):* "if reading aloud, can the main pill be hidden when read aloud pill is
     active? remember the rule too". This app's alone, again.
     - From Listen until the reading's over, playing or paused, only the reading's pill is on the page, in the main one's

@@ -45,6 +45,20 @@ class TeluguReferenceTest {
     @Test fun otherSearchesAreNoReference() =
         assertRead(null, "ప్రేమ", "యోహాను", "యోహాను ప్రేమ", "మూడు దినములు", "కొరింథీయులకు 13", "దేవుడు 3", "యోహాను 3 16 18", "పౌలు ప్రార్థన")
 
+    /** The book spelled another way, or by its English name: read only when a search finds nothing. */
+    @Test fun aBookByItsSound() {
+        fun nearest(typed: String) = TeluguReference.parse(typed) ?: TeluguReference.nearest(typed)
+        val john = Reference("John", 3, 16)
+        for (q in listOf("యోహన్ 3:16", "యోహను 3:16", "జాన్ 3:16", "జాన్ మూడు పదహారు", "జాన్ సువార్త 3:16")) assertEquals(q, john, nearest(q))
+        for ((q, book) in listOf(
+            "1 కొరింధీయులకు 13" to "1 Corinthians", "1 కొరింధి 13" to "1 Corinthians", "మొదటి కొరింతియన్స్ 13" to "1 Corinthians",
+            "ప్రకటన గ్రంధం 13" to "Revelation", "మాథ్యూ 13" to "Matthew", "మత్తాయి 13" to "Matthew", "మార్క్ 13" to "Mark",
+            "అపొస్తలుల కార్యలు 13" to "Acts", "రోమన్స్ 13" to "Romans", "హిబ్రూ 13" to "Hebrews", "ఆదికండము 13" to "Genesis", "రూత్ 13" to "Ruth",
+            "1 సామ్యూల్ 13" to "1 Samuel", "2 దినవృత్తంతములు 13" to "2 Chronicles", "నెహెమియా 13" to "Nehemiah", "ఇసయ్య 13" to "Isaiah", "డేనియల్ 13" to "Daniel"
+        )) assertEquals(q, Reference(book, 13, null), nearest(q))
+        for (q in listOf("ప్రేమ 3", "దేవుడు 40", "దినములు నలుబది", "శిష్యులు 12", "గొర్రెలు 100", "రాజు 1", "మోషే 40", "సమాధి 3", "హైదరాబాద్ 500", "యోహన్")) assertNull(q, nearest(q))
+    }
+
     @Test fun runTogether() {
         assertEquals(listOf(Reference("John", 3, 16)), TeluguReference.splits(Reference("John", 316, null)))
         assertEquals(emptyList<Reference>(), TeluguReference.splits(Reference("John", 3, null)))

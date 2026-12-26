@@ -662,7 +662,9 @@ internal fun SheetChip(
     onClick: () -> Unit,
     count: Int? = null,
     leading: (@Composable () -> Unit)? = null,
-    trailing: ImageVector? = null
+    trailing: ImageVector? = null,
+    // Several words, that may take two lines, their count beside them: for a chip as wide as the page at most.
+    wraps: Boolean = false
 ) {
     // Classic Dark's primaryContainer (a rust/coral) and primary (a lighter
     // coral) sit too close in hue/lightness for the usual primary-on-
@@ -673,8 +675,11 @@ internal fun SheetChip(
         selected = selected,
         onClick = onClick,
         label = {
-            Row {
-                Text(text, fontFamily = WorkSansFontFamily, letterSpacing = 0.sp)
+            Row(
+                verticalAlignment = if (wraps) Alignment.CenterVertically else Alignment.Top,
+                modifier = if (wraps) Modifier.padding(vertical = 4.dp) else Modifier
+            ) {
+                Text(text, fontFamily = WorkSansFontFamily, letterSpacing = 0.sp, modifier = if (wraps) Modifier.weight(1f, fill = false) else Modifier)
                 if (count != null) {
                     Text(
                         text = "  $count",

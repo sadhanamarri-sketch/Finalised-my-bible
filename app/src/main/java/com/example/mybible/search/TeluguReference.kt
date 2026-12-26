@@ -21,11 +21,17 @@ object TeluguReference {
     /** [chapter] may be no chapter of [book]: 316, the voice typing's way of writing 3:16 (see [splits]). */
     data class Reference(val book: String, val chapter: Int, val verse: Int?)
 
-    fun parse(query: String): Reference? {
-        val tokens = tokensOf(query)
-        val (book, numbers) = bookAndNumbers(tokens, loose = true) ?: return null
-        if (numbers.size !in 1..2) return null
-        return Reference(book, numbers[0], numbers.getOrNull(1))
+    fun parse(query: String): Reference? = reference(query, ::bookStarting)
+
+    /**
+     * As [parse], for one that's null because the book is spelled another way, or called by its English name: యోహన్ 3:16,
+     * 1 కొరింధీయులకు 13, జాన్ 3:16. The book that sounds nearest, if any is near.
+     */
+    fun nearest(query: String): Reference? = reference(query, ::bookNearest)
+
+    private fun reference(query: String, book: (name: String, volume: Int?) -> String?): Reference? {
+        val (name, numbers) = bookAndNumbers(tokensOf(query), book) ?: return null
+        return if (numbers.size in 1..2) Reference(name, numbers[0], numbers.getOrNull(1)) else null
     }
 
     /** Which of what the voice typing may have [heard], likeliest first, to search for: one that's a reference, if any is. */
@@ -62,7 +68,7 @@ object TeluguReference {
     private fun placeBeside(query: String, tokens: List<Token>): TypedPlace? {
         for (atStart in listOf(true, false)) for (length in tokens.size downTo 1) {
             val named = if (atStart) tokens.take(length) else tokens.takeLast(length)
-            val (book, numbers) = bookAndNumbers(named, loose = false) ?: continue
+            val (book, numbers) = bookAndNumbers(named, ::bookNamed) ?: continue
             if (!isSurelyABook(named, book, numbers)) continue
             val rest = if (atStart) tokens.drop(length) else tokens.dropLast(length)
             // Only the book ("ప్రకటన గ్రంథము"), a verse of it ("యోహాను 3:16 ప్రేమ"), or numbers beside it: no place to look in.
@@ -104,7 +110,7 @@ object TeluguReference {
         listOf("లోని", "లో").firstOrNull { word.endsWith(it) }?.let { word.removeSuffix(it).trimEnd('్') }
 
     private fun placeOf(tokens: List<Token>): BiblePlace? {
-        val (book, numbers) = bookAndNumbers(tokens, loose = false) ?: return null
+        val (book, numbers) = bookAndNumbers(tokens, ::bookNamed) ?: return null
         return when {
             numbers.isEmpty() -> BiblePlace.Book(book).takeIf { book !in WORDS_TOO }
             numbers.size == 1 && numbers[0] in 1..(BOOK_CHAPTER_COUNTS[book] ?: 0) -> BiblePlace.Chapter(book, numbers[0])
@@ -124,8 +130,9 @@ object TeluguReference {
         return TOKEN.findAll(plain).map { Token(TeluguSearch.matchKey(it.value), it.range.first, it.range.last + 1) }.filter { it.text.isNotEmpty() }.toList()
     }
 
-    // The book [tokens] start with and the numbers after it; null when they're anything else as well.
-    private fun bookAndNumbers(tokens: List<Token>, loose: Boolean): Pair<String, List<Int>>? {
+    // The book [tokens] start with, as [named] tells it by its name and volume, and the numbers after it; null when they're
+    // anything else as well.
+    private fun bookAndNumbers(tokens: List<Token>, named: (String, Int?) -> String?): Pair<String, List<Int>>? {
         var words = tokens.map { it.text }
         // "యోహాను వ్రాసిన మొదటి పత్రిక": which letter, said after its name.
         val letter = words.indexOfFirst { fold(it) in LETTER }
@@ -135,12 +142,12 @@ object TeluguReference {
         words = words.filter { fold(it) !in ABOUT_A_BOOK }
         // The volume first ("1", "మొదటి"), when the book has one.
         val volume = words.firstOrNull()?.let { numberAt(words, 0) }?.takeIf { it.second == 1 && it.first in 1..3 }?.first
-        val named = if (volume == null) words else words.drop(1)
-        for (length in minOf(LONGEST_NAME, named.size) downTo 1) {
-            val name = named.take(length)
+        val rest = if (volume == null) words else words.drop(1)
+        for (length in minOf(LONGEST_NAME, rest.size) downTo 1) {
+            val name = rest.take(length)
             if (name.any { it[0].isDigit() }) continue
-            val book = bookNamed(name.joinToString(""), volume, loose) ?: continue
-            return book to (numbersIn(named.drop(length)) ?: continue)
+            val numbers = numbersIn(rest.drop(length)) ?: continue
+            return (named(name.joinToString(""), volume) ?: continue) to numbers
         }
         return null
     }
@@ -149,22 +156,37 @@ object TeluguReference {
 
     private const val LONGEST_NAME = 3
     private const val SHORTEST_START = 3
+    // How many half sounds off a book's name may be, for each sound of it.
+    private const val FURTHEST = 0.3
 
     private val LETTER = setOf("పత్రిక", "పత్రికలొ").map(::fold).toSet()
-    private val ABOUT_A_BOOK = setOf("గ్రంథము", "పుస్తకము", "సువార్త", "పత్రిక", "వ్రాసిన", "రాసిన").map(::fold).toSet()
+    private val A_BOOK = setOf("గ్రంథము", "గ్రంధము", "పుస్తకము", "సువార్త", "పత్రిక").map(::fold).toSet()
+    private val ABOUT_A_BOOK = A_BOOK + setOf("వ్రాసిన", "రాసిన").map(::fold)
 
-    private val A_BOOK = setOf("గ్రంథము", "పుస్తకము", "సువార్త", "పత్రిక").map(::fold).toSet()
     private val A_CHAPTER = setOf("అధ్యాయము", "వ").map(::fold).toSet()
 
-    // Names the books also go by, besides the Telugu Bible's own.
+    // Names the books also go by, besides the Telugu Bible's own; English ones that are people's are in TodaysTelugu.
     private val ALSO = mapOf(
-        "Romans" to listOf("రోమా", "రోమన్లకు", "రోమన్లు"),
-        "Acts" to listOf("కార్యములు", "అపోస్తలుల కార్యములు"),
+        "Romans" to listOf("రోమా", "రోమన్లకు", "రోమన్లు", "రోమన్స్"),
+        "Acts" to listOf("కార్యములు", "అపోస్తలుల కార్యములు", "యాక్ట్స్"),
         "Song of Solomon" to listOf("పరమగీతములు"),
         "Zechariah" to listOf("జకర్యా"),
         "Isaiah" to listOf("ఇషయా"),
         "Jeremiah" to listOf("జెర్మియా"),
-        "Revelation" to listOf("ప్రకటనలు")
+        "Revelation" to listOf("ప్రకటనలు", "రెవెలేషన్"),
+        "Genesis" to listOf("జెనెసిస్"),
+        "Exodus" to listOf("ఎక్సోడస్"),
+        "Psalms" to listOf("సామ్స్"),
+        "Proverbs" to listOf("ప్రోవెర్బ్స్"),
+        "1 Corinthians" to listOf("కొరింథియన్స్"),
+        "2 Corinthians" to listOf("కొరింథియన్స్"),
+        "Galatians" to listOf("గలతియన్స్"),
+        "Ephesians" to listOf("ఎఫెసియన్స్"),
+        "Philippians" to listOf("ఫిలిప్పియన్స్"),
+        "Colossians" to listOf("కొలొస్సియన్స్"),
+        "1 Thessalonians" to listOf("థెస్సలొనియన్స్"),
+        "2 Thessalonians" to listOf("థెస్సలొనియన్స్"),
+        "Hebrews" to listOf("హెబ్రూస్")
     )
 
     private class Book(val name: String, val volume: Int?, val keys: Set<String>)
@@ -192,12 +214,22 @@ object TeluguReference {
         return out
     }
 
-    private fun bookNamed(typed: String, volume: Int?, loose: Boolean): String? {
+    private fun bookNamed(typed: String, volume: Int?): String? =
+        fold(typed).let { key -> BOOKS.firstOrNull { it.volume == volume && key in it.keys }?.name }
+
+    // By its name, or the beginning of only one's.
+    private fun bookStarting(typed: String, volume: Int?): String? {
+        bookNamed(typed, volume)?.let { return it }
         val key = fold(typed)
-        val books = BOOKS.filter { it.volume == volume }
-        books.firstOrNull { key in it.keys }?.let { return it.name }
-        if (!loose || key.length < SHORTEST_START) return null
-        return books.singleOrNull { b -> b.keys.any { it.startsWith(key) } }?.name
+        if (key.length < SHORTEST_START) return null
+        return BOOKS.singleOrNull { b -> b.volume == volume && b.keys.any { it.startsWith(key) } }?.name
+    }
+
+    // By its sound, its English name's too.
+    private fun bookNearest(typed: String, volume: Int?): String? {
+        TodaysTelugu.told(typed)?.let { told -> bookNamed(told, volume)?.let { return it } }
+        val (book, off) = BOOKS.filter { it.volume == volume }.map { b -> b to b.keys.minOf { TeluguSounds.apart(typed, it) } }.minBy { it.second }
+        return book.name.takeIf { off <= TeluguSounds.of(typed).length * FURTHEST }
     }
 
     /** Spellings that sound alike made one: long and short vowels, థ and త, యె and ఎ, అధ్యాయం and అధ్యాయము. */

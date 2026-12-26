@@ -22,8 +22,8 @@ android {
         applicationId = "com.mybible.telugu"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "4.3.0"
+        versionCode = 11
+        versionName = "4.4.0"
         buildConfigField("boolean", "TELUGU_ONLY", "true")
     }
 

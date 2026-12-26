@@ -55,6 +55,10 @@ interface BibleDao {
     )
     suspend fun searchTelugu(query: String): List<VerseEntity>
 
+    // Every verse's Telugu, for the words nearest to a search's (see BibleRepository.closestWords).
+    @Query("SELECT teluguText FROM verses WHERE teluguText IS NOT NULL")
+    suspend fun getAllTeluguTexts(): List<String>
+
     @Query("SELECT text FROM verses WHERE book = :book AND chapter = :chapter AND number = :verse LIMIT 1")
     suspend fun getVerseText(book: String, chapter: Int, verse: Int): String?
 

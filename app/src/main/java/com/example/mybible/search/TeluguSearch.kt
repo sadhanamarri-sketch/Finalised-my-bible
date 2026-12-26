@@ -26,8 +26,11 @@ object TeluguSearch {
     /** Words shorter than this (in Unicode characters) are only looked for where a word starts. */
     const val MIN_INSIDE_LENGTH = 4
 
-    /** The query's Telugu words, as [matchKey] spells them. */
-    fun wordsOf(query: String): List<String> = tokensOf(query).map { it.key }.filter { it.isNotEmpty() }.distinct()
+    /** The query's different Telugu words, as [matchKey] spells them. */
+    fun wordsOf(query: String): List<String> = wordsIn(query).distinct()
+
+    /** The Telugu words of [text] in their order, so spelled. */
+    internal fun wordsIn(text: String): List<String> = tokensOf(text).map { it.key }.filter { it.isNotEmpty() }
 
     /**
      * [word] (as [matchKey] spells it) and, in the Telugu app, how the Telugu Bible would write it, last:

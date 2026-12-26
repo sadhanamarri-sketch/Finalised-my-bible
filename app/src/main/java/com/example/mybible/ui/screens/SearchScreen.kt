@@ -44,6 +44,7 @@ import androidx.compose.material3.*
 import com.example.mybible.edition.Icon
 import com.example.mybible.edition.Edition
 import com.example.mybible.edition.Text
+import com.example.mybible.edition.labelFont
 import com.example.mybible.edition.tr
 import com.example.mybible.search.TeluguReference
 import androidx.compose.runtime.*
@@ -79,6 +80,7 @@ import com.example.mybible.ui.components.BOOK_CHAPTER_COUNTS
 import com.example.mybible.FilterSummary
 import com.example.mybible.SheetChip
 import com.example.mybible.label
+import com.example.mybible.model.ClosestWord
 import com.example.mybible.model.MatchedWord
 import com.example.mybible.model.OriginalWordCard
 import com.example.mybible.model.RelatedKind
@@ -210,6 +212,16 @@ private fun SearchPage(
         if (place != shownPlace) {
             shownPlace = place
             listState.scrollToItem(0)
+        }
+    }
+
+    // The nearest word's line is the first thing in the list, which else keeps its place by its verses: up to it.
+    val nearest = outcome.closest.firstOrNull()?.let { searchedFor to it.text }
+    var shownNearest by remember { mutableStateOf(nearest) }
+    LaunchedEffect(nearest) {
+        if (nearest != shownNearest) {
+            shownNearest = nearest
+            if (nearest != null) listState.scrollToItem(0)
         }
     }
 
@@ -524,6 +536,11 @@ private fun SearchPage(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
+                if (outcome.closest.isNotEmpty()) {
+                    item(key = "closest") {
+                        NearestWords(searchedFor, outcome.closest, themeMode, onSearch = { viewModel.searchInstead(it) })
+                    }
+                }
                 if (outcome.originalWords.isNotEmpty()) {
                     item(key = "words") { OriginalWordCards(outcome.originalWords) }
                 }
@@ -671,11 +688,12 @@ private fun Context.isOnline(): Boolean {
 // Same "book:chapter:verse" as MainViewModel's searchLastTappedKey.
 private fun SearchHit.key() = "${verse.book}:${verse.chapter}:${verse.number}"
 
-// What Verse Scroll's top bar calls a search's verses: the words searched for, or, for a Greek or
-// Hebrew word searched by its number ("Find every verse with this word"), the word: "agápē", not "G26".
+// What Verse Scroll's top bar calls a search's verses: the words searched for, or the nearest to them they
+// have; or, for a Greek or Hebrew word searched by its number ("Find every verse with this word"), the word:
+// "agápē", not "G26".
 private fun scrollTitle(query: String, outcome: SearchOutcome): String {
     val word = outcome.originalWords.singleOrNull()?.takeIf { it.number.equals(query, ignoreCase = true) }
-    return "\u201c${word?.transliteration ?: query}\u201d"
+    return "\u201c${word?.transliteration ?: outcome.closest.firstOrNull()?.text ?: query}\u201d"
 }
 
 /** "Scroll these": a list's verses in Verse Scroll (Search's results, a topic's references). */
@@ -1127,6 +1145,58 @@ private fun OriginalWordCardView(word: OriginalWordCard) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 2.dp)
                 )
+            }
+        }
+    }
+}
+
+// The Telugu app's, when the Bible hasn't the words as they were typed: the nearest to them it has, which these verses are
+// for; and the next nearest, each a tap to search for it.
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NearestWords(typed: String, closest: List<ClosestWord>, themeMode: ThemeMode, onSearch: (String) -> Unit) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("search_closest")
+    ) {
+        val used = closest[0].text
+        val line = tr("Nothing for “$typed”. The nearest to it: “$used”")
+        val usedAt = line.lastIndexOf(used)
+        Text(
+            text = buildAnnotatedString {
+                append(line)
+                if (usedAt >= 0) {
+                    addStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold), usedAt, usedAt + used.length)
+                }
+            },
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            fontFamily = labelFont(WorkSansFontFamily),
+            letterSpacing = 0.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (closest.size > 1) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Or:",
+                    fontSize = 14.sp,
+                    fontFamily = WorkSansFontFamily,
+                    letterSpacing = 0.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.CenterVertically)
+                )
+                for (word in closest.drop(1)) {
+                    SheetChip(
+                        text = word.text,
+                        selected = false,
+                        themeMode = themeMode,
+                        count = word.verses.size,
+                        wraps = true,
+                        onClick = { onSearch(word.text) }
+                    )
+                }
             }
         }
     }

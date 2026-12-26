@@ -170,13 +170,18 @@ data class SearchOutcome(
     /** Their heading, for [RelatedKind.PERSON]: "In Paul's letters". */
     val relatedHeading: String? = null,
     /** Nothing found with every word: each word on its own, with how many verses it finds. */
-    val eachWord: List<WordCount> = emptyList()
+    val eachWord: List<WordCount> = emptyList(),
+    /** The Telugu app's, when nothing has the words as typed: the nearest to them in the Bible, that [hits] are for; then the next nearest. */
+    val closest: List<ClosestWord> = emptyList()
 ) {
     val relatedCount: Int get() = hits.size - exactCount
 }
 
 /** A word of a search, and how many verses it finds on its own. */
 data class WordCount(val word: String, val count: Int)
+
+/** A word of the Telugu Bible's, or several, near to what was typed (అబ్రాహాము for అబ్రహం), or a verse's name; and what it finds. */
+data class ClosestWord(val text: String, val verses: List<Verse>)
 
 enum class RelatedKind {
     /** Verses that say it in other words: King James wording, the same Greek or Hebrew word. */

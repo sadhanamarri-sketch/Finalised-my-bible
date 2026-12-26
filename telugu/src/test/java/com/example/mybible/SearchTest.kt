@@ -5,13 +5,17 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.speech.RecognizerIntent
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import com.example.mybible.data.local.AppDatabase
 import com.example.mybible.data.local.CrossReferenceEntity
+import com.example.mybible.model.TeluguBooks
 import com.example.mybible.ui.NavTab
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,7 +30,14 @@ import org.robolectric.shadows.ShadowToast
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w393dp-h852dp-420dpi")
 class SearchTest : AppTest() {
-    private fun search(words: String) { app { viewModel.onSearchQueryChanged(words) }; settle(60) }
+    private fun search(words: String) { app { viewModel.onSearchQueryChanged(words) }; searched() }
+    /** Waits for the search, and for the page to show it. */
+    private fun searched() {
+        settle(60)
+        var waits = 0
+        while (viewModel.isSearching.value && waits++ < 100) settle(5)
+        settle(10)
+    }
     private fun found() = viewModel.searchOutcome.value.hits.map { "${it.verse.book} ${it.verse.chapter}:${it.verse.number}" }
 
     @Test fun wordsVersesAndPlaces() {
@@ -60,6 +71,57 @@ class SearchTest : AppTest() {
         search("ప్రేమ"); press("ఏ వచనాలు చూపించాలి"); assertNoEnglish("the filter"); shot("65-filter")
         app { viewModel.setSearchPlace(BiblePlace.Book("John")) }; settle(20); assertNoEnglish("the filter's chapters"); shot("66-filter-chapters")
         search("ఱఱఱఱ"); assertNoEnglish("nothing found")
+        assertTrue(shows("వచనాలు దొరకలేదు"))
+    }
+
+    /** What the Bible hasn't as it's typed: the nearest it has, said so, and the next nearest to tap. */
+    @Test fun theNearestWord() {
+        open()
+        app { viewModel.selectTab(NavTab.SEARCH) }; settle(40)
+        fun nearest() = viewModel.searchOutcome.value.closest.map { it.text }
+        search("అబ్రాహాము"); val abraham = found()
+        assertTrue(abraham.size > 200); assertEquals(emptyList<String>(), nearest()); assertFalse(tagged("search_closest"))
+
+        search("అబ్రహం")
+        assertEquals("అబ్రాహాము", nearest().first()); assertEquals(abraham, found())
+        assertNoEnglish("the nearest word"); shot("69-nearest")
+        assertTrue(shows("“అబ్రహం” దొరకలేదు. దానికి దగ్గరగా ఉన్నది: “అబ్రాహాము”"))
+        // Come back to from the Reader, the list is where it was left.
+        val verse = viewModel.searchOutcome.value.hits[20].verse
+        val name = "${TeluguBooks.nameOf(verse.book)} ${verse.chapter}:${verse.number}"
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(20); settle(20); assertFalse(tagged("search_closest"))
+        press(name); settle(20); assertEquals(NavTab.READER, viewModel.activeTab.value)
+        goBack(); assertEquals(NavTab.SEARCH, viewModel.activeTab.value); assertTrue(shows(name)); assertFalse(tagged("search_closest"))
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(0); settle(20); assertTrue(tagged("search_closest"))
+        // What's typed stays until another is tapped.
+        assertEquals("అబ్రహం", viewModel.searchQuery.value)
+        val next = nearest()[1]
+        press(next); searched()
+        assertEquals(next, viewModel.searchQuery.value); assertTrue(found().isNotEmpty()); assertEquals(emptyList<String>(), nearest())
+
+        // Of several words, and only in the place typed beside them.
+        search("మోషె ప్రార్థన"); assertEquals("మోషే ప్రార్థన", nearest().first())
+        assertTrue(found().isNotEmpty()); assertNoEnglish("the nearest words"); shot("69-nearest-words")
+        search("అబ్రహం రోమీయులకు 4")
+        assertTrue(found().isNotEmpty() && found().all { it.startsWith("Romans 4:") }); shot("69-nearest-in-a-chapter")
+        app { viewModel.clearSearchInput() }
+
+        // A verse, its book spelled another way.
+        search("యోహన్ 3:16"); assertEquals(listOf("John 3:16"), found()); assertEquals(listOf("యోహాను 3:16"), nearest())
+        assertNoEnglish("the nearest book"); shot("69-nearest-verse")
+
+        // No verse with all of the words: each by itself.
+        search("బాబెల్ గోపురం"); assertEquals(emptyList<String>(), found())
+        assertEquals(listOf("బాబెలు", "గోపురం"), viewModel.searchOutcome.value.eachWord.map { it.word })
+        assertTrue(tagged("search_each_word")); assertNoEnglish("each word"); shot("69-nearest-each")
+
+        // Said, not typed, it's the same.
+        ui.onNode(hasTestTag("search_voice")).performClick(); settle(10)
+        app {
+            shadowOf(activity).receiveResult(shadowOf(activity).nextStartedActivityForResult.intent, Activity.RESULT_OK,
+                Intent().putStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS, arrayListOf("జాన్ మూడు పదహారు")))
+        }
+        searched(); assertEquals(listOf("John 3:16"), found())
     }
 
     @Test fun byVoice() {

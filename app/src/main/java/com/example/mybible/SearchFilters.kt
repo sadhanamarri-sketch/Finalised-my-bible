@@ -6,9 +6,10 @@ import com.example.mybible.model.SearchOutcome
 import com.example.mybible.ui.components.BIBLE_BOOKS
 
 /**
- * A search's results in one part of the Bible: its verses there, and its sources counting what they
- * bring there (one bringing nothing there is left out, unless it's left out of the search). Its
- * topics and Greek and Hebrew words stay: they're about the words searched for, not where they are.
+ * A search's results in one part of the Bible: its verses there, and its sources and nearest words
+ * counting what they bring there (one bringing nothing there is left out, unless it's left out of the
+ * search, or is the word used). Its topics and Greek and Hebrew words stay: they're about the words
+ * searched for, not where they are.
  * The sources are counted by book, so in a chapter they count what they bring to its book.
  */
 fun SearchOutcome.within(place: BiblePlace, currentBook: String = "", currentChapter: Int = 0): SearchOutcome {
@@ -21,7 +22,13 @@ fun SearchOutcome.within(place: BiblePlace, currentBook: String = "", currentCha
     val counted = sources.map { source ->
         source.copy(count = source.countByBook.entries.sumOf { (book, n) -> if (sourceIn(book)) n else 0 })
     }
-    return copy(hits = exact + related, exactCount = exact.size, sources = counted.filter { it.count > 0 || !it.enabled })
+    val near = closest.map { word -> word.copy(verses = word.verses.filter { inPlace(it.book, it.chapter) }) }
+    return copy(
+        hits = exact + related,
+        exactCount = exact.size,
+        sources = counted.filter { it.count > 0 || !it.enabled },
+        closest = near.filterIndexed { i, word -> i == 0 || word.verses.isNotEmpty() }
+    )
 }
 
 /** The books a search found verses in, in Bible order, with how many each: the filter's book list. */
