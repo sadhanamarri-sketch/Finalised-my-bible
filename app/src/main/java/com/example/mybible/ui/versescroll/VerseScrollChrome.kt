@@ -53,6 +53,7 @@ import androidx.compose.material3.ModalBottomSheet
 import com.example.mybible.edition.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -206,6 +207,7 @@ private fun chipBorder(colors: VsColors, scenes: Boolean): Color = when {
 /**
  * A Verse Scroll reading's sleep timer, on the top bar beside the language while the cards are read: a moon,
  * and the time left under it once one's set. A tap opens its choices: so many minutes, or Cancel timer.
+ * [onOpen] is told when they open and when they close.
  */
 @Composable
 internal fun SleepButton(
@@ -213,11 +215,14 @@ internal fun SleepButton(
     colors: VsColors,
     sleepLeft: () -> Long?,
     onSleepIn: (Int) -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    onOpen: (Boolean) -> Unit
 ) {
     val sleep = state.sleep
     val left = rememberSleepLeft(sleep, sleepLeft)
     var open by remember { mutableStateOf(false) }
+    // Closed too when the reading ends, and this goes with it.
+    DisposableEffect(open) { onOpen(open); onDispose { onOpen(false) } }
     Box {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -245,7 +250,7 @@ internal fun SleepButton(
                 )
             }
         }
-        SleepTimerMenu(open, { open = false }, state, left, onSleepIn, onChapterEnd = null, onCancel = onCancel, large = barSize() > 1f)
+        SleepTimerMenu(open, { open = false }, state, left, onSleepIn, onChapterEnd = null, onCancel = onCancel, large = boxSize() > 1f)
     }
 }
 

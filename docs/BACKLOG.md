@@ -1513,7 +1513,7 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
       room at its end now counts that bar, the pill, and the listening one over it; and at the end the pill stays.
     - *Verse Scroll's bars on a Tab:* half as large again as a phone's, a quarter on a small Tab (CardSize.kt, barSize),
       with all that's on them or comes up in their place: the counter, the line that goes along with the reading, the
-      color box, the messages, the timer's list.
+      color box, the messages, the timer's list. (Sideways, a fifth less since 26 Dec: see below.)
     - *Its letters:* their size, first in its own settings (the button at the top right), 18 to 40 (26 to start
       with), with the verse on the card as a sample. A verse too long for its card at that size is set smaller, but not
       under 26 (20 on a Tab), before it's cut as it always was; and so is one with a word longer than a line.
@@ -1562,7 +1562,7 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
       - For a word that's nowhere near the Bible (రైలు, కంప్యూటర్) it mostly says there's nothing, as before; of 93 such, 34 bring
         something that only sounds a little like it (కరోనా, కరుణ).
     *Cross references in the app itself (built 26 Dec, to try):* "cross references are not working in tab... no cross symbol
-    visible". This app's alone; My Bible still downloads them.
+    visible". This app's alone; My Bible still downloads them (whether they're still to be had there wasn't checked).
     - *Why:* as in My Bible, they were downloaded at the first opening (8 MB), tried once each time the app starts, with
       nothing said when that failed. The phone had them from its first version; the Tab never got them. (Taken from the
       code and tried here without the internet; not seen on the Tab itself.)
@@ -1573,6 +1573,18 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
       where the Telugu has their words. A copy an earlier version downloaded is let go, some 28 MB of the phone's space.
     - *Large letters:* with a phone's or Tab's own letters set to 1.5 times, the † was drawn over the verse's first letter
       by a number of three figures, and at twice, "105" broke in two. The number's place widens with the letters now.
+    *Only the verse stands out (built 26 Dec, to try):* of Verse Scroll on a Tab held sideways, "only the verse should be
+    highlighted", "even the buttons on the page too"; and of its heading and reference, asked whether they should grow with
+    the verse, "no leave them standard". Shown three versions in pictures: "can we do 1 with fade ?". This app's alone, and
+    only sideways.
+    - *Smaller, in the same colours:* on a usual Tab the title is 20 (it was 25), the heading 15 (18), the reference 18 (22)
+      and the buttons a fifth less, the timer's list with them; the verse is 38 (37), with the room that leaves. The size
+      chosen for the verse changes the verse alone, as before. Nothing's smaller than on a phone. The color box, the
+      messages, and the pages with no verse on them (a pause, the end) are as they were. CardSize.kt, QUIETER.
+    - *The fade:* 3 seconds after the last touch the title, the buttons, the count and the reading's line go faint; the next
+      touch, anywhere, brings them back. Faint, they work at the first press, and a tap on the verse reads it, as ever. They
+      stay while something's open, on a page with no verse, and with a screen reader on; the reading going on to the next
+      verse doesn't bring them back. FaintBars.kt.
     *One pill at a time (built 26 Dec, to try):* "if reading aloud, can the main pill be hidden when read aloud pill is
     active? remember the rule too". This app's alone, again.
     - From Listen until the reading's over, playing or paused, only the reading's pill is on the page, in the main one's

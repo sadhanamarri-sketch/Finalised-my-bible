@@ -226,6 +226,7 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
     var picturesOpen by rememberSaveable { mutableStateOf(false) }
     var sourcesOpen by rememberTurned(false)
     var readAloudOpen by rememberTurned(false)
+    var sleepOpen by remember { mutableStateOf(false) }
     val readAloudState by viewModel.readAloudState.collectAsState()
     val askForNotifications = rememberReadAloudNotificationAsk()
     val feedAlpha = remember { Animatable(1f) }
@@ -341,10 +342,20 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
         }
     }
 
+    val hint = !controller.hintSeen && controller.cards.isNotEmpty()
+    // The title and the buttons go faint, where they do, once a verse has been left alone.
+    val faint = faintBars(
+        stay = controller.cards.getOrNull(controller.currentIndex) !is VerseFeedCard || somethingOpen || pickerIndex >= 0 ||
+            settingsOpen || sourcesOpen || readAloudOpen || sleepOpen || hint,
+        dark = colors.dark,
+        again = controller.screenShowing
+    )
+
     Box(
         Modifier
             .fillMaxSize()
             .background(colors.bg)
+            .then(faint?.page ?: Modifier)
     ) {
         val cards = controller.cards
         key(controller.feedId) {
@@ -533,8 +544,8 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
             val scenes = beside == 0f && verseCard?.let { controller.sceneFor(it, room) } != null
 
             val inRabbitHole = controller.mode == FeedMode.RABBIT_HOLE
-            Box(Modifier.fillMaxSize().clearOf(clear)) {
-                AtBarSize {
+            Box(Modifier.fillMaxSize().clearOf(clear).then(faint?.bars ?: Modifier)) {
+                AtSize(barSize()) {
                     VerseScrollTopBar(
                         colors = colors,
                         scenes = scenes,
@@ -547,7 +558,7 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
                             {
                                 SleepButton(
                                     readAloudState, colors, viewModel.readAloud::sleepLeftMs,
-                                    onSleepIn = viewModel::sleepIn, onCancel = viewModel::cancelSleep
+                                    onSleepIn = viewModel::sleepIn, onCancel = viewModel::cancelSleep, onOpen = { sleepOpen = it }
                                 )
                             }
                         } else null,
@@ -631,7 +642,10 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
                             }
                         )
                     }
-
+                }
+            }
+            Box(Modifier.fillMaxSize().clearOf(clear)) {
+                AtSize(boxSize()) {
                     val slide = with(LocalDensity.current) { 10.dp.roundToPx() }
                     AnimatedVisibility(
                         visible = picking && verseCard != null,
@@ -705,11 +719,10 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
         }
 
         val shownToast = toast
-        val hint = !controller.hintSeen && controller.cards.isNotEmpty()
         if (shownToast != null || hint) {
             val beside = besideOn(controller.cards.getOrNull(controller.currentIndex) as? VerseFeedCard)
             Box(Modifier.fillMaxSize().clearOf(beside)) {
-                AtBarSize {
+                AtSize(boxSize()) {
                     if (shownToast != null) ToastBar(shownToast, colors, onDismiss = { toast = null })
                     if (hint) FirstTimeHint(colors, reduceMotion, onDismiss = { controller.dismissHint() })
                 }

@@ -106,9 +106,9 @@ import com.example.mybible.versescroll.referencePartsOf
 import kotlin.math.roundToInt
 
 // Where on the card the text may sit: clear of the top bar and of the bottom bar and its counter.
-private val CardTopPadding = 74.dp
+internal val CardTopPadding = 74.dp
 private val InThreadTopPadding = 112.dp
-private val CardBottomPadding = 122.dp
+internal val CardBottomPadding = 122.dp
 
 // One size for every verse, whatever its length. A verse with more than the card has room for is cut short
 // with "…" (Read shows the rest). On a Tab the size is larger (see CardSize), as it can be chosen to be in the
@@ -328,7 +328,7 @@ internal fun VerseCardPage(
                     when {
                         card.from != null -> LinkedFromEyebrow(card.from, c, size, onLinkedFrom)
                         card.newThread -> IconEyebrow(VerseScrollIcons.Spark, "New thread", c, size)
-                        else -> Eyebrow(genreOf(content.ref.book), c, size)
+                        else -> Eyebrow(genreOf(content.ref.book), c, size.labels)
                     }
                 },
                 lines = content.lines,
@@ -356,8 +356,7 @@ internal fun VerseCardPage(
 private fun cardPadding(size: CardSize, top: Dp = CardTopPadding): PaddingValues {
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bars = barSize()
-    return PaddingValues(start = size.side, end = size.side, top = top * bars + statusBar, bottom = CardBottomPadding * bars + bottom)
+    return PaddingValues(start = size.side, end = size.side, top = top * barSize() + statusBar, bottom = CardBottomPadding * boxSize() + bottom)
 }
 
 /**
@@ -689,13 +688,13 @@ internal fun VerseSample(verse: String, verseSize: Int, ink: Color, modifier: Mo
 }
 
 @Composable
-private fun Eyebrow(text: String, colors: VsColors, size: CardSize) {
+private fun Eyebrow(text: String, colors: VsColors, scale: Float) {
     Text(
         text = text.uppercase(),
         color = colors.gold,
         fontFamily = labelFont(WorkSansFontFamily),
         fontWeight = FontWeight.SemiBold,
-        fontSize = labelSize(10.5f, 14f) * size.labels,
+        fontSize = labelSize(10.5f, 14f) * scale,
         lineHeight = 1.3.em,
         letterSpacing = 0.14.em
     )
@@ -705,7 +704,7 @@ private fun Eyebrow(text: String, colors: VsColors, size: CardSize) {
 private fun IconEyebrow(icon: ImageVector, text: String, colors: VsColors, size: CardSize) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(icon, contentDescription = null, tint = colors.gold, modifier = Modifier.size(13.dp * size.labels))
-        Eyebrow(text, colors, size)
+        Eyebrow(text, colors, size.labels)
     }
 }
 
@@ -860,13 +859,13 @@ internal fun CheckInPage(
         contentAlignment = Alignment.CenterStart
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Eyebrow("Check-in", colors, size)
+            Eyebrow("Check-in", colors, size.pages)
             Text(
                 text = "That's $versesToday verse${if (versesToday == 1) "" else "s"}.",
                 color = colors.ink,
                 fontFamily = FrauncesFontFamily,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 31.sp * size.labels,
+                fontSize = 31.sp * size.pages,
                 lineHeight = 1.15.em
             )
             val text = buildString {
@@ -883,9 +882,9 @@ internal fun CheckInPage(
                 text = text,
                 color = colors.soft,
                 fontFamily = WorkSansFontFamily,
-                fontSize = 15.5.sp * size.labels,
+                fontSize = 15.5.sp * size.pages,
                 lineHeight = 1.5.em,
-                modifier = Modifier.widthIn(max = 300.dp * size.labels)
+                modifier = Modifier.widthIn(max = 300.dp * size.pages)
             )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -893,12 +892,12 @@ internal fun CheckInPage(
                 modifier = Modifier.padding(top = 8.dp)
             ) {
                 if (lastVerse != null) {
-                    PillButton("Read ${lastVerse.book} ${lastVerse.chapter}", primary = true, colors = colors, onClick = onRead, scale = size.labels)
+                    PillButton("Read ${lastVerse.book} ${lastVerse.chapter}", primary = true, colors = colors, onClick = onRead, scale = size.pages)
                 }
                 if (rabbitHoleFrom != null) {
-                    PillButton("Back to $backToLabel", primary = false, colors = colors, onClick = onBackToDiscover, scale = size.labels)
+                    PillButton("Back to $backToLabel", primary = false, colors = colors, onClick = onBackToDiscover, scale = size.pages)
                 }
-                PillButton(if (rabbitHoleFrom != null) "Keep going" else "Keep scrolling", primary = false, colors = colors, onClick = onKeepGoing, scale = size.labels)
+                PillButton(if (rabbitHoleFrom != null) "Keep going" else "Keep scrolling", primary = false, colors = colors, onClick = onKeepGoing, scale = size.pages)
             }
         }
     }
@@ -925,30 +924,30 @@ internal fun EndPage(
         contentAlignment = Alignment.CenterStart
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Eyebrow("The end", colors, size)
+            Eyebrow("The end", colors, size.pages)
             Text(
                 text = "That's the end of $label.",
                 color = colors.ink,
                 fontFamily = FrauncesFontFamily,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 31.sp * size.labels,
+                fontSize = 31.sp * size.pages,
                 lineHeight = 1.15.em
             )
             Text(
                 text = "Go through it again from the start, or choose other verses to scroll.",
                 color = colors.soft,
                 fontFamily = WorkSansFontFamily,
-                fontSize = 15.5.sp * size.labels,
+                fontSize = 15.5.sp * size.pages,
                 lineHeight = 1.5.em,
-                modifier = Modifier.widthIn(max = 300.dp * size.labels)
+                modifier = Modifier.widthIn(max = 300.dp * size.pages)
             )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(top = 8.dp)
             ) {
-                PillButton("Start again", primary = true, colors = colors, onClick = onStartAgain, scale = size.labels)
-                PillButton("Other verses", primary = false, colors = colors, onClick = onOtherVerses, scale = size.labels)
+                PillButton("Start again", primary = true, colors = colors, onClick = onStartAgain, scale = size.pages)
+                PillButton("Other verses", primary = false, colors = colors, onClick = onOtherVerses, scale = size.pages)
             }
         }
     }

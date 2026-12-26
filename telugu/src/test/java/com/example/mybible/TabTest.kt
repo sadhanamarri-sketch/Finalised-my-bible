@@ -1,9 +1,10 @@
 package com.example.mybible
 
-import android.content.pm.ActivityInfo
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.view.KeyEvent
 import android.view.inspector.WindowInspector
@@ -32,11 +33,13 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextLayoutResult
 import com.example.mybible.audio.ReadAloudState
 import com.example.mybible.audio.Recordings
+import com.example.mybible.model.ThemeMode
 import com.example.mybible.ui.NavTab
 import com.example.mybible.ui.Room
 import com.example.mybible.ui.components.BIBLE_BOOKS
 import com.example.mybible.versescroll.VerseFeedCard
 import com.example.mybible.versescroll.VerseSource
+import kotlin.math.abs
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -382,9 +385,9 @@ abstract class TabScrollTest : TabTest() {
     }
 
     /** Back, over a sheet: a window of its own. */
-    protected fun closeSheet() {
+    protected fun closeSheet(steps: Int = 25) {
         app { WindowInspector.getGlobalWindowViews().last().let { v -> for (a in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) v.dispatchKeyEvent(KeyEvent(a, KeyEvent.KEYCODE_BACK)) } }
-        settle(25)
+        settle(steps)
     }
 
     protected fun ClosedFloatingPointRange<Float>.span() = endInclusive - start
@@ -488,9 +491,10 @@ class PhotoAtTheLeftTest : TabScrollTest() {
         assertEquals(setOf(screen.getPixel(1919, 600)), (4 until screen.height step 40).map { screen.getPixel(680, it) }.toSet())
         val (letters, _) = verse("యెహోవా నా కాపరి"); assertTrue("$letters", letters in 26f * 1.35f..26f * 1.46f)
         for (part in listOf("యెహోవా నా కాపరి", "చదివే పేజీకి తిరిగి వెళ్ళు", ITS_SETTINGS, COLOUR, SEND)) assertTrue("$part, ${place(part).first}", place(part).first.let { it.start >= 450f && it.endInclusive <= 1280f })
-        // The buttons larger than a phone's (92 dp by 71), and together in the middle of what's left; the color box too, no wider than suits it.
-        for (button in listOf(COLOUR, "అధ్యాయంలో చదవండి", SEND)) place(button).let { (across, down) -> assertTrue("$button: $across, $down", across.span() >= 137f && down.span() >= 105f) }
-        for (button in listOf("చదివే పేజీకి తిరిగి వెళ్ళు", ITS_SETTINGS)) place(button).let { (across, down) -> assertTrue("$button: $across, $down", across.span() >= 53f && down.span() >= 62f) }
+        // The buttons larger than a phone's (92 dp by 71) and easy to press, and together in the middle of what's left; the color
+        // box too, no wider than suits it.
+        for (button in listOf(COLOUR, "అధ్యాయంలో చదవండి", SEND)) place(button).let { (across, down) -> assertTrue("$button: $across, $down", across.span() in 109f..112f && down.span() in 83f..88f) }
+        for (button in listOf("చదివే పేజీకి తిరిగి వెళ్ళు", ITS_SETTINGS)) place(button).let { (across, down) -> assertTrue("$button: $across, $down", across.span() in 43f..44f && down.span() in 50f..51f) }
         assertEquals(450f + 1280f, place(COLOUR).first.start + place(SEND).first.endInclusive, 4f)
         assertTrue(place(SEND).first.endInclusive - place(COLOUR).first.start <= 690f)
         press(COLOUR); shot("160-colours")
@@ -512,6 +516,65 @@ class PhotoAtTheLeftTest : TabScrollTest() {
         val words = card().content.lines.single().text
         val (size, shown) = verse(words.take(20)); shot("163-longest-verse")
         assertEquals(words, shown); assertTrue("$size", size in 26f..34f)
+    }
+}
+
+/** On a Tab held sideways the title and the buttons go faint a while after the last touch, for the verse alone to stand out. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = TAB_SIDEWAYS)
+class OnlyTheVerseTest : TabScrollTest() {
+    /** What's beside the picture, where there is one. */
+    private var from = 460f
+
+    /** How strongly the title and the buttons show this moment against the page, as shares of how strongly the verse does. */
+    private fun shown(): Pair<Float, Float> {
+        val window = activity.window.decorView; val dp = window.resources.displayMetrics.density
+        val screen = Bitmap.createBitmap(window.width, window.height, Bitmap.Config.ARGB_8888).also { window.draw(Canvas(it)) }
+        val left = (from * dp).toInt(); val page = Color.green(screen.getPixel(screen.width - 2, screen.height / 2))
+        fun strongest(top: Float, bottom: Float): Float {
+            val part = IntArray((screen.width - left) * ((bottom - top) * dp).toInt())
+            screen.getPixels(part, 0, screen.width - left, left, (top * dp).toInt(), screen.width - left, part.size / (screen.width - left))
+            return part.maxOf { abs(Color.green(it) - page) }.toFloat()
+        }
+        val high = screen.height / dp; val verse = strongest(high * 0.3f, high * 0.6f)
+        assertTrue("the verse itself: $verse", verse > 150f)
+        return strongest(0f, 60f) / verse to strongest(high - 95f, high) / verse
+    }
+
+    private fun assertFaint(whenever: String, faint: Boolean, left: ClosedFloatingPointRange<Float> = 0.3f..0.42f) {
+        val (title, buttons) = shown()
+        for (part in listOf(title, buttons)) assertTrue("$whenever: the title $title, the buttons $buttons", if (faint) part in left else part > 0.85f)
+    }
+
+    @Test fun theTitleAndTheButtonsGoFaint() {
+        open()
+        app { scroll.dismissHint(); viewModel.openVerseScroll(); scroll.choose(VerseSource.Chapter("Psalms", 23)) }
+        assertFaint("just opened", false)
+        settle(40); assertFaint("left alone", true); shot("164-only-the-verse")
+
+        // Faint, a button works at the first touch, and they stay as long as what it opened is open.
+        press(COLOUR); assertTrue(shows("ప్రార్థన")); settle(45); assertFaint("choosing a colour", false)
+        press("ప్రేమ"); assertFalse(shows("ప్రార్థన")); assertFaint("a colour chosen", false)
+        settle(45); assertFaint("a colour chosen a while ago", true); shot("165-only-the-verse-coloured")
+        press(ITS_SETTINGS); settle(45); assertFaint("its settings open", false); closeSheet(0); assertFaint("and closed", false)
+        settle(40); assertFaint("closed a while ago", true)
+
+        // The next verse; and a tap on it reads it, as ever, and pauses it.
+        ui.onAllNodes(hasScrollAction()).onFirst().performTouchInput { swipeUp() }; settle(10); assertFaint("the next verse", false)
+        settle(40); assertEquals(2, card().content.ref.verse); assertFaint("the next verse, left alone", true)
+        fun tapped() = ui.onAllNodes(hasText("పచ్చికగల చోట్లను", substring = true)).onFirst().performClick().also { settle(12) }
+        tapped(); assertEquals(ReadAloudState.Status.PLAYING, viewModel.readAloudState.value.status); assertFaint("a verse tapped", false)
+        settle(40); assertFaint("while it's read", true); shot("166-only-the-verse-read")
+        press("టైమర్"); settle(40); assertFaint("choosing when it stops", false); press("15 నిమిషాలు"); settle(40); assertFaint("chosen a while ago", true)
+        tapped(); assertEquals(ReadAloudState.Status.PAUSED, viewModel.readAloudState.value.status); assertFaint("paused", false)
+        app { viewModel.stopReading() }
+
+        // On the plain page too, dark or light; but only on a Tab, and only sideways.
+        app { scroll.updateBackgroundPhotos(false) }; from = 0f
+        settle(40); assertFaint("the plain page", true)
+        app { viewModel.setTheme(ThemeMode.LIGHT) }; settle(40); assertFaint("a light page", true, 0.45f..0.6f); shot("167-only-the-verse-light")
+        for (window in listOf(TAB_UPRIGHT, "w393dp-h852dp-420dpi", "w852dp-h393dp-land-420dpi")) { turn(window); settle(50); assertFaint(window, false) }
     }
 }
 
