@@ -1521,7 +1521,25 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
       (ML Kit's speech recognition page, seen in search results) has Hindi and not Telugu, so Search's microphone still
       needs the internet; it now says so in Telugu when there's none. The way to do it would be a Telugu listener inside
       the app: Shruti Telugu (Udgam Labs, on Hugging Face) says it's 30 MB, Apache-2.0, and gets about 4 words in 10
-      wrong on one test and 1 in 3 on another (its own figures; not tried). To be asked.
+      wrong on one test and 1 in 3 on another (its own figures). Tried 26 Dec, next.
+    - *That listener tried* ("yes, download the telugu listener and test it"): shruti-telugu.cact as published (29.7 MB;
+      its NOTICE has the credits), in the engine its makers use (Cactus 4.1.0, Apache-2.0, 2 to 3 MB for both kinds of
+      phone), with the network off. On a computer, not on a phone. Nothing of it is in the app or here.
+      - About 1 letter in 10 is wrong, and spaces, so Search as it is, letter for letter, finds the verse for 40% of single
+        words said, 25% of two and 12% of three (226, 187 and 89 of them, cut between pauses from the YGFM recordings).
+      - Matched by sound to the Bible's own words (long and short vowels, breathed and plain letters and doubled ones
+        alike, spaces left out, from where a word starts) it's good: the right word first for 88%, in the first three for
+        95%; the verse among the nearest for 97% of two words and 98% of three; and 88 of 89 said chapters ("మార్కు
+        సువార్త ఎనిమిదవ అధ్యాయము"). With an echo and a fan's noise added: 89% and 94%, 92%, 97%, and 87 of 89.
+      - Other people (FLEURS, women and men reading): as few letters wrong, 9% of 117 sentences'. Of 42 single words of
+        theirs between pauses, the right one first for 69% and in the first three for 81%; of 54 phrases, 85%, the misses
+        mostly foreign names. None of them are the Bible's words, and a few are cut badly.
+      - To build it: hear each three times, at 0.92, 1 and 1.08 of its speed, and add the distances up (88% against 83%);
+        of two words as near, the commoner first. Ask for "te". Give it no keywords (the Bible's commonest words made it
+        worse). It writes అధ్యయము for అధ్యాయము, and now and then a name in English letters. The engine's Python package
+        reports its use unless CACTUS_TELEMETRY=0; the library itself (cactus_transcribe) calls nothing of the network's.
+        Its makers' figures on a 2021 Samsung Galaxy F62: 10 times as fast as speech, 64 MB of memory.
+      - The app would go from 36 MB to about 68, and ask for the microphone. To be asked.
     *One pill at a time (built 26 Dec, to try):* "if reading aloud, can the main pill be hidden when read aloud pill is
     active? remember the rule too". This app's alone, again.
     - From Listen until the reading's over, playing or paused, only the reading's pill is on the page, in the main one's
