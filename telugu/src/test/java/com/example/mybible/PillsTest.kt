@@ -119,7 +119,7 @@ class PillNamesTest : AppTest() {
                     MaterialTheme {
                         key(width, height, letters) {
                             Column(Modifier.verticalScroll(rememberScrollState()).requiredWidth(width.dp)) {
-                                for (place in books) ReaderPill(place, false, "Read aloud", false, false, {}, {}, {}, {}, {}, {}, {}, {}, Modifier.testTag("pill"))
+                                for (place in books) ReaderPill(place, false, false, {}, {}, {}, {}, {}, {}, {}, {}, Modifier.testTag("pill"))
                                 for (state in readings) for (compact in listOf(null, false)) ReadAloudBar(
                                     state, ReadLanguage.TELUGU, {}, {}, {}, {}, {}, {}, {}, {}, { null }, {}, {}, {}, Modifier.testTag("bar"), compact
                                 )
@@ -199,16 +199,13 @@ class PillsAtWorkTest : ReadingTest() {
         tap("pill_menu"); press("రంగు వేసిన వచనాలు"); assertEquals(NavTab.HIGHLIGHTS, viewModel.activeTab.value); goBack()
         assertEquals(NavTab.READER, viewModel.activeTab.value)
 
-        // Listen reads from the verse the page is at; pauses; and goes on from there. (While it's read, the pill's away:
-        // the page pulled down a little brings it back for a moment.)
+        // Listen reads from the verse the page is at, and the listening pill takes this one's place (see OnePillTest).
         app { viewModel.jumpToVerse("John", 3, 16) }; settle(30)
-        tap("pill_listen", 60); assertEquals(ReadAloudState.Status.PLAYING, status); assertEquals("John 3:16", reading())
-        pullDown(); assertEquals("చదవడం ఆపు", says("pill_listen")[0]); shot("142-pill-listening"); settle(40)
-        pullDown(); tap("pill_listen"); assertEquals(ReadAloudState.Status.PAUSED, status); assertEquals("చదవడం కొనసాగించు", says("pill_listen")[0])
-
-        // The listening pill.
+        tap("pill_listen", 5); assertEquals(ReadAloudState.Status.PLAYING, status); assertEquals("John 3:16", reading()); assertOnePill("listening", reading = true)
+        assertEquals("చదవడం ఆపు", says("read_aloud_play")[0]); assertTrue(shows("ఆపు")); shot("142-listening")
+        tap("read_aloud_play"); assertEquals(ReadAloudState.Status.PAUSED, status)
         for (name in listOf("యోహాను 3:16", "మునుపటి", "చదువు", "తరువాతి", "టైమర్", "స్వరం", "ముగించు")) assertTrue(name, shows(name))
-        assertNoEnglish("the listening pill"); shot("143-listening")
+        assertNoEnglish("the listening pill"); shot("143-paused")
         tap("read_aloud_timer"); assertNoEnglish("the timer's choices"); shot("144-timer")
         press("15 నిమిషాలు"); assertTrue(viewModel.readAloudState.value.sleep != null); assertTrue(shows("15 ని.")); assertFalse(shows("టైమర్"))
         tap("read_aloud_timer"); press("టైమర్ రద్దు చేయి"); assertEquals(null, viewModel.readAloudState.value.sleep); assertTrue(shows("టైమర్"))

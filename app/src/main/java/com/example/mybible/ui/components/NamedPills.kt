@@ -197,15 +197,13 @@ private val LONGEST_PLACES: List<String> by lazy {
 }
 
 /**
- * The chapter's pill: its book and chapter ([place], "John 3") for the list of them, Listen, lit while it's
- * read ([listening]), Search, Verse Scroll, and a menu of the rest. In a very narrow window, or with very large
- * letters, Verse Scroll is in the menu too.
+ * The chapter's pill: its book and chapter ([place], "John 3") for the list of them, Listen, Search, Verse Scroll,
+ * and a menu of the rest. In a very narrow window, or with very large letters, Verse Scroll is in the menu too. It's
+ * away while the chapter's read, the listening pill in its place.
  */
 @Composable
 fun ReaderPill(
     place: String,
-    listening: Boolean,
-    listenDoes: String,
     blurOn: Boolean,
     menuOpen: Boolean,
     onMenu: (Boolean) -> Unit,
@@ -248,7 +246,7 @@ fun ReaderPill(
                 each.next().let {
                     PillButton(
                         Icons.Default.Headphones, "Listen", it, plan.letters, widths,
-                        Modifier.weight(it).testTag("pill_listen"), on = listening, does = listenDoes, onClick = onListen
+                        Modifier.weight(it).testTag("pill_listen"), does = "Read aloud", onClick = onListen
                     )
                 }
                 each.next().let { PillButton(Icons.Default.Search, "Search", it, plan.letters, widths, Modifier.weight(it).testTag("pill_search"), onClick = onSearch) }

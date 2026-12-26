@@ -83,7 +83,7 @@ private val TELUGU_MORE_STEPS: List<TourStep> get() = listOf(
     TourStep(
         NavTab.READER,
         "Read aloud",
-        "Listen, at the bottom, reads the chapter to you, and goes on with the screen off. Anything else you do pauses it; Play goes on from there. Voice, beside it as it reads, is where its voice and speed are."
+        "Listen, at the bottom, reads the chapter to you, and goes on with the screen off. Anything else you do pauses it; Play goes on from there. While it reads, only its own buttons are at the bottom: Voice is where its voice and speed are, and End brings these back."
     ),
     TourStep(
         NavTab.READER,

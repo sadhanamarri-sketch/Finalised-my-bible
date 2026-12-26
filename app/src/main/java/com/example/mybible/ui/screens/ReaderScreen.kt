@@ -148,10 +148,16 @@ private const val BAR_OPEN_MS = 4_000L
 // the pill brought back by a scroll up), before it drops away and the bar goes down into its place.
 private const val PILL_AWAY_MS = 3_000L
 
+// How long the pill takes to go or come back, and the page's room for it with it.
+private const val PILLS_MS = 280
+
 // How far over the bottom of the screen (or the phone's own bar there) the pill is.
 private val PILL_FROM_EDGE = 16.dp
 
-// The Telugu app's room between a chapter's last verse, scrolled to, and the pill (or the bar over it).
+// How far over the pill the reading's bar is (in the Telugu app, only what's offered at a reading's end).
+private val OVER_PILL = 10.dp
+
+// The Telugu app's room between a chapter's last verse, scrolled to, and the pill.
 private val UNDER_LAST_VERSE = 16.dp
 
 // About a line of a verse: with less of it than that on the page, it's out of sight.
@@ -265,6 +271,15 @@ fun ReaderScreen(
     var letGo by remember { mutableIntStateOf(0) }
     // Whether the pill is away because the chapter's being read (see PILL_AWAY_MS), to come back once it isn't.
     var pillAwayForReading by remember { mutableStateOf(false) }
+    // Whether the reading bar's first moment in full is over, and whether it's been brought back in full, how many
+    // times it's been touched since, and whether its sleep timer's menu is open (see compactBar).
+    var barIntroDone by remember { mutableStateOf(false) }
+    var barOpen by remember { mutableStateOf(false) }
+    var barTouches by remember { mutableIntStateOf(0) }
+    var barMenuOpen by remember { mutableStateOf(false) }
+    // The Telugu app has one pill at a time: while its chapter's being read, playing or paused, the reading's own is in
+    // the main one's place, and that comes back once the reading's over.
+    val readingPillAlone = Edition.TELUGU_ONLY && readingInReader
     // Whether it's being read at this very moment, for what a hand on the page does ([listening] is a frame behind).
     fun readingNow(): Boolean = viewModel.readAloudState.value.let {
         it.status == ReadAloudState.Status.PLAYING && it.place == ReadingPlace.READER
@@ -344,14 +359,17 @@ fun ReaderScreen(
     // which measures the real header/nav height rather than hardcoding it.
     val pillHeightAtFirst = if (Edition.TELUGU_ONLY) with(LocalDensity.current) { readerPillHeight().roundToPx() } else 0
     var bottomOverlayHeightPx by remember { mutableStateOf(pillHeightAtFirst) }
+    // And, in the Telugu app, of what's offered over the pill once a chapter's been read through (Next chapter).
+    val nextOffered = Edition.TELUGU_ONLY && chapterReadThrough != null && !readingInReader
+    var offerHeightPx by remember { mutableIntStateOf(0) }
     // The phone's own bar, at the bottom of the screen, which the pill stands over and the page goes on down behind.
     val phoneBar by rememberUpdatedState(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
     val bottomOverlayPaddingDp = with(LocalDensity.current) {
         if (Edition.TELUGU_ONLY) {
             // All that's there, the phone's bar too: scrolled to its end, the chapter's last verse is wholly above the
-            // pill, and above a reading's bar (or what's offered at its end) over that. (In My Bible a button follows it.)
-            phoneBar + PILL_FROM_EDGE + bottomOverlayHeightPx.toDp() + UNDER_LAST_VERSE +
-                if (readingInReader || chapterReadThrough != null) readAloudBarHeightPx.toDp() + 10.dp else 0.dp
+            // pill that's there, and above what's offered over it at a reading's end. (In My Bible a button follows it.)
+            phoneBar + PILL_FROM_EDGE + (if (readingPillAlone) readAloudBarHeightPx else bottomOverlayHeightPx).toDp() + UNDER_LAST_VERSE +
+                if (nextOffered) offerHeightPx.toDp() + OVER_PILL else 0.dp
         } else {
             (bottomOverlayHeightPx.toDp() + 24.dp).coerceAtLeast(24.dp) +
                 // Reading aloud's bar, just over the pill.
@@ -754,14 +772,15 @@ fun ReaderScreen(
         return verses.indexOfFirst { it.number == verse.verse }.takeIf { it >= 0 }?.plus(1)
     }
 
-    // Whether list item [index] is out of sight: not a line of it on the page, over the pill while that's there.
+    // Whether list item [index] is out of sight as the chapter's read (in the Telugu app): not a line of it on the page,
+    // over the reading's pill while that's in full.
     fun outOfSight(index: Int): Boolean {
         val layout = listState.layoutInfo
         // Not laid out yet (the page just built, the screen still off): not known to be.
         if (layout.visibleItemsInfo.isEmpty()) return false
         val aLine = with(density) { A_LINE.roundToPx() }
-        val bottom = layout.viewportEndOffset -
-            if (barsHidden) with(density) { phoneBar.roundToPx() } else with(density) { (phoneBar + PILL_FROM_EDGE).roundToPx() } + bottomOverlayHeightPx
+        val pill = if (barIntroDone && !barOpen) 0 else with(density) { PILL_FROM_EDGE.roundToPx() } + readAloudBarHeightPx
+        val bottom = layout.viewportEndOffset - with(density) { phoneBar.roundToPx() } - pill
         return layout.visibleItemsInfo.none { it.index == index && it.offset + it.size >= aLine && it.offset + aLine <= bottom }
     }
 
@@ -782,6 +801,8 @@ fun ReaderScreen(
                     blurPicked = null
                     if (!Edition.TELUGU_ONLY || !readingNow()) lookingAround = true
                 }
+                // A scroll up brings back the pill: in the Telugu app, as it reads, the reading's, in full for a moment.
+                if (Edition.TELUGU_ONLY && available.y > hideShowThresholdPx && !barOpen && readingNow()) barOpen = true
                 if (!canHideBars) return Offset.Zero
                 // (At the chapter's end already, the Telugu app's stay, there with its last verse.)
                 if (available.y < -hideShowThresholdPx && Edition.TELUGU_ONLY && !listState.canScrollForward && !readingNow()) return Offset.Zero
@@ -805,12 +826,6 @@ fun ReaderScreen(
             }
         }
     }
-
-    val barsHiddenProgress by animateFloatAsState(
-        targetValue = if (barsHidden) 1f else 0f,
-        animationSpec = tween(280),
-        label = "barsHiddenProgress"
-    )
 
     // Reading aloud: the verse being read is kept on screen as the reading moves on (in Blur Mode, in
     // the middle) — while it's being followed (the verse before it was in view), so scrolling off to look
@@ -878,6 +893,15 @@ fun ReaderScreen(
         bring()
         if (listening) snapshotFlow { !listState.isScrollInProgress && outOfSight(item) }.collect { if (it) bring() }
     }
+    // Read to its end, the chapter's last verse stays whole there, above what's offered over the pill too.
+    LaunchedEffect(nextOffered) {
+        if (!nextOffered) return@LaunchedEffect
+        delay(PILLS_MS.toLong())
+        val layout = listState.layoutInfo
+        val last = layout.visibleItemsInfo.firstOrNull { it.index == verses.size } ?: return@LaunchedEffect
+        val under = last.offset + last.size - (layout.viewportEndOffset - overlayPx)
+        if (under > 0 && !listState.isScrollInProgress) listState.animateScrollBy(under.toFloat())
+    }
     // Followed along (the verse being read last seen in view) and not looked around: the reading going on
     // into the next chapter turns the Reader to it, seen or not, which the app does (MainViewModel.
     // readerFollowsReading) so it isn't missed with the screen off or another page open. Looking elsewhere,
@@ -942,14 +966,11 @@ fun ReaderScreen(
     }
 
     // The reading bar: in full for a moment as a reading starts, then, while it plays, drawn in to its round
-    // button; in full again while it's paused (in the Telugu app, while the pill is there: the page scrolled on, it's
-    // the round button, to play on with). The button's ring: how far through its chapter the reading is.
+    // button; in full again while it's paused (in the Telugu app, until the page is scrolled on, as its pill is: then
+    // it's the round button, to play on with). The button's ring: how far through its chapter the reading is.
     // A tap on the button brings the full bar back for a moment (BAR_OPEN_MS), kept while it's being used
-    // (each touch on it starting the moment again), its settings are open or its sleep timer's menu.
-    var barIntroDone by remember { mutableStateOf(false) }
-    var barOpen by remember { mutableStateOf(false) }
-    var barTouches by remember { mutableIntStateOf(0) }
-    var barMenuOpen by remember { mutableStateOf(false) }
+    // (each touch on it starting the moment again), its settings are open or its sleep timer's menu. (In the Telugu
+    // app a scroll up does too, kept while a hand's on the page.)
     LaunchedEffect(readingInReader) {
         barIntroDone = false
         barOpen = false
@@ -957,8 +978,9 @@ fun ReaderScreen(
         delay(BAR_INTRO_MS)
         barIntroDone = true
     }
-    LaunchedEffect(barOpen, barTouches, readAloudSheetOpen, barMenuOpen) {
-        if (!barOpen || readAloudSheetOpen || barMenuOpen) return@LaunchedEffect
+    val handOnPage = Edition.TELUGU_ONLY && dragged
+    LaunchedEffect(barOpen, barTouches, readAloudSheetOpen, barMenuOpen, handOnPage) {
+        if (!barOpen || readAloudSheetOpen || barMenuOpen || handOnPage) return@LaunchedEffect
         delay(BAR_OPEN_MS)
         barOpen = false
     }
@@ -969,8 +991,9 @@ fun ReaderScreen(
 
     // Reading aloud, the pill drops away a moment after the reading starts or plays on (as the bar draws in to
     // its button), and the bar goes down into its place. A scroll up brings it back, to change chapter; it goes
-    // again a moment after the page is let go. Paused or stopped, it's back (not when it was the page scrolled on
-    // that paused it, in the Telugu app: scrolled on through, or up again, as ever).
+    // again a moment after the page is let go. Paused or stopped, it's back. (In the Telugu app it's away from the
+    // reading's start until it's over, and this is what the reading's own pill does, paused: in full, but not when it
+    // was the page scrolled on that paused it.)
     LaunchedEffect(listening, barsHidden, canHideBars, dragged, letGo) {
         if (!listening) {
             if (pillAwayForReading && !(Edition.TELUGU_ONLY && lookingAround)) barsHidden = false
@@ -1773,7 +1796,7 @@ fun ReaderScreen(
                 LazyColumn(
                     state = listState,
                     contentPadding = if (Edition.TELUGU_ONLY) {
-                        val under = animateDpAsState(bottomOverlayPaddingDp, tween(280), label = "roomUnder")
+                        val under = animateDpAsState(bottomOverlayPaddingDp, tween(PILLS_MS), label = "roomUnder")
                         remember(margin, pageTop) { PagePadding(margin, pageTop, under) }
                     } else PaddingValues(start = margin, end = margin, top = pageTop, bottom = bottomOverlayPaddingDp),
                     modifier = Modifier
@@ -2023,13 +2046,34 @@ fun ReaderScreen(
             // the pill was, and drawn in to a round button at the right while it plays — and over it, what
             // the bar offers for now: the one-time hint, Next chapter once a chapter's been read through, Back
             // and Read here while another chapter is on screen, Follow when the verse being read is scrolled
-            // out of view, and Undo after a tap moved the reading. (In the Telugu app, only Next chapter: its
-            // reading pauses rather than be left behind.)
+            // out of view, and Undo after a tap moved the reading. (In the Telugu app, only Next chapter, over the
+            // main pill: its reading pauses rather than be left behind, and its bar's in that pill's place.)
             val nextChapterOffer = chapterReadThrough?.takeIf { !readingInReader }
             val pillHeight = with(density) { bottomOverlayHeightPx.toDp() }
+            // (Of this branch alone: as a verse's sheet closes, the pill's there, or away, at once.)
+            val barsHiddenProgress by animateFloatAsState(
+                targetValue = if (barsHidden || readingPillAlone) 1f else 0f,
+                animationSpec = tween(PILLS_MS),
+                label = "barsHiddenProgress"
+            )
+            // Coming as a reading starts, and, as it stops, fading and dropping away as it was.
+            val barComingAndGoing: @Composable () -> Unit = {
+                AnimatedVisibility(
+                    visible = readingInReader,
+                    enter = fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 2 },
+                    exit = fadeOut(tween(200)) + slideOutVertically(tween(200)) { it / 2 }
+                ) {
+                    readingBar(
+                        Modifier
+                            .onGloballyPositioned { readAloudBarHeightPx = it.size.height }
+                            .testTag("read_aloud_bar"),
+                        if (readingInReader) compactBar else barWasCompact
+                    )
+                }
+            }
             // While the bar's drawn in to its button, what it offers lines up with the button's right edge.
             val offerPlace = when {
-                Edition.TELUGU_ONLY -> Modifier.padding(horizontal = 12.dp)
+                Edition.TELUGU_ONLY -> Modifier.padding(horizontal = 12.dp).onGloballyPositioned { offerHeightPx = it.size.height }.testTag("next_chapter_offer")
                 compactBar -> Modifier.padding(end = 16.dp)
                 else -> Modifier
             }
@@ -2040,8 +2084,8 @@ fun ReaderScreen(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(bottom = PILL_FROM_EDGE + pillHeight + 10.dp)
-                    .graphicsLayer { translationY = barsHiddenProgress * (pillHeight + 10.dp).toPx() }
+                    .padding(bottom = PILL_FROM_EDGE + pillHeight + OVER_PILL)
+                    .graphicsLayer { if (!Edition.TELUGU_ONLY) translationY = barsHiddenProgress * (pillHeight + OVER_PILL).toPx() }
             ) {
                 if (tapHintDue) {
                     ReadAloudHint(
@@ -2075,19 +2119,10 @@ fun ReaderScreen(
                         modifier = offerPlace
                     )
                 }
-                // Coming as a reading starts, and, as it stops, fading and dropping away as it was.
-                AnimatedVisibility(
-                    visible = readingInReader,
-                    enter = fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 2 },
-                    exit = fadeOut(tween(200)) + slideOutVertically(tween(200)) { it / 2 }
-                ) {
-                    readingBar(
-                        Modifier
-                            .onGloballyPositioned { readAloudBarHeightPx = it.size.height }
-                            .testTag("read_aloud_bar"),
-                        if (readingInReader) compactBar else barWasCompact
-                    )
-                }
+                if (!Edition.TELUGU_ONLY) barComingAndGoing()
+            }
+            if (Edition.TELUGU_ONLY) Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = PILL_FROM_EDGE)) {
+                barComingAndGoing()
             }
 
             // The only chrome Reader has now — book label plus quick
@@ -2113,23 +2148,12 @@ fun ReaderScreen(
                 .onGloballyPositioned { bottomOverlayHeightPx = it.size.height }
             if (Edition.TELUGU_ONLY) ReaderPill(
                 place = "$currentBook $currentChapter",
-                // Read here, Listen pauses the reading and goes on with it; with none, or one of another chapter,
-                // it reads this one, from where the page is (see startingVerse).
-                listening = listening && !readingElsewhere,
-                listenDoes = when {
-                    !readingInReader || readingElsewhere -> "Read aloud"
-                    listening -> "Pause reading aloud"
-                    else -> "Go on reading aloud"
-                },
                 blurOn = isBlurModeEnabled,
                 menuOpen = showReaderMenu,
                 onMenu = { showReaderMenu = it },
                 onBooks = { viewModel.setShowBookPicker(true) },
-                onListen = {
-                    if (!readingInReader || readingElsewhere) readAloudFrom(startingVerse())
-                    else if (listening) viewModel.pauseReading()
-                    else viewModel.resumeReading()
-                },
+                // From where the page is (see startingVerse).
+                onListen = { readAloudFrom(startingVerse()) },
                 onSearch = { viewModel.openPage(NavTab.SEARCH) },
                 onVerseScroll = { viewModel.openPage(NavTab.VERSE_SCROLL) },
                 onColors = { viewModel.openPage(NavTab.HIGHLIGHTS) },

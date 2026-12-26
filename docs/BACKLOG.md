@@ -1521,6 +1521,17 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
       needs the internet; it now says so in Telugu when there's none. The way to do it would be a Telugu listener inside
       the app: Shruti Telugu (Udgam Labs, on Hugging Face) says it's 30 MB, Apache-2.0, and gets about 4 words in 10
       wrong on one test and 1 in 3 on another (its own figures; not tried). To be asked.
+    *One pill at a time (built 26 Dec, to try):* "if reading aloud, can the main pill be hidden when read aloud pill is
+    active? remember the rule too". This app's alone, again.
+    - From Listen until the reading's over, playing or paused, only the reading's pill is on the page, in the main one's
+      place. End brings the main one back, and so do the chapter's end (Next chapter is offered over it) and another
+      chapter gone to. The books, Search, Verse Scroll and the menu are on the main one alone, so while it reads they're
+      after End.
+    - As before, the reading's draws in to its round button as it plays, and, paused, as the page is scrolled on. A scroll
+      up brings it back in full, as it does the main one when nothing's read.
+    - A chapter's last verse stops over the pill that's there, not over both.
+    - Seen on the way, not changed: on the smallest phone (320 dp wide) with large letters, the tour's last button is cut
+      ("త" of తరువాతి).
 
 ## Noted 30 Oct 2026
 
