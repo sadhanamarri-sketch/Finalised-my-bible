@@ -53,6 +53,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.graphicsLayer
@@ -352,17 +353,20 @@ fun VerseCard(
                         }
                     }
 
-                    ClickableText(
+                    val verseTextStyle = TextStyle(
+                        fontSize = fontSizeSp.sp,
+                        lineHeight = (fontSizeSp * englishLineHeightMultiplier).sp,
+                        fontFamily = englishStyle.family,
+                        fontWeight = englishStyle.weight,
+                        fontStyle = englishStyle.style,
+                        letterSpacing = englishStyle.letterSpacing
+                    )
+                    // The Telugu app looks no words up: a tap on them, or a hold, is one on the verse.
+                    if (Edition.TELUGU_ONLY) BasicText(verseTextAnnotated, Modifier.litBehind(englishTint), verseTextStyle)
+                    else ClickableText(
                         modifier = Modifier.litBehind(englishTint),
                         text = verseTextAnnotated,
-                        style = TextStyle(
-                            fontSize = fontSizeSp.sp,
-                            lineHeight = (fontSizeSp * englishLineHeightMultiplier).sp,
-                            fontFamily = englishStyle.family,
-                            fontWeight = englishStyle.weight,
-                            fontStyle = englishStyle.style,
-                            letterSpacing = englishStyle.letterSpacing
-                        ),
+                        style = verseTextStyle,
                         onClick = { offset ->
                             val annotations = verseTextAnnotated.getStringAnnotations(tag = "WORD", start = offset, end = offset)
                             if (annotations.isNotEmpty() && onEnglishWordClick != null) {

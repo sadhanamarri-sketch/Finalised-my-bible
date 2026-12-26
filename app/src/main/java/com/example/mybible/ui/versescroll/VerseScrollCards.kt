@@ -211,7 +211,7 @@ private val WORD_PATTERN = Regex("[A-Za-z]+(?:['\u2019][A-Za-z]+)*")
  * looks it up, and anywhere else plays or pauses the reading (each once it's clear it isn't a double-tap);
  * double-tap opens the color box, long-press the full verse sheet.
  *
- * @param beside the card's own picture stands whole beside the words, on a Tab held sideways, this wide for
+ * @param beside the card's photo or picture stands at the left of the words, on a Tab held sideways, this wide for
  *   the card's height; 0, behind them, as on a phone.
  * @param verseHeld the card's own picture is showing alone first: the verse, and the dimming under it,
  *   come in once this goes false (rising a little into place, unless the phone asks for less motion).
@@ -281,8 +281,8 @@ internal fun VerseCardPage(
             .fillMaxSize()
             .background(colors.bg)
     ) {
-        if (beside > 0f) {
-            PictureBeside(image, beside)
+        if (scene != null && beside > 0f) {
+            PictureBeside(scene, content.ref.key, image, beside, motion, running = isCurrent)
         } else if (scene != null) {
             SceneLayer(
                 scene = scene,

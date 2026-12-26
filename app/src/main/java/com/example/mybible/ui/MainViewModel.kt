@@ -184,6 +184,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _redLetterEnabled = MutableStateFlow(repository.getRedLetterEnabled())
     val redLetterEnabled: StateFlow<Boolean> = _redLetterEnabled.asStateFlow()
 
+    private val _sidewaysOnTab = MutableStateFlow(repository.getSidewaysOnTab())
+    val sidewaysOnTab: StateFlow<Boolean> = _sidewaysOnTab.asStateFlow()
+
     // Off at every start: the Reader opens in English only. Its Telugu
     // toggle (and Settings') turns the Telugu lines on for the rest of the
     // session — not saved, so the next start is English only again.
@@ -916,7 +919,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun readFromTap(book: String, chapter: Int, verse: Int) {
         val was = readAloud.state.value.verse
         moveReading(book, chapter, verse)
-        // (In the Telugu app it's only asked for in a verse's sheet, not tapped by mistake.)
+        // (Not in the Telugu app: the verse it was on is there on the page to tap, or was scrolled off on purpose.)
         if (!Edition.TELUGU_ONLY) offerUndo(was?.takeUnless { it.book == book && it.chapter == chapter && it.verse == verse })
     }
 
@@ -1000,9 +1003,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * In the Telugu app, while the Reader's chapter is read aloud, whatever's done but with the reading's own buttons
-     * pauses it: a verse tapped or gone to, the page scrolled off the verse being read (see ReaderScreen), another
-     * page opened. It goes on when it's played again, and the page goes back to its verse. (In My Bible it reads on,
-     * and offers the way back to it.)
+     * pauses it: a verse held open or gone to (tapped, it's read from: see readFromTap), the page scrolled off the
+     * verse being read (see ReaderScreen), another page opened. It goes on when it's played again, and the page goes
+     * back to its verse. (In My Bible it reads on, and offers the way back to it.)
      */
     fun pauseForSomethingElse() {
         val now = readAloud.state.value
@@ -2123,6 +2126,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setTheme(theme: ThemeMode) {
         _themeMode.value = theme
         repository.saveTheme(theme)
+    }
+
+    fun setSidewaysOnTab(on: Boolean) {
+        _sidewaysOnTab.value = on
+        repository.setSidewaysOnTab(on)
     }
 
     fun setRedLetterEnabled(enabled: Boolean) {

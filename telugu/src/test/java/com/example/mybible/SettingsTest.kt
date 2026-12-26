@@ -8,6 +8,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
 import android.widget.FrameLayout
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.glance.appwidget.compose
@@ -28,6 +30,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -115,12 +118,30 @@ class TourTest : AppTest() {
             assertEquals(step.tab, viewModel.activeTab.value)
             assertTrue(step.title, shows(tr(step.description)))
             assertNoEnglish("the tour: ${step.title}"); shot("91-tour-${i + 1}")
-            press(if (i == FULL_TOUR_STEPS.lastIndex) "అయింది" else "తరువాతి")
+            press(if (i == FULL_TOUR_STEPS.lastIndex) "అయింది" else "ముందుకు")
         }
         assertEquals(TourMode.NONE, viewModel.tourMode.value)
         app { viewModel.startTour() }; press("ముఖ్యమైనవి")
-        repeat(CURATED_TOUR_STEPS.size) { i -> press(if (i == CURATED_TOUR_STEPS.lastIndex) "అయింది" else "తరువాతి") }
+        repeat(CURATED_TOUR_STEPS.size) { i -> press(if (i == CURATED_TOUR_STEPS.lastIndex) "అయింది" else "ముందుకు") }
         assertNoEnglish("the short tour's end"); shot("92-tour-end")
+    }
+
+    /** On the smallest phone, in large letters, every step's buttons are there whole; words that leave them no room scroll. */
+    @Test @Config(qualifiers = "w320dp-h568dp-xhdpi") fun inLargeLettersOnASmallPhone() {
+        RuntimeEnvironment.setFontScale(1.5f)
+        open(tour = true); press("అన్నీ")
+        FULL_TOUR_STEPS.forEachIndexed { i, step ->
+            settle(20); shot("96-tour-small-${i + 1}")
+            val onward = if (i == FULL_TOUR_STEPS.lastIndex) "అయింది" else "ముందుకు"
+            for (name in listOfNotNull("వదిలేయి", "వెనక్కి".takeIf { i > 0 }, onward)) {
+                val button = ui.onNode(hasText(name) and hasClickAction()).fetchSemanticsNode(); val dp = context.resources.displayMetrics.density
+                assertTrue("${step.title}, $name: broken in two", button.size.height <= 56 * dp)
+                assertTrue("${step.title}, $name: off the card", button.boundsInRoot.height >= button.size.height - 1 && button.boundsInRoot.bottom <= (568 - 16) * dp)
+            }
+            press(onward)
+        }
+        assertEquals(TourMode.NONE, viewModel.tourMode.value)
+        RuntimeEnvironment.setFontScale(1f)
     }
 }
 

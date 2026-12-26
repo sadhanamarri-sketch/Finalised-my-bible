@@ -48,6 +48,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
+import org.robolectric.util.ReflectionHelpers
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -120,7 +121,7 @@ class ReaderTest : AppTest() {
         app { viewModel.stopReading() }
 
         ui.onNodeWithTag("pill_menu").performClick(); settle()
-        for (item in listOf("రంగు వేసిన వచనాలు", "వచనాలను మసకబార్చు", "సెట్టింగులు")) assertTrue(item, shows(item))
+        for (item in listOf("రంగు వేసిన వచనాలు", "మిగతా వచనాలు మసకగా", "సెట్టింగులు")) assertTrue(item, shows(item))
         assertNoEnglish("the menu"); shot("05-menu")
     }
 }
@@ -171,7 +172,9 @@ abstract class AppTest {
 
     @Before fun start() {
         if (!WorkManager.isInitialized()) WorkManager.initialize(context, Configuration.Builder().build())
-        ReadAloudHub.speakerFactory = { _, _ -> voice }
+        // Here, unlike on a phone, the app of the test before is still there: its reading, and what its view models are made with.
+        ReadAloudHub.reset(); ReadAloudHub.speakerFactory = { _, _ -> voice }
+        ReflectionHelpers.setStaticField(ViewModelProvider.AndroidViewModelFactory::class.java, "_instance", null)
         ui.mainClock.autoAdvance = false
     }
 

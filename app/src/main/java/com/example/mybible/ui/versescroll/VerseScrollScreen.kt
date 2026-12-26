@@ -181,12 +181,12 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
     }
     val motion = controller.motion && !reduceMotion
     val room = LocalRoom.current
-    // How wide a card's own picture is for the card's height when it stands beside the words, on a Tab held
-    // sideways (it's an upright picture); 0 when it's behind them, or the card has none.
+    // How wide a card's photo or picture is for the card's height when it stands beside the words, on a Tab held
+    // sideways (they're all upright ones); 0 when it's behind them, or the card has none.
     @Composable
     fun besideOn(card: VerseFeedCard?): Float {
         val scene = card?.takeIf { room == Room.WIDE }?.let { controller.sceneFor(it, room) } ?: return 0f
-        return if (scene.own) pictureBeside(controller.shapeOf(scene)) else 0f
+        return pictureBeside(controller.shapeOf(scene))
     }
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -832,7 +832,7 @@ fun VerseScrollScreen(viewModel: MainViewModel) {
 private const val PICKER_AFTER_PICK_MS = 380L
 private const val TOAST_MS = 3800L
 
-// A card with its own picture beside its words come to rest, or left: the bars move out of its way, or back.
+// A card with a picture beside its words come to rest, or left: the bars move out of its way, or back.
 private const val BARS_MOVE_MS = 260
 
 // Reading aloud paused for something opened over the card plays on this soon after it's closed.

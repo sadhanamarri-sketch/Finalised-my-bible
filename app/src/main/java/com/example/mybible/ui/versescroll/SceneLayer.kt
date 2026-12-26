@@ -47,28 +47,13 @@ private fun alternating(t: Float, period: Float, delay: Float): Float {
 }
 
 /**
- * A verse card's background photo: the picture, its slow drift and zoom, and the veil over it that
- * keeps the text readable.
+ * A photo filling the room it's given, with its slow drift and zoom.
  *
- * Time only runs while [running] (the card on screen, with motion on), so cards off screen hold still
+ * Time only runs while [running] (the card on screen, with [motion] on), so cards off screen hold still
  * where they stopped — a card swiped back to carries on from there.
- *
- * @param motion motion is on (the drift, and a little extra dimming to cover the brighter patches the
- *   zoom can bring behind the text).
- * @param veil how much of the picture's own dimming is on, 0 to 1: none while a picture shows alone
- *   before its verse (the strips under the bars stay).
  */
 @Composable
-internal fun SceneLayer(
-    scene: SceneSpec,
-    cardKey: String,
-    image: ImageBitmap?,
-    dark: Boolean,
-    motion: Boolean,
-    running: Boolean,
-    modifier: Modifier = Modifier,
-    veil: Float = 1f
-) {
+private fun DriftingPhoto(cardKey: String, image: ImageBitmap?, motion: Boolean, running: Boolean) {
     val breathe = remember(cardKey) { Breathe.forKey(cardKey) }
     var clock by remember(cardKey) { mutableFloatStateOf(0f) }
     LaunchedEffect(cardKey, running && motion) {
@@ -86,7 +71,7 @@ internal fun SceneLayer(
     // Clipped to the card: the drift and zoom make the photo a little larger than the card, and
     // unclipped, the next card's photo (laid out just below the screen) showed along the bottom of
     // the card on screen.
-    Box(modifier.fillMaxSize().clipToBounds()) {
+    Box(Modifier.fillMaxSize().clipToBounds()) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -113,24 +98,51 @@ internal fun SceneLayer(
                 )
             }
         }
+    }
+}
+
+/**
+ * A verse card's background photo: the picture, its slow drift and zoom, and the veil over it that
+ * keeps the text readable.
+ *
+ * @param motion motion is on (the drift, and a little extra dimming to cover the brighter patches the
+ *   zoom can bring behind the text).
+ * @param veil how much of the picture's own dimming is on, 0 to 1: none while a picture shows alone
+ *   before its verse (the strips under the bars stay).
+ */
+@Composable
+internal fun SceneLayer(
+    scene: SceneSpec,
+    cardKey: String,
+    image: ImageBitmap?,
+    dark: Boolean,
+    motion: Boolean,
+    running: Boolean,
+    modifier: Modifier = Modifier,
+    veil: Float = 1f
+) {
+    Box(modifier.fillMaxSize()) {
+        DriftingPhoto(cardKey, image, motion, running)
         Canvas(Modifier.fillMaxSize()) { drawVeil(scene, dark, motion, veil) }
     }
 }
 
 /**
- * One of your own pictures beside a card's words, on a Tab held sideways: as tall as the card and [share] of its
- * height wide, whole, still and undimmed.
+ * A card's photo or picture on a Tab held sideways: at the left of its words, as tall as the card and [share] of its
+ * height wide, undimmed. A photo drifts as it does behind the words; one of your own is whole and still.
  */
 @Composable
-internal fun BoxScope.PictureBeside(image: ImageBitmap?, share: Float) {
+internal fun BoxScope.PictureBeside(scene: SceneSpec, cardKey: String, image: ImageBitmap?, share: Float, motion: Boolean, running: Boolean) {
     val shown by animateFloatAsState(if (image != null) 1f else 0f, tween(350), label = "pictureFadeIn")
     Box(
         Modifier
-            .align(Alignment.CenterEnd)
+            .align(Alignment.CenterStart)
             .fillMaxHeight()
             .aspectRatio(share)
     ) {
-        if (image != null) {
+        if (!scene.own) {
+            DriftingPhoto(cardKey, image, motion, running)
+        } else if (image != null) {
             Image(
                 bitmap = image,
                 contentDescription = null,

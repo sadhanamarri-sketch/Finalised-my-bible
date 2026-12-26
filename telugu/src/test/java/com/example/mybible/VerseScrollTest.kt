@@ -101,7 +101,7 @@ class ReadAloudTest : AppTest() {
     @Test fun settingsAndReading() {
         open()
         app { viewModel.selectTab(NavTab.SETTINGS) }
-        press("వినిపించే సెట్టింగులు"); settle(20)
+        press("వినే సెట్టింగులు"); settle(20)
         assertNoEnglish("the reading settings"); shot("50-voice")
         press("మొత్తం 9 స్వరాలు"); assertNoEnglish("every voice")
         press("రికార్డింగ్"); settle(20); assertNoEnglish("the recording's settings"); shot("51-recording")
@@ -145,7 +145,7 @@ abstract class ReadAloudInVerseScroll : AppTest() {
         words(verse(0)).onFirst().performTouchInput { click() }; settle(40)
         assertTrue("reading", scroll.speakerOn && voice.said.isNotEmpty())
         assertOnce(0, "while it's read"); assertNoEnglish("a card being read"); shot("$shots-reading")
-        press("నిద్ర టైమర్"); assertNoEnglish("the sleep timer's menu"); shot("$shots-sleep-menu")
+        press("టైమర్"); assertNoEnglish("the sleep timer's menu"); shot("$shots-sleep-menu")
         press("15 నిమిషాలు"); assertNoEnglish("a card with the sleep timer on"); shot("$shots-sleep")
 
         // On to the next verse by hand: the reading pauses, and a tap reads that one; and again from its start.
@@ -157,7 +157,7 @@ abstract class ReadAloudInVerseScroll : AppTest() {
         assertTrue("the next verse is read", voice.said.last().first.startsWith(verse(1).take(12)))
         assertOnce(1, "the next, while it's read")
         val said = voice.said.size
-        press("ఈ వచనాన్ని మళ్ళీ చదువు"); settle(20)
+        press("ఈ వచనాన్ని మళ్ళీ విను"); settle(20)
         assertTrue("again", voice.said.size > said)
         assertOnce(1, "again"); assertNoEnglish("a card read again"); shot("$shots-next-again")
 

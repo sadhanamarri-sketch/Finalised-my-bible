@@ -233,6 +233,10 @@ class BibleRepository(private val context: Context) {
         prefs.edit().putBoolean("red_letter_enabled", enabled).apply()
     }
 
+    /** On a Tab, the Telugu app sideways however that's held (see staysSideways): on until it's turned off. */
+    fun getSidewaysOnTab(): Boolean = prefs.getBoolean("sideways_on_tab", true)
+    fun setSidewaysOnTab(on: Boolean) = prefs.edit().putBoolean("sideways_on_tab", on).apply()
+
     // Highlighted Verses' order: newest first (the default) or Bible order.
     fun getHighlightsNewestFirst(): Boolean = prefs.getBoolean("highlights_newest_first", true)
     fun setHighlightsNewestFirst(newestFirst: Boolean) =

@@ -1,6 +1,6 @@
 """Checks every app theme against every scene with its fitted dimming, and prints the lowest contrast.
 
-    python3 check_veils.py SCENES_DIR veils.json          (and "wide" or "upright", as for fit_veils.py)
+    python3 check_veils.py SCENES_DIR veils.json          (and "upright", as for fit_veils.py)
 """
 import json
 import os

@@ -1,11 +1,13 @@
 package com.example.mybible.ui.components
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -83,7 +85,7 @@ private val TELUGU_MORE_STEPS: List<TourStep> get() = listOf(
     TourStep(
         NavTab.READER,
         "Read aloud",
-        "Listen, at the bottom, reads the chapter to you, and goes on with the screen off. Anything else you do pauses it; Play goes on from there. While it reads, only its own buttons are at the bottom: Voice is where its voice and speed are, and End brings these back."
+        "Listen, at the bottom, reads the chapter to you, and goes on with the screen off. Tap another verse to hear that one; hold one to open it. Anything else you do pauses it, and Play goes on. Voice is where its voice and speed are, and End finishes it."
     ),
     TourStep(
         NavTab.READER,
@@ -220,6 +222,7 @@ fun TourCuratedEndDialog(onDismiss: () -> Unit) {
  * step's title/description, progress dots, and Back/Next/Skip — tap-through
  * only, no auto-advance timer.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GuidedTourOverlay(
     steps: List<TourStep>,
@@ -249,6 +252,7 @@ fun GuidedTourOverlay(
                 .align(Alignment.BottomCenter)
                 .noWider(560.dp)
                 .fillMaxWidth()
+                .then(if (Edition.TELUGU_ONLY) Modifier.statusBarsPadding() else Modifier)
                 .then(if (overPill) Modifier.navigationBarsPadding().padding(bottom = 88.dp) else Modifier)
                 .padding(16.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -283,10 +287,20 @@ fun GuidedTourOverlay(
                     text = step.description,
                     fontSize = 14.5.sp,
                     lineHeight = 20.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    // In the Telugu app, words that would leave the buttons no room (in large letters on a small phone) scroll.
+                    modifier = if (Edition.TELUGU_ONLY) Modifier.weight(1f, fill = false).verticalScroll(remember(stepIndex) { ScrollState(0) }) else Modifier
                 )
                 Spacer(modifier = Modifier.height(18.dp))
-                Row(
+                // In the Telugu app, a button there's no room for beside the others (in large letters on a small phone) goes under them.
+                if (Edition.TELUGU_ONLY) FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)
+                ) {
+                    Box(modifier = Modifier.weight(1f)) { TextButton(onClick = onSkip) { Text("Skip") } }
+                    if (stepIndex > 0) TextButton(onClick = onBack) { Text("Back") }
+                    Button(onClick = onNext) { Text(if (stepIndex == steps.lastIndex) "Done" else "Next") }
+                } else Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically

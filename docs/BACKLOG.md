@@ -1471,9 +1471,9 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
       (or put beside another app), the place, the list and whatever's open are kept: the detours are the same.
       How much room there is: ui/Room.kt (PHONE, PAGE, WIDE); MainViewModel.twoPages.
     - *Verse Scroll:* larger words, sized by the room there is (CardSize.kt), a verse too long for that set
-      smaller, down to a phone's size, before any of it is cut. Sideways, each photo in a wide cut of its own
-      (107 more, 17 MB, with their own dimming: tools/verse_scroll/README.md), and your own pictures, which
-      are upright, whole beside the words. The wallpaper in Share is the Tab's shape, as it's held.
+      smaller, down to a phone's size, before any of it is cut. Sideways, the picture upright and whole at the
+      left, the words and buttons at the right (since 26 Dec: see below). The wallpaper in Share is the Tab's
+      shape, as it's held.
     - Settings, the Pictures page, the tour and the boxes that come up aren't stretched across it; the widget
       shows its buttons only once there's room for them under the chapter; "ఫోన్" in the wording shows as
       "ట్యాబ్" (a line starting "Tab: " is a Tab's own).
@@ -1483,10 +1483,10 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     *The Reader's pills, a name under every button (built 25 Dec, to try):* "let's make the pills easy to operate on
     reader... give suggestions" — three shown in pictures (the same pill bigger; Listen and Search on it; a name
     under every button) — "3". This app's alone: My Bible's are as they were. ui/components/NamedPills.kt.
-    - *The chapter's:* the book and chapter, వినిపించు, వెతుకు, స్క్రోల్ and మెనూ, with Highlighted Verses, the blur
-      and Settings in the menu (Verse Scroll and Highlighted Verses changed places later on 25 Dec). వినిపించు also pauses the reading and goes on with it, and is lit while it's heard; with
+    - *The chapter's:* the book and chapter, Listen, వెతుకు, స్క్రోల్ and మెనూ, with Highlighted Verses, the blur
+      and Settings in the menu (Verse Scroll and Highlighted Verses changed places later on 25 Dec). Listen also pauses the reading and goes on with it, and is lit while it's heard; with
       another chapter on screen it reads that one.
-    - *The listening one:* the verse, and under it మునుపటి, ఆపు or చదువు, తరువాతి, టైమర్ (the time left, once it's
+    - *The listening one:* the verse, and under it Previous, Pause or Play, Next, the timer (the time left, once it's
       set), స్వరం and ముగించు; on a phone turned sideways, the verse beside them. It still draws in to the round
       button while it plays (until 26 Dec: see below).
     - Both are solid, about as wide as a phone (a little wider on a Tab), and every button is 48dp or more each way,
@@ -1513,7 +1513,7 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     - *Verse Scroll's bars on a Tab:* half as large again as a phone's, a quarter on a small Tab (CardSize.kt, barSize),
       with all that's on them or comes up in their place: the counter, the line that goes along with the reading, the
       color box, the messages, the timer's list.
-    - *Its letters:* అక్షరాల పరిమాణం, first in its own settings (the button at the top right), 18 to 40 (26 to start
+    - *Its letters:* their size, first in its own settings (the button at the top right), 18 to 40 (26 to start
       with), with the verse on the card as a sample. A verse too long for its card at that size is set smaller, but not
       under 26 (20 on a Tab), before it's cut as it always was; and so is one with a word longer than a line.
     - *Voice search without the internet:* not with the phone's own. Google's list of what phones hear by themselves
@@ -1535,8 +1535,27 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
       higher as that takes. One longer than the page there starts at its top, and the page goes on with the words as they
       get low on it (6 verses of the Bible on a phone 393 by 852 dp with letters of the usual size, about 220 with the
       largest, and thousands if the phone's own letters are large too).
-    - Seen on the way, not changed: on the smallest phone (320 dp wide) with large letters, the tour's last button is cut
-      ("త" of తరువాతి).
+    *Five more (built 26 Dec, to try):* "The verse tapping is disabled in read aloud mode? let's make landscape default for
+    tabs.. The original picture only on the left should be back.. replace it. try to fix the vocabulary as well like
+    వినిపించు can be విను", and, with a drawing, "can read aloud pill be like this as there is lot of empty space and it
+    should be adaptable to text length". This app's alone, again.
+    - *A verse tapped while it's read aloud* is read from, as in My Bible, and after the page has been scrolled off the
+      reading too (which pauses it). Held, it opens, and the reading pauses. Paused by its own button, or once something's
+      been opened, a tap opens the verse. A line over the pill says so till a verse has been tapped once.
+    - *A Tab opens sideways,* however it's held: ఎప్పుడూ అడ్డంగా in Settings, on to start with, off for the app to turn as
+      the Tab does. On a Tab only, and not beside another app (Android's own rule).
+    - *Verse Scroll sideways:* the phone's upright photo at the left, whole and undimmed, the words and buttons at the
+      right on the plain page. The 107 wide cuts are gone (17 MB). The wallpaper in Share is the same.
+    - *Simpler words,* about 95 lines of wording.txt: విను for వినిపించు and for Play, వెనక్కి and ముందుకు for మునుపటి and
+      తరువాతి, సేవ్ చేయి for భద్రపరచు, బ్యాకప్, టైమర్, అక్షరాల సైజు, ఏ వచనాలు చూపించాలి for the filters, తర్వాతి for తరువాతి.
+    - *The reading's pill,* as drawn: the verse in a tab at the top left, as wide as its words, curving down to the bar of
+      buttons, and the page showing (and taking taps) beside it. With a name too long for the curve it's a plain card. On a
+      phone turned sideways the verse is beside the buttons, and that part's as wide as its words too. NamedPills.kt, TabbedCard.
+    - *The tour in large letters on a small phone* (seen on the way): the words of its longest step pushed all its buttons
+      off the card, so there was no way on, and ముందుకు was broken in three. The words scroll now, and a button with no
+      room beside the others goes under them.
+    - Seen on the way, not changed: on such a phone Scroll is in the menu, there being no room for it on the pill, and the
+      tour still says it's at the bottom.
 
 ## Noted 30 Oct 2026
 

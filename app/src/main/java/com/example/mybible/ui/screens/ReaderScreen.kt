@@ -273,6 +273,9 @@ fun ReaderScreen(
     // times it was let go (a fling coming to rest).
     var lookingAround by remember { mutableStateOf(false) }
     var letGo by remember { mutableIntStateOf(0) }
+    // In the Telugu app, the reading paused by the page being scrolled off it: a tap still reads, so the verse
+    // scrolled to can be the next one heard.
+    var scrolledOff by rememberTurned(false)
     // The Telugu app has one pill at a time: while its chapter's being read, playing or paused, the reading's own is in
     // the main one's place, in full, and that comes back once the reading's over.
     val readingPillAlone = Edition.TELUGU_ONLY && readingInReader
@@ -809,6 +812,7 @@ fun ReaderScreen(
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 if (Edition.TELUGU_ONLY && leftReading(consumed.y)) {
                     lookingAround = true
+                    scrolledOff = true
                     viewModel.pauseForSomethingElse()
                 }
                 return Offset.Zero
@@ -991,6 +995,9 @@ fun ReaderScreen(
         if (viewModel.selectedVerse.value != null) viewModel.setSelectedVerse(null)
         blurPicked = null
         xrefFocusActive = false
+        // (On a Tab a page opening or closing beside the chapter would bring the spotlight back, and a tap be lost on it.)
+        if (Edition.TELUGU_ONLY) viewModel.clearVerseFocus()
+        scrolledOff = false
     }
 
     // The reading bar: in full for a moment as a reading starts, then, while it plays, drawn in to its round
@@ -1039,7 +1046,7 @@ fun ReaderScreen(
         ?.let { (at, of) -> at.toFloat() / of } ?: 0f
 
     // The first reading after a tap on a verse came to read it: one line over the bar, once.
-    val tapHintDue = !Edition.TELUGU_ONLY && listening && !viewModel.readAloudSettings.tapHintShown
+    val tapHintDue = listening && !viewModel.readAloudSettings.tapHintShown
     LaunchedEffect(tapHintDue) {
         if (!tapHintDue) return@LaunchedEffect
         delay(TAP_HINT_MS)
@@ -1073,8 +1080,7 @@ fun ReaderScreen(
                     requireUnconsumed = false,
                     pass = PointerEventPass.Initial
                 )
-                // Reading aloud, a tap reads the verse tapped, pill hidden or not. (In the Telugu app it pauses
-                // the reading, and does with the verse what a tap always does.)
+                // Reading aloud, a tap reads the verse tapped, pill hidden or not.
                 if (!barsHidden || listeningNow) return@awaitPointerEventScope
 
                 val pointerId = down.id
@@ -1897,9 +1903,8 @@ fun ReaderScreen(
                         //
                         // Reading aloud (playing), the page is for listening: a tap anywhere on a verse —
                         // its words, its Telugu, a Greek or Hebrew word, its cross-reference mark — reads
-                        // from it at once, and nothing opens. Picking verses still picks. (In the Telugu app a tap
-                        // does what it does otherwise, and that pauses the reading.)
-                        val readsOnTap = !Edition.TELUGU_ONLY && listening && readerPickMode == ReaderPickMode.NONE
+                        // from it at once, and nothing opens. Picking verses still picks.
+                        val readsOnTap = (listening || scrolledOff && readingInReader) && readerPickMode == ReaderPickMode.NONE
                         fun runUnlessBlurred(action: () -> Unit) {
                             tappedItem[0] = idx + 1
                             if (readsOnTap) {
@@ -1990,10 +1995,14 @@ fun ReaderScreen(
                                 }
                             },
                             onVerseLongClick = {
-                                if (readsOnTap) {
+                                if (Edition.TELUGU_ONLY) {
+                                    // Listening too: it opens, as a tap opens it otherwise, and the reading pauses.
+                                    scrolledOff = false
+                                    viewModel.setSelectedVerse(verse)
+                                } else if (readsOnTap) {
                                     // Listening: a long press (marking studied) does nothing.
                                 } else if (readerPickMode == ReaderPickMode.NONE) {
-                                    if (Edition.TELUGU_ONLY) viewModel.setSelectedVerse(verse) else viewModel.startStudyPickingFromLongPress(groupOf(verse))
+                                    viewModel.startStudyPickingFromLongPress(groupOf(verse))
                                 } else {
                                     // Already in a picking session (note or
                                     // study) — long-press on a verse,
@@ -2079,7 +2088,8 @@ fun ReaderScreen(
             // main pill: its reading pauses rather than be left behind, and its bar's in that pill's place, always
             // in full.)
             val nextChapterOffer = chapterReadThrough?.takeIf { !readingInReader }
-            val pillHeight = with(density) { bottomOverlayHeightPx.toDp() }
+            // (The pill that's there: in the Telugu app, a reading's is the taller.)
+            val pillHeight = with(density) { (if (readingPillAlone) readAloudBarHeightPx else bottomOverlayHeightPx).toDp() }
             // (Of this branch alone: as a verse's sheet closes, the pill's there, or away, at once.)
             val barsHiddenProgress by animateFloatAsState(
                 targetValue = if (barsHidden || readingPillAlone) 1f else 0f,
@@ -2119,7 +2129,7 @@ fun ReaderScreen(
             ) {
                 if (tapHintDue) {
                     ReadAloudHint(
-                        "Tap a verse to hear it \u00b7 Pause for highlights and notes",
+                        if (Edition.TELUGU_ONLY) "Tap a verse to hear it \u00b7 Hold it to open it" else "Tap a verse to hear it \u00b7 Pause for highlights and notes",
                         Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 32.dp)
                     )
                 }

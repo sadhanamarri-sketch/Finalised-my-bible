@@ -38,8 +38,8 @@ class WordingTest {
         val lines = javaClass.getResourceAsStream("/wording.txt")!!.bufferedReader().readLines()
         val phone = Wording(lines.asSequence())
         val tab = Wording(lines.asSequence(), onTab = true)
-        assertEquals("ఫోన్\u200Cలో భద్రపరచు", phone.of("Save to phone"))
-        assertEquals("ట్యాబ్\u200Cలో భద్రపరచు", tab.of("Save to phone"))
+        assertEquals("ఫోన్\u200Cలో సేవ్ చేయి", phone.of("Save to phone"))
+        assertEquals("ట్యాబ్\u200Cలో సేవ్ చేయి", tab.of("Save to phone"))
         assertEquals("ఫోల్డర్\u200Cలో లేవు, కాబట్టి ట్యాబ్ స్వరం చదువుతుంది: యోహాను 3.", tab.of("Not in the folder, so read by the phone's voice: John 3."))
         val file = "Keep your highlighted verses in a file, and bring them back on another phone."
         val told = lines.filter { "ఫోన్" in it && !it.startsWith("#") }.map { it.removePrefix("Tab: ").substringBefore(" = ").replace("{}", "3") }.toSet()

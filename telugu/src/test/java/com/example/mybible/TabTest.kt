@@ -1,14 +1,18 @@
 package com.example.mybible
 
+import android.content.pm.ActivityInfo
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.view.KeyEvent
 import android.view.inspector.WindowInspector
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -279,6 +283,35 @@ class TurnedTest : TabTest() {
     }
 }
 
+/** A Tab's screen is sideways for the app however it's held, until that's turned off in Settings; a phone's never is. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = TAB_UPRIGHT)
+class SidewaysTest : TabTest() {
+    private fun assertSideways(what: String, on: Boolean) = assertEquals(
+        what, if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, activity.requestedOrientation
+    )
+
+    @Test fun onATab() {
+        open(); assertSideways("opened, held upright", true)
+        turn(TAB_SIDEWAYS); assertSideways("turned", true)
+        app { viewModel.openPage(NavTab.SETTINGS) }; settle(20)
+        assertNoEnglish("its setting"); shot("132-always-sideways")
+        fun flip() { ui.onNode(hasClickAction() and hasAnyAncestor(hasTestTag("settings_always_sideways"))).performClick(); settle(20) }
+        flip(); assertSideways("turned off", false)
+        turn(TAB_UPRIGHT); assertSideways("and upright", false); shot("132-always-sideways-off")
+        flip(); assertSideways("on again", true)
+        // A Tab nearly as wide as it's high is still one; a folding phone's opened screen isn't, nor any phone's.
+        for ((window, on) in listOf(
+            "w1024dp-h768dp-land-xhdpi" to true, "w601dp-h1007dp-port-hdpi" to true, "w673dp-h841dp-port-420dpi" to false, "w841dp-h673dp-land-420dpi" to false,
+            "w393dp-h852dp-420dpi" to false, "w852dp-h393dp-land-420dpi" to false
+        )) {
+            turn(window); assertSideways(window, on)
+            app { viewModel.openPage(NavTab.SETTINGS) }; settle(20); assertEquals(window, on, shows("ఎప్పుడూ అడ్డంగా"))
+        }
+    }
+}
+
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = TAB_SIDEWAYS)
@@ -366,7 +399,7 @@ class OwnPictureTest : TabScrollTest() {
         val y = screen.height / 2; val x = (across.first + across.last) / 2
         assertTrue("its left edge", yellow(across.first + 3, y)); assertTrue("its right edge", yellow(across.last - 3, y))
         assertTrue("its top", yellow(x, 3)); assertTrue("its bottom", yellow(x, screen.height - 4))
-        assertFalse("nothing but its words beside it", yellow(across.first - 6, y))
+        assertFalse("nothing but its words beside it", yellow(across.last + 6, y))
     }
 
     @Test fun yourPictureWholeBesideTheWords() {
@@ -374,22 +407,22 @@ class OwnPictureTest : TabScrollTest() {
         app { scroll.pictures.choose(PicturesFolder.of(context, Triple("Psalms 23.1.png", 1080, 1920), Triple("Psalms 23.2.png", 1024, 1536), Triple("Psalms 23.3.png", 1536, 1024))) }; settle(40)
         // The first time, what a double-tap does is told beside the picture too.
         app { viewModel.openVerseScroll(); scroll.choose(VerseSource.Chapter("Psalms", 23)) }; settle(60); shot("149-hint-beside-picture")
-        for (part in listOf("రంగు ఎంచుకోవడానికి", "సరే")) assertTrue("$part, ${place(part).first}", place(part).first.endInclusive <= 830f)
+        for (part in listOf("రంగు ఎంచుకోవడానికి", "సరే")) assertTrue("$part, ${place(part).first}", place(part).first.start >= 450f)
         scroll("Psalms", 23)
-        // 9:16, as tall as the screen: 450 of its 1280 dp. The words and the bars are in the rest, and the verse is
-        // there at once: with the picture beside it, there's no look at the picture first.
-        assertWhole(shot("150-own-picture"), 1245 until 1920)
+        // 9:16, as tall as the screen: 450 of its 1280 dp, at the left. The words and the bars are in the rest, and the
+        // verse is there at once: with the picture beside it, there's no look at the picture first.
+        assertWhole(shot("150-own-picture"), 0 until 675)
         assertTrue(shows("యెహోవా నా కాపరి", substring = true)); assertFalse(scroll.holdsVerse(card()))
-        for (part in listOf("యెహోవా నా కాపరి", COLOUR, SEND, ITS_SETTINGS, "లోతుగా")) assertTrue("$part, ${place(part).first}", place(part).first.let { it.start >= 0f && it.endInclusive <= 830f })
+        for (part in listOf("యెహోవా నా కాపరి", COLOUR, SEND, ITS_SETTINGS, "లోతుగా")) assertTrue("$part, ${place(part).first}", place(part).first.let { it.start >= 450f && it.endInclusive <= 1280f })
         assertNoEnglish("your picture beside the words")
         press(COLOUR)
-        for (colour in listOf("ప్రేమ", "ప్రార్థన")) assertTrue(place(colour).first.endInclusive <= 830f)
+        for (colour in listOf("ప్రేమ", "ప్రార్థన")) assertTrue(place(colour).first.start >= 450f)
         press("ప్రేమ"); settle(20)
 
         // 2:3: wider, and still whole.
         swipeOn(); assertEquals(2, card().content.ref.verse)
-        assertWhole(shot("151-own-picture-wider"), 1120 until 1920)
-        assertTrue(place("పచ్చికగల చోట్లను").first.endInclusive <= 747f); assertTrue(place(SEND).first.endInclusive <= 747f)
+        assertWhole(shot("151-own-picture-wider"), 0 until 800)
+        for (part in listOf("పచ్చికగల చోట్లను", COLOUR)) assertTrue(place(part).first.start >= 533f)
 
         // Its wallpaper: the Tab's shape, the words beside the picture there too.
         press(SEND); settle(40); press(WALLPAPER); settle(40)
@@ -397,7 +430,7 @@ class OwnPictureTest : TabScrollTest() {
 
         // One that's wider than it's tall has under half of the screen: the words need the rest.
         swipeOn(); shot("153-own-picture-sideways")
-        assertTrue(place("నా ప్రాణమునకు").first.endInclusive <= 1280 * 0.56f)
+        assertTrue(place("నా ప్రాణమునకు").first.start >= 1280 * 0.45f)
 
         // Upright, the same card, its picture behind the words, as on a phone.
         turn(TAB_UPRIGHT); settle(40)
@@ -409,24 +442,33 @@ class OwnPictureTest : TabScrollTest() {
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = TAB_SIDEWAYS)
-class WidePhotosTest : TabScrollTest() {
-    @Test fun widePhotosAndLargerWords() {
+class PhotoAtTheLeftTest : TabScrollTest() {
+    /** How bright [picture] is from [across] to its left, on average, 0 to 255. */
+    private fun bright(picture: Bitmap, across: Int = picture.width): Double {
+        val points = (1..30).flatMap { i -> (1..30).map { j -> picture.getPixel(across * i / 31, picture.height * j / 31) } }
+        return points.map { (Color.red(it) + Color.green(it) + Color.blue(it)) / 3.0 }.average()
+    }
+
+    @Test fun thePhonesPhotoAtTheLeftAndLargerWords() {
         open()
         scroll("Psalms", 23)
-        // Cut wide for it, and behind the whole of the screen; upright, the phone's own.
-        val wide = scroll.sceneFor(card(), Room.WIDE)!!.id
-        assertTrue(wide, wide.startsWith("wide:"))
-        scroll.cachedImage(wide)!!.let { assertTrue("${it.width} by ${it.height}", it.width > it.height && it.width >= 1280) }
-        assertEquals(wide.removePrefix("wide:"), scroll.sceneFor(card(), Room.PAGE)!!.id)
-        assertEquals(wide.removePrefix("wide:"), scroll.sceneFor(card())!!.id)
-        assertEquals(26f * 1.46f, verse("యెహోవా నా కాపరి").first, 0.1f)
-        // The buttons larger than a phone's (92 dp by 71), and together in the middle; the color box too, no wider than suits it.
+        // The photo a phone has, 9:16 and as tall as the screen, at its left, with none of the dimming it has behind words;
+        // beside it, the plain page.
+        val photo = scroll.sceneFor(card(), Room.WIDE)!!.id
+        for (room in listOf(Room.PAGE, Room.PHONE)) assertEquals(photo, scroll.sceneFor(card(), room)!!.id)
+        val screen = shot("159-photo-at-the-left"); val itself = scroll.cachedImage(photo)!!.asAndroidBitmap()
+        assertTrue(itself.height > itself.width)
+        assertTrue("${bright(screen, 675)}, ${bright(itself)}", bright(screen, 675) > bright(itself) * 0.8)
+        assertEquals(setOf(screen.getPixel(1919, 600)), (4 until screen.height step 40).map { screen.getPixel(680, it) }.toSet())
+        val (letters, _) = verse("యెహోవా నా కాపరి"); assertTrue("$letters", letters in 26f * 1.35f..26f * 1.46f)
+        for (part in listOf("యెహోవా నా కాపరి", "చదివే పేజీకి తిరిగి వెళ్ళు", ITS_SETTINGS, COLOUR, SEND)) assertTrue("$part, ${place(part).first}", place(part).first.let { it.start >= 450f && it.endInclusive <= 1280f })
+        // The buttons larger than a phone's (92 dp by 71), and together in the middle of what's left; the color box too, no wider than suits it.
         for (button in listOf(COLOUR, "అధ్యాయంలో చదవండి", SEND)) place(button).let { (across, down) -> assertTrue("$button: $across, $down", across.span() >= 137f && down.span() >= 105f) }
         for (button in listOf("చదివే పేజీకి తిరిగి వెళ్ళు", ITS_SETTINGS)) place(button).let { (across, down) -> assertTrue("$button: $across, $down", across.span() >= 53f && down.span() >= 62f) }
-        assertEquals(1280f, place(COLOUR).first.start + place(SEND).first.endInclusive, 4f)
+        assertEquals(450f + 1280f, place(COLOUR).first.start + place(SEND).first.endInclusive, 4f)
         assertTrue(place(SEND).first.endInclusive - place(COLOUR).first.start <= 690f)
         press(COLOUR); shot("160-colours")
-        assertTrue(place("ప్రేమ").first.start > 220f && place("ప్రార్థన").first.endInclusive < 1060f)
+        assertTrue(place("ప్రేమ").first.start > 450f && place("ప్రార్థన").first.endInclusive < 1280f)
         // Turned, it's still open.
         turn(TAB_UPRIGHT); assertTrue(shows("ప్రార్థన")); assertEquals(26f * 1.38f, verse("యెహోవా నా కాపరి").first, 0.1f)
         press("ప్రార్థన"); settle(30); assertEquals(listOf(1), runBlocking { viewModel.highlights.first() }.filter { it.book == "Psalms" && it.chapter == 23 }.map { it.verse })
@@ -434,7 +476,7 @@ class WidePhotosTest : TabScrollTest() {
         // Share, for the same card, through a turn; and its wallpaper in the shape the Tab's held.
         press(SEND); settle(40); press(WALLPAPER); settle(40); shot("161-wallpaper-upright")
         turn(TAB_SIDEWAYS); settle(40)
-        assertTrue(shows("కీర్తనలు 23:1 పంపు")); assertTrue(shows("ట్యాబ్‌లో భద్రపరచు")); shot("162-wallpaper-sideways"); closeSheet()
+        assertTrue(shows("కీర్తనలు 23:1 పంపు")); assertTrue(shows("ట్యాబ్‌లో సేవ్ చేయి")); shot("162-wallpaper-sideways"); closeSheet()
         press(ITS_SETTINGS); assertTrue(shows("బొమ్మల పేజీ")); turn(TAB_UPRIGHT); assertTrue(shows("బొమ్మల పేజీ")); closeSheet(); assertFalse(shows("బొమ్మల పేజీ"))
         turn(TAB_SIDEWAYS)
 
@@ -462,7 +504,7 @@ class OpenThroughATurnTest : TabScrollTest() {
     @Test fun whatsOpenStaysOpen() {
         open()
         app { viewModel.selectTab(NavTab.SETTINGS) }; settle(20)
-        press("వినిపించే సెట్టింగులు"); stays("ట్యాబ్ స్వరం సెట్టింగులు")
+        press("వినే సెట్టింగులు"); stays("ట్యాబ్ స్వరం సెట్టింగులు")
         assertEquals(NavTab.SETTINGS, viewModel.activeTab.value)
 
         app { viewModel.selectTab(NavTab.READER); viewModel.loadChapter("John", 3) }; settle(20)
@@ -494,22 +536,22 @@ class HalfDoneThroughATurnTest : TabTest() {
         ui.onNodeWithText("వాగ్దానం").performTouchInput { longClick() }; settle(20)
         ui.onNode(hasSetTextAction()).performTextReplacement("మాట"); settle()
         for (way in listOf(TAB_UPRIGHT, TAB_SIDEWAYS)) { turn(way); assertTrue(shows("రంగు పేరు మార్చు")); assertTrue(way, shows("మాట")) }
-        press("భద్రపరచు"); settle(20)
+        press("సేవ్ చేయి"); settle(20)
         assertFalse(shows("రంగు పేరు మార్చు")); assertEquals("మాట", runBlocking { viewModel.highlightColorDefs.first() }.single { it.colorHex == "#F1F1B1" }.label)
         app { viewModel.setSelectedVerse(null) }
 
         // Beside the chapter, then over it, and back.
         app { viewModel.onSearchQueryChanged("ప్రేమ"); viewModel.openPage(NavTab.SEARCH) }; settle(60)
-        press("ఫలితాల వడపోత"); assertTrue(shows("ఫలితాల వడపోత"))
-        for (way in listOf(TAB_UPRIGHT, TAB_SIDEWAYS)) { turn(way); settle(20); assertTrue(way, shows("ఫలితాల వడపోత")) }
+        press("ఏ వచనాలు చూపించాలి"); assertTrue(shows("ఏ వచనాలు చూపించాలి"))
+        for (way in listOf(TAB_UPRIGHT, TAB_SIDEWAYS)) { turn(way); settle(20); assertTrue(way, shows("ఏ వచనాలు చూపించాలి")) }
         app { WindowInspector.getGlobalWindowViews().last().let { v -> for (a in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) v.dispatchKeyEvent(KeyEvent(a, KeyEvent.KEYCODE_BACK)) } }; settle(25)
-        assertFalse(shows("ఫలితాల వడపోత"))
-        for (way in listOf(TAB_UPRIGHT, TAB_SIDEWAYS)) { turn(way); assertFalse("closed, it stays closed", shows("ఫలితాల వడపోత")) }
+        assertFalse(shows("ఏ వచనాలు చూపించాలి"))
+        for (way in listOf(TAB_UPRIGHT, TAB_SIDEWAYS)) { turn(way); assertFalse("closed, it stays closed", shows("ఏ వచనాలు చూపించాలి")) }
 
         // Android's folder picker is a page of its own over the app's.
         val folder = PicturesFolder.of(context, Triple("01_Genesis.mp3", 90, 90))
         app { viewModel.selectTab(NavTab.SETTINGS) }; settle(20)
-        press("వినిపించే సెట్టింగులు"); press("రికార్డింగ్"); press("ఫోల్డర్ ఎంచుకోండి")
+        press("వినే సెట్టింగులు"); press("రికార్డింగ్"); press("ఫోల్డర్ ఎంచుకోండి")
         val asked = shadowOf(activity).nextStartedActivityForResult
         assertEquals(Intent.ACTION_OPEN_DOCUMENT_TREE, asked.intent.action)
         turn(TAB_UPRIGHT)
@@ -546,7 +588,7 @@ class SmallTabTest : TabScrollTest() {
         open()
         scroll("Psalms", 23)
         press(SEND); settle(40); press(WALLPAPER); settle(40); shot("180-share-on-a-small-tab")
-        assertTrue("${place("ట్యాబ్\u200Cలో భద్రపరచు")}", place("ట్యాబ్\u200Cలో భద్రపరచు").second.endInclusive <= 601f)
+        assertTrue("${place("ట్యాబ్\u200Cలో సేవ్ చేయి")}", place("ట్యాబ్\u200Cలో సేవ్ చేయి").second.endInclusive <= 601f)
         closeSheet()
         press(COLOUR); assertTrue(place("తీసివేయి").second.endInclusive <= 601f); shot("181-colours-on-a-small-tab")
     }

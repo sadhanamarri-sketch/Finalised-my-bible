@@ -57,7 +57,7 @@ class SearchTest : AppTest() {
         for (who in listOf("యేసు ప్రేమ", "దావీదు ప్రార్థన", "యిర్మీయా ప్రార్థన", "లూకా ప్రార్థన", "యోహాను ప్రేమ", "పేతురు ప్రేమ", "సొలొమోను ప్రేమ", "యెషయా ప్రేమ")) {
             search(who); assertNoEnglish(who)
         }
-        search("ప్రేమ"); press("ఫలితాల వడపోత"); assertNoEnglish("the filter"); shot("65-filter")
+        search("ప్రేమ"); press("ఏ వచనాలు చూపించాలి"); assertNoEnglish("the filter"); shot("65-filter")
         app { viewModel.setSearchPlace(BiblePlace.Book("John")) }; settle(20); assertNoEnglish("the filter's chapters"); shot("66-filter-chapters")
         search("ఱఱఱఱ"); assertNoEnglish("nothing found")
     }
@@ -90,7 +90,7 @@ class SearchTest : AppTest() {
         shadowOf(networks).setNetworkCapabilities(networks.activeNetwork, ShadowNetworkCapabilities.newInstance().also { shadowOf(it).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) })
         assertEquals(null, closed())
         shadowOf(networks).setActiveNetworkInfo(null)
-        assertEquals("మాటలతో వెతకడానికి ఇంటర్నెట్ కావాలి. టైప్ చేసి వెతకండి.", closed())
+        assertEquals("మాట్లాడి వెతకడానికి ఇంటర్నెట్ కావాలి. టైప్ చేసి వెతకండి.", closed())
     }
 }
 
@@ -107,7 +107,7 @@ class HighlightsAndLinksTest : AppTest() {
         for ((words, verse) in listOf("సమాధానం" to "John 16:33", "కీర్తనలు" to "Psalms 23:1", "లోకాన్ని" to "John 3:16")) {
             assertTrue(words, viewModel.highlightedVerseItems.value.filtered(BiblePlace.WholeBible, emptySet(), words, "John", 3).any { "${it.book} ${it.chapter}:${it.verse}" == verse })
         }
-        press("రంగు వేసిన వచనాల వడపోత"); assertNoEnglish("its filter"); shot("71-highlights-filter")
+        press("ఏ వచనాలు చూపించాలి"); assertNoEnglish("its filter"); shot("71-highlights-filter")
         app { viewModel.setHighlightsNewestFirst(false); viewModel.updateHighlightsFilter { it.copy(place = BiblePlace.NewTestament, searchOpen = true) } }; settle(20)
         assertNoEnglish("narrowed"); shot("72-highlights-by-book")
 

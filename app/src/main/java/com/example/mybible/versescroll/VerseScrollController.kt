@@ -157,7 +157,7 @@ class VerseScrollController(
     private var scenes: List<SceneSpec> = emptyList()
     private var sceneKinds = SceneKinds(emptyMap())
     private val sceneById = HashMap<String, SceneSpec>()
-    // The same photos for a Tab, by the same ids, where the app has them.
+    // The same photos as a Tab needs them dimmed, by the same ids, where the app has that.
     private val tabScenes = HashMap<Room, Map<String, SceneSpec>>()
     private var discover: DiscoverPool? = null
     private val loadLock = Mutex()
@@ -180,7 +180,6 @@ class VerseScrollController(
                 sceneKinds = SceneKinds.parse(context.assets.open("scene_kinds.txt").bufferedReader().use { it.readText() })
                 val onTab = context.assets.open("verse_scroll/tab.json").bufferedReader().use { it.readText() }
                 val tab = json.decodeFromString(TabScenes.serializer(), onTab)
-                tabScenes[Room.WIDE] = tab.wide.associate { it.id to it.copy(id = WIDE + it.id) }
                 tabScenes[Room.PAGE] = tab.upright.associateBy { it.id }
             }
             val tsv = context.assets.open("verse_scroll/discover.tsv").bufferedReader().use { it.readText() }
@@ -990,8 +989,8 @@ class VerseScrollController(
     private var pictureTurn = prefs.getInt(KEY_PICTURE_TURN, 0)
 
     /**
-     * What's behind [card]: its own picture (dimmed as it was measured to need), else a nature photo (as
-     * it's cut and dimmed for the [room] there is), else nothing (the plain page).
+     * What's behind [card], or beside its words: its own picture (dimmed as it was measured to need), else a nature
+     * photo (dimmed for the [room] there is), else nothing (the plain page).
      */
     fun sceneFor(card: VerseFeedCard, room: Room = Room.PHONE): SceneSpec? {
         val picture = card.picture?.takeIf { showPictures }?.let { shelf[it] }
@@ -1006,7 +1005,10 @@ class VerseScrollController(
     // How wide each of your own pictures read so far is for its height (by scene id).
     private val shapes = mutableStateMapOf<String, Float>()
 
-    /** How wide [picture] (one of your own) is for its height: until it's been read, as the prompts ask for them. */
+    /**
+     * How wide [picture] is for its height, beside the words: one of your own, once it's been read, as it is; until
+     * then, and a photo (of which it's nearly all), as the prompts ask for them.
+     */
     fun shapeOf(picture: SceneSpec): Float = shapes[picture.id] ?: (9f / 16)
 
     // A card's own picture: the one for its verse that fits best (its scene's), one of a place's
@@ -1143,10 +1145,9 @@ class VerseScrollController(
         if (sceneId.startsWith(SceneSpec.OWN)) {
             own(sceneId.removePrefix(SceneSpec.OWN).substringAfter('|'))
         } else {
-            val file = if (sceneId.startsWith(WIDE)) "wide/${sceneId.removePrefix(WIDE)}" else "scenes/$sceneId"
             withContext(Dispatchers.IO) {
                 try {
-                    context.assets.open("verse_scroll/$file.webp").use { input ->
+                    context.assets.open("verse_scroll/scenes/$sceneId.webp").use { input ->
                         BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply {
                             inPreferredConfig = config
                         })
@@ -1179,9 +1180,6 @@ class VerseScrollController(
 
         // One of your own pictures, read for a shared picture: at least this tall, for its 1920 pixels.
         private const val SHARE_PICTURE_HEIGHT = 2000
-
-        // A photo cut for a Tab held sideways is a scene of its own: this, then the phone's photo's id.
-        private const val WIDE = "wide:"
 
         // How a picture not yet measured is dimmed meanwhile: as much as the darkest-needing photos.
         private val UNMEASURED = PictureVeil.Veil(0.55f, 0.65f)

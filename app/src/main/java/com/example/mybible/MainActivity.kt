@@ -1,6 +1,7 @@
 package com.example.mybible
 
 import android.Manifest
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -29,6 +30,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.mybible.audio.ReadAloudService
 import com.example.mybible.model.SavedWordItem
@@ -46,12 +48,15 @@ import com.example.mybible.ui.roomOf
 import com.example.mybible.edition.Edition
 import com.example.mybible.edition.Wording
 import com.example.mybible.edition.isTab
+import com.example.mybible.edition.staysSideways
 import com.example.mybible.ui.TourMode
 import com.example.mybible.ui.components.*
 import com.example.mybible.ui.screens.*
 import com.example.mybible.ui.theme.MyBibleTheme
 import com.example.mybible.ui.versescroll.VerseScrollScreen
 import com.example.mybible.widget.WidgetActionKeys
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -158,6 +163,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Wording.onTab = isTab(this)
+        // A Tab's screen turns sideways for the app, however it's held; turned off in Settings, the app turns with it.
+        if (Edition.TELUGU_ONLY) viewModel.sidewaysOnTab.onEach { on ->
+            requestedOrientation = if (on && staysSideways(this)) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }.launchIn(lifecycleScope)
         enableEdgeToEdge()
         // Only on a fresh start. Rebuilt (a rotation, a dark-mode switch),
         // the activity gets back the intent it was first started with —

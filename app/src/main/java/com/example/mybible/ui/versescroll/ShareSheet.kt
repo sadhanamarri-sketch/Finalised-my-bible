@@ -83,11 +83,11 @@ internal fun ShareSheet(card: VerseFeedCard, controller: VerseScrollController, 
     val tab = remember(context) { isTab(context) }
     val shape = controller.shareShape
     val size = shape.size(screen.width, screen.height, tab)
-    // A wallpaper for a Tab held sideways: its own cut of a nature photo, or your own picture beside the words.
-    val sideways = shape == ShareShape.SCREEN && size.width > size.height
     val content = card.content
-    val scene = remember(card.uid, sideways) { controller.sceneFor(card, if (sideways) Room.WIDE else Room.PHONE) }
-    val drawnAs = if (sideways && scene?.own == true) ShareShape.WIDE else shape
+    val scene = remember(card.uid) { controller.sceneFor(card) }
+    // A wallpaper for a Tab held sideways has the photo or picture beside the words, as its cards do.
+    val sideways = shape == ShareShape.SCREEN && size.width > size.height
+    val drawnAs = if (sideways && scene != null) ShareShape.WIDE else shape
     val showTelugu = controller.showTelugu
     val verse = remember(card.uid, showTelugu) {
         SharedVerse(

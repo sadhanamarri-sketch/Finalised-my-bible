@@ -3,8 +3,7 @@ Unsplash, used under the Unsplash License (https://unsplash.com/license): free t
 apps, without asking permission or giving credit. Thank you to the photographers.
 
 Each file is <kind>-<first part of the Unsplash photo id>.webp, cropped and compressed by
-tools/verse_scroll/fetch_photos.py from the photo beside it (the Telugu app's wide ones for a Tab,
-telugu/src/main/assets/verse_scroll/wide/, are the same photos cut wide):
+tools/verse_scroll/fetch_photos.py from:
 
   ridges-1506905925346.webp  https://images.unsplash.com/photo-1506905925346-21bda4d32df4
   ridges-1464822759023.webp  https://images.unsplash.com/photo-1464822759023-fed622ff2c3b

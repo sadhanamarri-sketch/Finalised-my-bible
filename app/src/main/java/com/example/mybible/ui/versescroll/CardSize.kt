@@ -96,11 +96,11 @@ internal fun pictureBeside(shape: Float): Float {
     return shape.coerceIn(0.4f, 0.45f * screen.screenWidthDp / screen.screenHeightDp)
 }
 
-/** Keeps clear, at the end, of a picture as wide as [share] of the height there is. */
+/** Keeps clear, at the start, of a picture as wide as [share] of the height there is. */
 internal fun Modifier.clearOf(share: Float): Modifier =
     if (share == 0f) this
     else layout { measurable, constraints ->
         val width = (constraints.maxWidth - constraints.maxHeight * share).roundToInt().coerceAtLeast(0)
         val content = measurable.measure(constraints.copy(minWidth = minOf(constraints.minWidth, width), maxWidth = width))
-        layout(constraints.maxWidth, content.height) { content.place(0, 0) }
+        layout(constraints.maxWidth, content.height) { content.place(constraints.maxWidth - width, 0) }
     }

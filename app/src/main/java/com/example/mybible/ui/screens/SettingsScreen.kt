@@ -19,12 +19,14 @@ import androidx.compose.material3.*
 import com.example.mybible.edition.Edition
 import com.example.mybible.edition.teluguFontOptions
 import com.example.mybible.edition.Text
+import com.example.mybible.edition.staysSideways
 import com.example.mybible.edition.tr
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -183,6 +185,21 @@ fun SettingsScreen(
         }
 
         HorizontalDivider(modifier = Modifier.padding(top = 18.dp), color = MaterialTheme.colorScheme.surfaceVariant)
+
+        // ---- Screen (a Tab's) ----
+        if (Edition.TELUGU_ONLY && staysSideways(LocalContext.current)) {
+            val sidewaysOnTab by viewModel.sidewaysOnTab.collectAsState()
+            DsSectionLabel("Screen")
+            DsToggleRow(
+                label = "Always sideways",
+                subLabel = "However the Tab is held. Off, the app turns as the Tab does.",
+                checked = sidewaysOnTab,
+                onCheckedChange = { viewModel.setSidewaysOnTab(it) },
+                modifier = Modifier.testTag("settings_always_sideways")
+            )
+
+            HorizontalDivider(modifier = Modifier.padding(top = 14.dp), color = MaterialTheme.colorScheme.surfaceVariant)
+        }
 
         // ---- Red letter ----
         DsSectionLabel("Red letter")

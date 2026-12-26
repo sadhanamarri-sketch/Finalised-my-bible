@@ -32,12 +32,11 @@ data class SceneSpec(
 data class SceneCatalog(val scenes: List<SceneSpec>)
 
 /**
- * The photos on a Tab (assets/verse_scroll/tab.json, in the Telugu app), by the same ids: [wide], cut to its
- * shape held sideways (assets/verse_scroll/wide), and [upright], the phone's own; each with the dimming it needs
- * on that screen.
+ * The photos on a Tab held [upright] (assets/verse_scroll/tab.json, in the Telugu app), by the same ids, with the
+ * dimming they need on that screen. (Held sideways, they're beside the words, undimmed.)
  */
 @Serializable
-data class TabScenes(val wide: List<SceneSpec>, val upright: List<SceneSpec>)
+data class TabScenes(val upright: List<SceneSpec>)
 
 /** 32-bit FNV-1a over the string's UTF-16 units, the same hash the design preview used. */
 fun fnv1a(s: String): Int {

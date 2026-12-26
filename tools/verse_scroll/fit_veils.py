@@ -1,8 +1,7 @@
 """Finds how much each scene must be dimmed for its text to stay readable, and prints it as JSON.
 
     python3 fit_veils.py SCENES_DIR json > veils.json      (or "report" for a table)
-    python3 fit_veils.py SCENES_DIR json wide              (for a Tab held sideways, from its own wide photos;
-                                                            "upright": the phone's photos on a Tab held upright)
+    python3 fit_veils.py SCENES_DIR json upright           (the same photos on a Tab held upright)
 
 The scene is scaled to a 390x844 card (a Tab's, see CARDS), the veil laid over it in sRGB (a fixed gradient under the top
 and bottom bars, plus a per-scene even layer k), and the contrast between each text color and the
@@ -23,12 +22,11 @@ bg_dir = sys.argv[1]
 mode = sys.argv[2] if len(sys.argv) > 2 else 'report'
 shape = sys.argv[3] if len(sys.argv) > 3 else 'phone'
 
-# The cards a scene is laid on, in dp: a phone's; a Tab's held sideways, its words at the left, as far across as
-# they go on a small one; and a Tab's held upright, all of it or as tall as half of one held sideways. With where
-# a verse can start and end on each, as shares of its width. A scene is dimmed for the one that needs it most.
+# The cards a scene is laid on, in dp: a phone's; and a Tab's held upright, all of it or as tall as half of one held
+# sideways. (Sideways, the photo is beside the words, undimmed.) With where a verse can start and end on each, as
+# shares of its width. A scene is dimmed for the one that needs it most.
 CARDS = {
     'phone': [(390, 844, 24 / 390, 366 / 390)],
-    'wide': [(854, 534, 0.06, 0.82)],
     'upright': [(400, 640, 0.07, 0.94), (400, 500, 0.07, 0.94)],
 }
 

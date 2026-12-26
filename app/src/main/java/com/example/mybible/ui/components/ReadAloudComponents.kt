@@ -149,7 +149,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * the button asks for the full bar ([onOpen]), as a video player's controls; [onUsed] is told of each touch
  * on the full bar, and [onMenu] whether the sleep timer's menu is open, so it's kept while it's in use.
  *
- * In the Telugu app it's a card, each button with its name under it (see ListeningButtons), and never drawn in.
+ * In the Telugu app it's a card, each button with its name under it (see ListeningPill), and never drawn in.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -175,13 +175,8 @@ fun ReadAloudBar(
     onUsed: () -> Unit = {},
     onMenu: (Boolean) -> Unit = {}
 ) {
-    val playing = state.status == ReadAloudState.Status.PLAYING
-    val haptics = LocalHapticFeedback.current
-    val color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (Edition.TELUGU_ONLY) 1f else 0.95f)
-    val shape = if (Edition.TELUGU_ONLY) RoundedCornerShape(PILL_CORNER) else CircleShape
-    val edge = if (Edition.TELUGU_ONLY) pillEdge() else null
-    val controls: @Composable () -> Unit = {
-        if (Edition.TELUGU_ONLY) ListeningButtons(
+    if (Edition.TELUGU_ONLY) {
+        ListeningPill(
             state = state,
             inSheet = compact == null,
             onPlayPause = onPlayPause,
@@ -194,8 +189,16 @@ fun ReadAloudBar(
             sleepLeft = sleepLeft,
             onSleepIn = onSleepIn,
             onSleepAtChapterEnd = onSleepAtChapterEnd,
-            onCancelSleep = onCancelSleep
-        ) else Row(
+            onCancelSleep = onCancelSleep,
+            modifier = modifier
+        )
+        return
+    }
+    val playing = state.status == ReadAloudState.Status.PLAYING
+    val haptics = LocalHapticFeedback.current
+    val color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f)
+    val controls: @Composable () -> Unit = {
+        Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
         ) {
@@ -263,7 +266,7 @@ fun ReadAloudBar(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            if (!Edition.TELUGU_ONLY) ReadLanguageButton(language, MaterialTheme.colorScheme.onSurface, onLanguage)
+            ReadLanguageButton(language, MaterialTheme.colorScheme.onSurface, onLanguage)
             SleepTimerButton(state, sleepLeft, onSleepIn, onSleepAtChapterEnd, onCancelSleep, onMenu = onMenu)
             IconButton(onClick = onSettings, modifier = Modifier.size(38.dp)) {
                 Icon(Icons.Default.Tune, contentDescription = "Reading aloud settings", tint = MaterialTheme.colorScheme.onSurface)
@@ -273,8 +276,8 @@ fun ReadAloudBar(
             }
         }
     }
-    if (compact == null || Edition.TELUGU_ONLY) {
-        Surface(shape = shape, color = color, border = edge, shadowElevation = 8.dp, modifier = modifier) { controls() }
+    if (compact == null) {
+        Surface(shape = CircleShape, color = color, shadowElevation = 8.dp, modifier = modifier) { controls() }
     } else {
         BarOrButton(compact, progress, onOpen, onUsed, color, controls, modifier)
     }
