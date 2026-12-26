@@ -1561,6 +1561,18 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
         be run here: that's to try.
       - For a word that's nowhere near the Bible (రైలు, కంప్యూటర్) it mostly says there's nothing, as before; of 93 such, 34 bring
         something that only sounds a little like it (కరోనా, కరుణ).
+    *Cross references in the app itself (built 26 Dec, to try):* "cross references are not working in tab... no cross symbol
+    visible". This app's alone; My Bible still downloads them.
+    - *Why:* as in My Bible, they were downloaded at the first opening (8 MB), tried once each time the app starts, with
+      nothing said when that failed. The phone had them from its first version; the Tab never got them. (Taken from the
+      code and tried here without the internet; not seen on the Tab itself.)
+    - *Now* the app carries the same list, openbible.info's (CC BY, said at the foot of Settings), and reads it straight
+      from its own file: 343,564 links from 29,341 of the 31,101 verses, there from the first opening, 0.8 MB more to
+      install (tools/telugu_cross_references.py makes the file, BundledCrossReferences reads it). Checked against the list
+      row by row. Left out: 45 links from a verse to the passage it begins. Exodus 7:25's and 3 John 15's are at 8:1 and 14,
+      where the Telugu has their words. A copy an earlier version downloaded is let go, some 28 MB of the phone's space.
+    - *Large letters:* with a phone's or Tab's own letters set to 1.5 times, the † was drawn over the verse's first letter
+      by a number of three figures, and at twice, "105" broke in two. The number's place widens with the letters now.
     *One pill at a time (built 26 Dec, to try):* "if reading aloud, can the main pill be hidden when read aloud pill is
     active? remember the rule too". This app's alone, again.
     - From Listen until the reading's over, playing or paused, only the reading's pill is on the page, in the main one's

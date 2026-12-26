@@ -17,11 +17,8 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.example.mybible.audio.ReadAloudState.Status
 import com.example.mybible.audio.ReadUntil
-import com.example.mybible.data.local.AppDatabase
-import com.example.mybible.data.local.CrossReferenceEntity
 import com.example.mybible.edition.tr
 import com.example.mybible.ui.NavTab
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -229,7 +226,6 @@ class PausedByAnythingElseTest : ReadingTest() {
 
     @Test fun everythingElse() {
         open()
-        runBlocking { AppDatabase.getInstance(context).bibleDao().insertCrossReferences(listOf(CrossReferenceEntity("John", 3, 17, "Romans", 5, 8, 8, votes = 9))) }
         app { viewModel.loadChapter("John", 3) }; app { viewModel.jumpToVerse("John", 3, 16) }; settle(30)
         tap("pill_listen", 60); assertReads("John 3:16", "listening")
 

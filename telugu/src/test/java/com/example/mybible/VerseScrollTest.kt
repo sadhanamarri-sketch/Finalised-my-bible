@@ -7,12 +7,9 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import com.example.mybible.audio.ReadAloudState
-import com.example.mybible.data.local.AppDatabase
-import com.example.mybible.data.local.CrossReferenceEntity
 import com.example.mybible.ui.NavTab
 import com.example.mybible.versescroll.VerseFeedCard
 import com.example.mybible.versescroll.VerseSource
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -27,19 +24,10 @@ import org.robolectric.annotation.GraphicsMode
 class VerseScrollTest : AppTest() {
     @Test fun everyPart() {
         open()
-        val dao = AppDatabase.getInstance(context).bibleDao()
-        // John 3's first verses each linked to four others.
-        runBlocking {
-            dao.insertCrossReferences((1..5).flatMap { v ->
-                listOf(Triple("Romans", 5, 8), Triple("1 John", 4, 9), Triple("Isaiah", 41, 10), Triple("Psalms", 23, 1)).mapIndexed { i, (b, c, n) ->
-                    CrossReferenceEntity("John", 3, v, b, c, n, n, votes = 50 - i)
-                }
-            })
-        }
-        app { viewModel.loadChapter("John", 3) }
+        app { viewModel.loadChapter("Psalms", 23) }
         app { viewModel.addHighlightColor("John", 3, 16, "#F1F1B1") }
         val scroll = viewModel.verseScroll
-        app { viewModel.openVerseScroll(); scroll.choose(VerseSource.Chapter("John", 3)) }; settle(40)
+        app { viewModel.openVerseScroll(); scroll.choose(VerseSource.Chapter("Psalms", 23)) }; settle(40)
         assertNoEnglish("the hint"); shot("30-hint")
         press("సరే")
         assertNoEnglish("a card"); shot("31-card")
@@ -50,13 +38,13 @@ class VerseScrollTest : AppTest() {
         press("ఈ వచనాన్ని బొమ్మగా పంపండి"); settle(40); assertNoEnglish("Share"); shot("34-share")
         back()
 
-        press("యోహాను 3"); assertNoEnglish("which verses"); shot("35-which-verses")
+        press("కీర్తనలు 23"); assertNoEnglish("which verses"); shot("35-which-verses")
         back()
 
         press("లోతుగా"); settle(20)
         assertNoEnglish("into the Rabbit hole"); shot("36-rabbit-hole")
         ui.onAllNodes(hasScrollAction()).onFirst().performTouchInput { swipeUp() }; settle(40)
-        assertTrue("linked from", shows("యోహాను 3:1 నుండి"))
+        assertTrue("linked from", shows("కీర్తనలు 23:1 నుండి"))
         assertNoEnglish("a linked card"); shot("37-linked-card")
 
         press("వచన స్క్రోల్ సెట్టింగులు"); assertNoEnglish("its settings"); shot("38-settings")

@@ -708,6 +708,15 @@ if (!Edition.TELUGU_ONLY) {
             modifier = Modifier.testTag("settings_start_tour_button")
         )
 
+        // The Telugu app carries them, and their license asks for this.
+        if (Edition.TELUGU_ONLY) Text(
+            text = "Cross references: openbible.info (CC BY)",
+            fontSize = 12.sp,
+            fontFamily = FontFamily.SansSerif,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 28.dp)
+        )
+
         Spacer(modifier = Modifier.height(40.dp))
     }
     }

@@ -62,6 +62,7 @@ class FirstOpenTest : AppTest() {
         shot("00-first-open")
         assertTrue(shows("ఆదికాండము 1"))
         assertTrue(shows("ఆదియందు", substring = true))
+        for (n in 1..3) assertTrue("$n's dagger", tagged("xref_marker_$n"))
         assertNoEnglish("the first page")
         assertEquals("నా బైబిల్", context.getString(R.string.app_name))
         val icon = Bitmap.createBitmap(432, 432, Bitmap.Config.ARGB_8888)
@@ -245,7 +246,7 @@ abstract class AppTest {
     protected fun assertNoEnglish(where: String) {
         val latin = Regex("[A-Za-z]{2,}")
         // Names, and sizes, that stay as they are.
-        val names = Regex("ChatGPT|Unsplash|Google( TTS| Speech Services)?|VoxSherpa( TTS)?|YGFM|AI|Genesis [\\d.-]+(png)?|\\d+(px|dp)")
+        val names = Regex("ChatGPT|Unsplash|openbible\\.info \\(CC BY\\)|Google( TTS| Speech Services)?|VoxSherpa( TTS)?|YGFM|AI|Genesis [\\d.-]+(png)?|\\d+(px|dp)")
         val left = ui.onAllNodes(SemanticsMatcher("words") { true }, useUnmergedTree = true).fetchSemanticsNodes().flatMap { node ->
             node.config.getOrNull(SemanticsProperties.Text).orEmpty().map(AnnotatedString::text) +
                 node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()

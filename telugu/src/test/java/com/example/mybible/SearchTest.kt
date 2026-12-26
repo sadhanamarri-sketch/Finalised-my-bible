@@ -9,8 +9,6 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
-import com.example.mybible.data.local.AppDatabase
-import com.example.mybible.data.local.CrossReferenceEntity
 import com.example.mybible.model.TeluguBooks
 import com.example.mybible.ui.NavTab
 import kotlinx.coroutines.runBlocking
@@ -173,11 +171,6 @@ class HighlightsAndLinksTest : AppTest() {
         app { viewModel.setHighlightsNewestFirst(false); viewModel.updateHighlightsFilter { it.copy(place = BiblePlace.NewTestament, searchOpen = true) } }; settle(20)
         assertNoEnglish("narrowed"); shot("72-highlights-by-book")
 
-        val dao = AppDatabase.getInstance(context).bibleDao()
-        runBlocking {
-            dao.insertCrossReferences(listOf(Triple("Romans", 5, 8), Triple("1 John", 4, 9), Triple("Isaiah", 53, 6)).map { (b, c, n) -> CrossReferenceEntity("John", 3, 16, b, c, n, n, votes = 50) })
-            dao.insertCrossReferences(listOf(CrossReferenceEntity("Matthew", 1, 23, "Isaiah", 7, 14, 14, votes = 50)))
-        }
         for ((book, chapter, verse) in listOf(Triple("John", 3, 16), Triple("Matthew", 1, 23))) {
             val source = runBlocking { com.example.mybible.data.BibleRepository(context).getChapterVerses(book, chapter).first { it.number == verse } }
             app { viewModel.openCrossReferences(source) }; settle(40)

@@ -119,8 +119,8 @@ class BibleDataInitializer private constructor(
     suspend fun ensureImported() {
         if (Edition.TELUGU_ONLY) {
             maybeImportTeluguBible()
-            maybeImportCrossReferences()
             _progress.value = null
+            dropDownloadedCrossReferences()
             return
         }
         maybeImportKjv()
@@ -191,6 +191,14 @@ class BibleDataInitializer private constructor(
             _progress.value = ImportProgress("Getting the Bible ready (once)", book, done, total)
         }
         prefs.edit().putInt(TELUGU_DATA_VERSION_KEY, TELUGU_DATA_VERSION).apply()
+    }
+
+    /**
+     * Up to 4.4.0 the Telugu app downloaded its cross references, at its first opening and with nothing said when
+     * that failed; it carries them now (see [BundledCrossReferences]), so any in Room only take up space.
+     */
+    private suspend fun dropDownloadedCrossReferences() {
+        if (dao.countCrossReferences() > 0) dao.deleteAllCrossReferences()
     }
 
     private suspend fun maybeImportTelugu() {

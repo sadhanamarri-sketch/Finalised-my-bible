@@ -9,6 +9,8 @@ import android.view.KeyEvent
 import android.view.inspector.WindowInspector
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
@@ -30,8 +32,6 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextLayoutResult
 import com.example.mybible.audio.ReadAloudState
 import com.example.mybible.audio.Recordings
-import com.example.mybible.data.local.AppDatabase
-import com.example.mybible.data.local.CrossReferenceEntity
 import com.example.mybible.ui.NavTab
 import com.example.mybible.ui.Room
 import com.example.mybible.ui.components.BIBLE_BOOKS
@@ -45,6 +45,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -55,15 +56,6 @@ internal const val TAB_UPRIGHT = "w800dp-h1280dp-port-hdpi"
 
 /** On a Tab: sideways, the chapter with what's opened from it beside it; upright, one page. */
 abstract class TabTest : AppTest() {
-    /** The verses John 3:16 and Romans 5:8 go with. */
-    protected fun someLinks() = runBlocking {
-        AppDatabase.getInstance(context).bibleDao().insertCrossReferences(
-            listOf(Triple("Romans", 5, 8), Triple("1 John", 4, 9), Triple("John", 3, 5), Triple("Isaiah", 53, 6), Triple("Psalms", 23, 1), Triple("John", 11, 25))
-                .mapIndexed { at, (b, c, n) -> CrossReferenceEntity("John", 3, 16, b, c, n, n, votes = 90 - at) } +
-                CrossReferenceEntity("Romans", 5, 8, "1 Peter", 3, 18, 18, votes = 40)
-        )
-    }
-
     protected fun reading() = "${viewModel.currentBook.value} ${viewModel.currentChapter.value}"
     protected fun beside() = tagged("side_page")
     protected fun back() { activity.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }; settle(25) }
@@ -97,7 +89,7 @@ abstract class TabTest : AppTest() {
 @Config(sdk = [35], qualifiers = TAB_SIDEWAYS)
 class VerseBesideTest : TabTest() {
     @Test fun coloursAndRelatedVersesBesideTheChapter() {
-        open(); someLinks()
+        open()
         app { viewModel.loadChapter("John", 3) }; settle(20)
         assertFalse(beside())
         scrollChapter()
@@ -143,12 +135,46 @@ class VerseBesideTest : TabTest() {
     }
 }
 
+/** Every verse that others go with has its dagger, whole, and a tap on it lists them: nothing's downloaded first. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = TAB_SIDEWAYS)
+class DaggerTest : TabTest() {
+    @Test fun byItsVerseAndTapped() {
+        open()
+        app { viewModel.loadChapter("John", 3) }; settle(20)
+        for (n in 1..6) assertTrue("John 3:$n's dagger", tagged("xref_marker_$n"))
+        shot("103-daggers")
+        ui.onNodeWithTag("xref_marker_3").performClick(); settle(30)
+        assertTrue(beside()); assertTrue(shows("సంబంధిత వచనాలు")); assertTrue("2 Corinthians 5:17", shows("కాగా ఎవడైనను క్రీస్తునందున్నయెడల", substring = true))
+        assertNoEnglish("a verse's related verses"); shot("104-dagger-tapped")
+        close()
+
+        // However large the letters are set, beside the longest numbers too.
+        for (window in listOf(TAB_SIDEWAYS, "w320dp-h640dp-xhdpi")) for (letters in listOf(1f, 1.5f, 2f)) {
+            RuntimeEnvironment.setFontScale(letters); turn(window)
+            app { viewModel.loadChapter("Psalms", 119) }; app { viewModel.jumpToVerse("Psalms", 119, 105) }; settle(30)
+            val at = "$window, letters $letters"
+            val (number, dagger, words) = ui.onNodeWithTag("verse_item_105", useUnmergedTree = true).fetchSemanticsNode().texts()
+            assertEquals(at, "105", number.config[SemanticsProperties.Text].single().text)
+            for (part in listOf(number, dagger)) with(part.laidOut()) { assertTrue("$at: ${layoutInput.text} whole", lineCount == 1 && size.width >= multiParagraph.maxIntrinsicWidth) }
+            assertTrue("$at: the dagger after the number", dagger.boundsInRoot.left >= number.boundsInRoot.right)
+            assertTrue("$at: and before the words", dagger.boundsInRoot.right <= words.boundsInRoot.left)
+            shot("105-dagger-${window.substringBefore('-')}-$letters")
+        }
+        RuntimeEnvironment.setFontScale(1f)
+    }
+
+    private fun SemanticsNode.texts(): List<SemanticsNode> = if (SemanticsProperties.Text in config) listOf(this) else children.flatMap { it.texts() }
+    private fun SemanticsNode.laidOut() = mutableListOf<TextLayoutResult>().also { config[SemanticsActions.GetTextLayoutResult].action!!(it) }.single()
+}
+
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = TAB_SIDEWAYS)
 class ListsBesideTest : TabTest() {
     @Test fun searchBesideTheChapter() {
-        open(); someLinks()
+        open()
         app { viewModel.loadChapter("Psalms", 119) }; settle(20)
         repeat(3) { scrollChapter() }
         val at = firstVerse(); val was = top(at)!!
@@ -189,7 +215,7 @@ class ListsBesideTest : TabTest() {
 @Config(sdk = [35], qualifiers = TAB_SIDEWAYS)
 class PagesOverTwoTest : TabTest() {
     @Test fun oneListAfterAnotherAndPagesOverThem() {
-        open(); someLinks()
+        open()
         app { viewModel.loadChapter("John", 3) }
         app { viewModel.addHighlightColor("John", 3, 16, "#F1F1B1"); viewModel.addHighlightColor("Psalms", 23, 1, "#B1F1B1") }
         open("రంగు వేసిన వచనాలు"); settle(20)
@@ -228,7 +254,7 @@ class PagesOverTwoTest : TabTest() {
 @Config(sdk = [35], qualifiers = TAB_UPRIGHT)
 class TurnedTest : TabTest() {
     @Test fun turningKeepsThePlace() {
-        open(); someLinks()
+        open()
         app { viewModel.loadChapter("Psalms", 119) }; settle(20)
         repeat(4) { scrollChapter() }
         val at = firstVerse()

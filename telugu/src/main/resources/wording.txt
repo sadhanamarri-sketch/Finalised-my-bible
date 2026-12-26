@@ -269,6 +269,7 @@ No highlighted verses match these filters = మీరు ఎంచుకున�
 Quotes = ఇక్కడ రాసి ఉంది
 Quoted in = ఇక్కడ మళ్ళీ చెప్పారు
 No cross references found for this verse = ఈ వచనానికి సంబంధిత వచనాలు లేవు
+Cross references: openbible.info (CC BY) = సంబంధిత వచనాలు: openbible.info (CC BY)
 
 # Verse Scroll
 Full = అన్నీ
@@ -326,10 +327,6 @@ Import file = ఫైల్ నుండి తెచ్చుకో
 # Getting ready, the first time
 Getting the Bible ready (once) = బైబిల్ సిద్ధమవుతోంది (ఒక్కసారి మాత్రమే)
 Starting… = మొదలవుతోంది…
-Loading cross references (one-time) = సంబంధిత వచనాలు వస్తున్నాయి (ఒక్కసారి మాత్రమే)
-Updating cross references (one-time) = సంబంధిత వచనాలు మారుతున్నాయి (ఒక్కసారి మాత్రమే)
-Downloading… = డౌన్‌లోడ్ అవుతోంది…
-{} imported so far… = ఇప్పటివరకు {}…
 Bible data setup = బైబిల్ సిద్ధం చేయడం
 Setting up My Bible = నా బైబిల్ సిద్ధమవుతోంది
 Preparing Bible text and study data… = బైబిల్ పాఠం సిద్ధమవుతోంది…

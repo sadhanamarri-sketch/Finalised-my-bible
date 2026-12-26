@@ -821,18 +821,27 @@ class BibleRepository(private val context: Context) {
     // unlinkedQuotations).
     suspend fun getCrossReferenceRows(bookName: String, chapter: Int, verse: Int): List<CrossReferenceEntity> =
         withContext(Dispatchers.IO) {
-            val rows = bibleDao.getCrossReferences(bookName, chapter, verse)
+            val rows = linksFrom(bookName, chapter, verse)
             rows + unlinkedQuotations(bookName, chapter, verse, rows)
         }
+
+    /** The Telugu app's cross references, which it carries: only My Bible's are in Room, once they're downloaded. */
+    private val bundledLinks: BundledCrossReferences by lazy {
+        BundledCrossReferences(context.assets.open("cross_references.bin").use { it.readBytes() })
+    }
+
+    private suspend fun linksFrom(book: String, chapter: Int, verse: Int): List<CrossReferenceEntity> =
+        if (Edition.TELUGU_ONLY) bundledLinks.from(book, chapter, verse) else bibleDao.getCrossReferences(book, chapter, verse)
 
     suspend fun countCrossReferencesFrom(bookName: String, chapter: Int, verse: Int): Int =
         withContext(Dispatchers.IO) {
             val missed = if (quotations.hasQuotation(bookName, chapter, verse)) {
-                unlinkedQuotations(bookName, chapter, verse, bibleDao.getCrossReferences(bookName, chapter, verse)).size
+                unlinkedQuotations(bookName, chapter, verse, linksFrom(bookName, chapter, verse)).size
             } else {
                 0
             }
-            bibleDao.countCrossReferencesFrom(bookName, chapter, verse) + missed
+            val links = if (Edition.TELUGU_ONLY) linksFrom(bookName, chapter, verse).size else bibleDao.countCrossReferencesFrom(bookName, chapter, verse)
+            links + missed
         }
 
     // The quotations of [book] [chapter]:[verse] (either way round) that none of its cross references [rows]
@@ -1745,7 +1754,9 @@ class BibleRepository(private val context: Context) {
                     targetBook = row.toBook,
                     targetChapter = row.toChapter,
                     targetVerse = target,
-                    previewText = bibleDao.getVerseText(row.toBook, row.toChapter, target) ?: "",
+                    previewText = bibleDao.getVerseText(row.toBook, row.toChapter, target)
+                        // The Telugu app's first moments, its verses not all in Room yet: from the file they come from.
+                        ?: (if (Edition.TELUGU_ONLY) getTeluguChapterVerses(row.toBook, row.toChapter)[target] else null) ?: "",
                     quote = side.takeIf { quoted != null }
                 )
             }.distinctBy { Triple(it.targetBook, it.targetChapter, it.targetVerse) }
@@ -1772,7 +1783,8 @@ class BibleRepository(private val context: Context) {
     // stays reserved for the tap-through sheet itself, not the marker.
     suspend fun getCrossReferenceVerseNumbers(book: String, chapter: Int): Set<Int> = withContext(Dispatchers.IO) {
         // A verse quoting or quoted has a link however its cross references miss it.
-        bibleDao.getCrossReferenceVerseNumbers(book, chapter).toSet() + quotations.versesIn(book, chapter)
+        val linked = if (Edition.TELUGU_ONLY) bundledLinks.versesIn(book, chapter) else bibleDao.getCrossReferenceVerseNumbers(book, chapter).toSet()
+        linked + quotations.versesIn(book, chapter)
     }
 
     private fun fallbackCrossReferences(book: String, chapter: Int, verse: Int): List<CrossReferenceItem> {

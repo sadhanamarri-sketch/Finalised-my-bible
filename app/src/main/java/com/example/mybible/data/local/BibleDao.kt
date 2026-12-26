@@ -147,6 +147,9 @@ interface BibleDao {
     @Query("SELECT COUNT(*) FROM cross_references")
     suspend fun countCrossReferences(): Int
 
+    @Query("DELETE FROM cross_references")
+    suspend fun deleteAllCrossReferences()
+
     // How many verses this one links to — the "N links" count on Verse
     // Scroll's bottom bar. Indexed, like getCrossReferences above.
     @Query(

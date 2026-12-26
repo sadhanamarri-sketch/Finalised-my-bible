@@ -36,6 +36,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -109,6 +110,16 @@ private val PaperRedLetter = Color(0xFFB71C1C)
 // (and note/highlight accents there). Light/dark values ported verbatim.
 private val PaperGold = Color(0xFFA9852F)
 private val DarkGold = Color(0xFFD2A94F)
+
+/**
+ * What a verse's number and dagger have to themselves, before its words. In the Telugu app it widens with the
+ * letters' size set on the phone or Tab: with large ones, "105" broke in two and its dagger was under the words.
+ */
+@Composable
+private fun numberWidth(): Dp {
+    val asSet = with(LocalDensity.current) { 12.sp.toDp() / 12.dp }
+    return if (Edition.TELUGU_ONLY) 32.dp * asSet.coerceAtLeast(1f) else 32.dp
+}
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -268,7 +279,7 @@ fun VerseCard(
                 // Verse number
                 Row(
                     modifier = Modifier
-                        .width(32.dp)
+                        .width(numberWidth())
                         .padding(top = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
