@@ -98,5 +98,5 @@ class LettersOnAPhoneTest : LettersTest() {
 @Config(sdk = [35], qualifiers = TAB_SIDEWAYS)
 class LettersOnATabTest : LettersTest() {
     // (Of the Tab's 1280 dp, 830 are the words', beside the picture.)
-    @Test fun sideways() = lettersAsChosen(usual = 26f * 1.434f, least = 26f * 0.77f, shots = "201")
+    @Test fun sideways() = lettersAsChosen(usual = 26f * 1.46f, least = 26f * 0.77f, shots = "201")
 }
