@@ -157,6 +157,8 @@ abstract class AppTest {
         val said = mutableListOf<Pair<String, Boolean>>()
         private var saying: String? = null
         fun finish() { saying?.let { listener?.onDone(it) } }
+        /** It has got [at] of the way (0 to 1) through what it's saying. */
+        fun reach(at: Float) { saying?.let { listener?.onRange(it, (said.last().first.length * at).toInt()) } }
         override var listener: Speaker.Listener? = null
         override val ready: Boolean? = true
         override fun hasTelugu(): Boolean? = true

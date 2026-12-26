@@ -1488,7 +1488,7 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
       another chapter on screen it reads that one.
     - *The listening one:* the verse, and under it మునుపటి, ఆపు or చదువు, తరువాతి, టైమర్ (the time left, once it's
       set), స్వరం and ముగించు; on a phone turned sideways, the verse beside them. It still draws in to the round
-      button while it plays.
+      button while it plays (until 26 Dec: see below).
     - Both are solid, about as wide as a phone (a little wider on a Tab), and every button is 48dp or more each way,
       as Android asks (they were 34 and 38). The names are as large as the phone's own letters ask, as far as
       there's room, and none is ever cut (PillPlan): on a very narrow phone with large letters, స్క్రోల్ goes into
@@ -1505,9 +1505,9 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
       from here" in its sheet does that), the books, Search, Highlighted Verses, Verse Scroll, Settings or Cross
       References opened. Played again, it goes on from its verse, and the page goes back to it. Another chapter ends
       it. Its own buttons, the timer, the voice, the menu, the blur, turning the phone and the screen going off don't.
-      So Follow, Undo, "Reading …" and the "tap a verse to hear it" hint aren't needed, and aren't shown. Paused with
-      the pill scrolled away, the round button plays on. In Verse Scroll, a card swiped to by hand pauses it, and a
-      tap reads that one; with "continue reading" on, it still goes on to the next by itself.
+      So Follow, Undo, "Reading …" and the "tap a verse to hear it" hint aren't needed, and aren't shown. In Verse
+      Scroll, a card swiped to by hand pauses it, and a tap reads that one; with "continue reading" on, it still goes
+      on to the next by itself.
     - *The last verse:* it stopped under the pill by as much as the phone's own bar at the bottom is high. The page's
       room at its end now counts that bar, the pill, and the listening one over it; and at the end the pill stays.
     - *Verse Scroll's bars on a Tab:* half as large again as a phone's, a quarter on a small Tab (CardSize.kt, barSize),
@@ -1527,9 +1527,14 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
       place. End brings the main one back, and so do the chapter's end (Next chapter is offered over it) and another
       chapter gone to. The books, Search, Verse Scroll and the menu are on the main one alone, so while it reads they're
       after End.
-    - As before, the reading's draws in to its round button as it plays, and, paused, as the page is scrolled on. A scroll
-      up brings it back in full, as it does the main one when nothing's read.
     - A chapter's last verse stops over the pill that's there, not over both.
+    - *Always in full:* in 4.2.1, the first with this, the reading's drew in to its round button a few seconds after the
+      start, as My Bible's does. "don't minimize it , read aloud stays as it is": so it stays in full until the reading's
+      over, playing or paused, wherever the page is put, and this app has no round button any more.
+    - So as not to hide what's read, each verse is brought wholly over it: a sixth of the way down the page, or as much
+      higher as that takes. One longer than the page there starts at its top, and the page goes on with the words as they
+      get low on it (6 verses of the Bible on a phone 393 by 852 dp with letters of the usual size, about 220 with the
+      largest, and thousands if the phone's own letters are large too).
     - Seen on the way, not changed: on the smallest phone (320 dp wide) with large letters, the tour's last button is cut
       ("త" of తరువాతి).
 

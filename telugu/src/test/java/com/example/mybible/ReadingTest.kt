@@ -1,8 +1,6 @@
 package com.example.mybible
 
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.longClick
@@ -47,9 +45,11 @@ abstract class ReadingTest : AppTest() {
     protected fun topOf(tag: String) = ui.onNodeWithTag(tag).fetchSemanticsNode().positionInRoot.y
     protected fun bottomOf(tag: String) = ui.onNodeWithTag(tag).fetchSemanticsNode().run { positionInRoot.y + size.height }
 
-    /** Whether the one pill on the page is the reading's (in full, or drawn in to its round button), or else the chapter's own. */
-    protected fun assertOnePill(what: String, reading: Boolean) =
-        assertEquals(what, listOf(if (reading) "read_aloud_bar" else "pill_book_chapter"), listOf("pill_book_chapter", "read_aloud_bar").filter(::there))
+    /** Whether the one pill on the page is the reading's, in full, or else the chapter's own. */
+    protected fun assertOnePill(what: String, reading: Boolean) {
+        assertEquals(what, if (reading) listOf("read_aloud_bar", "read_aloud_end") else listOf("pill_book_chapter"), listOf("pill_book_chapter", "read_aloud_bar", "read_aloud_end").filter(::there))
+        assertFalse("$what: no round button", tagged("read_aloud_button"))
+    }
     protected fun there(tag: String) = ui.onAllNodes(hasTestTag(tag), useUnmergedTree = true).let { all -> all.fetchSemanticsNodes().indices.any { all[it].isDisplayed() } }
     protected fun firstVerse() = (1..176).first { (place(it)?.start ?: -1f) >= 0f }
 
@@ -109,8 +109,12 @@ class LastVerseTest : ReadingTest() {
                 toTheEnd(); if (bar == 48) shot("190-last-verse-$name")
                 assertSeen("$name, $bar", 36, topOf("fullscreen_floating_bar"))
 
-                // Read, and paused: the reading's pill is there instead, and the verse over that. Stopped, it comes down again.
-                app { viewModel.readChapterAloud("John", 3, 36) }; app { viewModel.pauseReading() }
+                // Read, the reading's pill is there instead, and the verse comes over that; paused, too. Stopped, it comes down again.
+                // (In large letters on a small phone, it's longer than the page there: over it once the words are most of the way down.)
+                app { viewModel.readChapterAloud("John", 3, 36) }; settle(20)
+                if (name == "small") { app { voice.reach(0.9f) }; settle(10) }
+                assertSeen("$name, $bar, listening", 36, topOf("read_aloud_bar"))
+                app { viewModel.pauseReading() }
                 toTheEnd(); if (bar == 48) shot("191-last-verse-read-$name")
                 assertSeen("$name, $bar, read", 36, topOf("read_aloud_bar"))
                 app { viewModel.stopReading() }; settle(10)
@@ -128,8 +132,6 @@ class LastVerseTest : ReadingTest() {
 class PausedByAnythingElseTest : ReadingTest() {
     private fun assertReads(verse: String, what: String) { assertEquals(what, Status.PLAYING, status); assertEquals(what, verse, reading()) }
     private fun assertPaused(what: String) { assertEquals(what, Status.PAUSED, status); assertEquals(what, "John 3:16", reading()) }
-    /** What the round button says it does. */
-    private fun roundButton() = ui.onNodeWithTag("read_aloud_button", useUnmergedTree = true).fetchSemanticsNode().let { node -> (listOf(node) + node.children).firstNotNullOf { it.config.getOrNull(SemanticsProperties.ContentDescription) }.first() }
     private fun playOn(what: String) { app { viewModel.resumeReading() }; settle(40); assertReads("John 3:16", "$what, played on"); assertTrue("$what: back at its verse", whole(16)) }
     private fun whole(n: Int) = place(n)?.let { it.start >= 0 && it.endInclusive <= height } == true
     private fun tapVerse(n: Int, long: Boolean = false) {
@@ -147,17 +149,12 @@ class PausedByAnythingElseTest : ReadingTest() {
         val was = place(16)!!.start
         drag(-90); assertReads("John 3:16", "moved a little"); assertTrue(place(16)!!.start < was - 40 * dp)
         drag(60); assertReads("John 3:16", "and back")
-        // Scrolled off it, either way: paused, and the page stays where it's been put. The round button plays on, back at the verse.
+        // Scrolled off it, either way: paused, and the page stays where it's been put. Play goes on, back at the verse.
         for ((way, by) in listOf("down" to -400, "up" to 400)) {
             repeat(3) { drag(by) }; assertPaused("scrolled $way"); assertFalse(whole(16))
             val at = firstVerse(); settle(80); assertEquals("the page stays, scrolled $way", at, firstVerse())
             assertFalse(shows("చదివే చోటికి")); assertNoEnglish("paused, scrolled $way"); shot("192-paused-scrolled-$way")
-            if (way == "down") {
-                assertEquals("చదవడం కొనసాగించు", roundButton())
-                tap("read_aloud_button", 40)
-            } else tap("read_aloud_play", 40)
-            assertReads("John 3:16", "played on"); assertTrue("back at its verse", whole(16)); settle(40)
-            assertEquals("వినిపించే బటన్లు", roundButton())
+            tap("read_aloud_play", 40); assertReads("John 3:16", "played on"); assertTrue("back at its verse", whole(16)); settle(40)
         }
 
         // A verse tapped, or held, opens as ever; closed, it isn't read on by itself, and the page is as it was.
@@ -183,7 +180,7 @@ class PausedByAnythingElseTest : ReadingTest() {
         app { viewModel.jumpToVerse("John", 3, 30) }; settle(20); assertPaused("another verse gone to"); assertTrue(whole(30)); playOn("another verse gone to")
 
         // Its own buttons don't: the bar's, the voice's page, the timer's menu, its notification; nor Blur Mode, or the phone put down.
-        press("వినిపించే బటన్లు"); tap("read_aloud_timer"); assertReads("John 3:16", "the timer"); press("15 నిమిషాలు"); assertReads("John 3:16", "the timer set")
+        tap("read_aloud_timer"); assertReads("John 3:16", "the timer"); press("15 నిమిషాలు"); assertReads("John 3:16", "the timer set")
         app { viewModel.cancelSleep(); viewModel.openReadingFromNotification() }; settle(30); assertReads("John 3:16", "its notification")
         app { viewModel.toggleBlurMode() }; settle(20); assertReads("John 3:16", "Blur Mode")
         // In Blur Mode, a blurred verse tapped is the sharp one.
@@ -206,7 +203,7 @@ class PageGoesWithReadingTest : ReadingTest() {
     private fun assertAt(chapter: String, verse: Int, on: Status = Status.PLAYING) {
         assertEquals("$chapter:$verse", reading()); assertEquals(on, status); assertEquals(chapter, page())
         val at = place(verse)
-        assertTrue("$chapter:$verse is at $at", at != null && at.start >= 0 && at.endInclusive <= if (on == Status.PLAYING) height.toFloat() else topOf("read_aloud_bar"))
+        assertTrue("$chapter:$verse is at $at", at != null && at.start >= 0 && at.endInclusive <= topOf("read_aloud_bar"))
     }
 
     @Test fun verseAfterVerse() {
@@ -223,7 +220,7 @@ class PageGoesWithReadingTest : ReadingTest() {
 
         // Paused and looked around, the bar's buttons take the page back to it; into the chapter before, too.
         app { viewModel.pauseReading() }; repeat(3) { drag(-400) }; assertFalse(place(2)?.let { it.start >= 0 } == true)
-        pullDown(); tap("read_aloud_next", 40); assertAt("Psalms 135", 3, Status.PAUSED)
+        tap("read_aloud_next", 40); assertAt("Psalms 135", 3, Status.PAUSED)
         repeat(3) { tap("read_aloud_previous", 40) }; assertAt("Psalms 134", 3, Status.PAUSED)
         // In Blur Mode, in the middle.
         app { viewModel.toggleBlurMode(); viewModel.resumeReading() }; settle(40); next(); assertAt("Psalms 135", 1)
@@ -233,15 +230,13 @@ class PageGoesWithReadingTest : ReadingTest() {
 }
 
 /**
- * One pill at a time: the reading's from Listen until it's over, playing or paused, whatever's done meanwhile, in the
- * chapter's own pill's place; then that one again.
+ * One pill at a time: the reading's from Listen until it's over, playing or paused, in full whatever's done meanwhile, in
+ * the chapter's own pill's place; then that one again.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = PHONE)
 class OnePillTest : ReadingTest() {
-    private fun inFull() = there("read_aloud_end")
-
     @Test fun fromListenToTheEnd() {
         open()
         for ((name, window) in listOf(
@@ -250,28 +245,28 @@ class OnePillTest : ReadingTest() {
             turn(window); app { viewModel.loadChapter("John", 3) }; app { viewModel.jumpToVerse("John", 3, 16) }; settle(30)
             assertOnePill("$name, before", reading = false)
             val bottom = bottomOf("fullscreen_floating_bar")
-            tap("pill_listen", 8); assertEquals(Status.PLAYING, status)
-            assertOnePill("$name, listening", reading = true); assertTrue(inFull()); assertEquals(name, bottom, bottomOf("read_aloud_bar"), 1f)
-            shot("196-one-pill-$name")
-            settle(40); assertOnePill("$name, its button", reading = true); assertTrue(there("read_aloud_button") && !inFull())
+            tap("pill_listen", 8); assertEquals(Status.PLAYING, status); assertEquals(name, bottom, bottomOf("read_aloud_bar"), 1f)
+            fun pill() = ui.onNodeWithTag("read_aloud_bar").fetchSemanticsNode().boundsInRoot
+            val at = pill()
+            fun stays(what: String, on: Status) { assertEquals("$name, $what", on, status); assertOnePill("$name, $what", reading = true); assertEquals("$name, $what", at, pill()) }
+            stays("listening", Status.PLAYING); shot("196-one-pill-$name")
 
-            // A scroll up brings back the reading's, not the other; a while after, it's its button again.
-            pullDown(); assertEquals(Status.PLAYING, status); assertOnePill("$name, scrolled up", reading = true); assertTrue(inFull())
-            settle(50); assertOnePill("$name, let go", reading = true); assertFalse(inFull())
+            // However long it reads, and wherever the page is put; and so while it's paused.
+            settle(60); stays("a while after", Status.PLAYING); shot("196-one-pill-$name-after")
+            drag(-60, steps = 5); stays("scrolled on", Status.PLAYING); settle(50); stays("let go", Status.PLAYING)
+            pullDown(); stays("scrolled up", Status.PLAYING)
+            app { viewModel.pauseReading() }; stays("paused", Status.PAUSED)
+            drag(-60, steps = 5); stays("paused, scrolled on", Status.PAUSED); settle(50); stays("paused, let go", Status.PAUSED)
+            // A verse tapped then opens at once.
+            ui.onNodeWithTag("verse_item_16").performTouchInput { down(centerRight.copy(x = centerRight.x * 0.4f)); up() }; settle(25)
+            assertEquals(name, 16, viewModel.selectedVerse.value?.number); app { viewModel.setSelectedVerse(null) }; stays("a verse closed", Status.PAUSED)
+            app { viewModel.openPage(NavTab.SEARCH) }; settle(20); app { viewModel.selectTab(NavTab.READER) }; settle(20); stays("back from Search", Status.PAUSED)
 
-            // Paused, too: in full, scrolled on, and up again.
-            app { viewModel.pauseReading() }; assertOnePill("$name, paused", reading = true); assertTrue(inFull())
-            drag(-60, steps = 5); assertOnePill("$name, scrolled on", reading = true); assertFalse(inFull())
-            pullDown(); assertOnePill("$name, up again", reading = true); assertTrue(inFull())
-
-            // A verse opened and closed, and another page.
-            app { viewModel.setSelectedVerse(viewModel.verses.value[15]) }; app { viewModel.setSelectedVerse(null) }; assertOnePill("$name, a verse closed", reading = true)
-            app { viewModel.openPage(NavTab.SEARCH) }; settle(20); app { viewModel.selectTab(NavTab.READER) }; settle(20); assertOnePill("$name, back from Search", reading = true)
-
-            // Its End brings back the chapter's.
+            // Its End brings back the chapter's, the page scrolled on or not.
+            drag(-60, steps = 5)
             tap("read_aloud_end", 8); assertEquals(Status.IDLE, status); assertOnePill("$name, ended", reading = false); assertEquals(name, bottom, bottomOf("fullscreen_floating_bar"), 1f)
             // And so does another chapter gone to.
-            tap("pill_listen", 8); assertOnePill("$name, again", reading = true); app { viewModel.nextChapter() }; settle(20)
+            tap("pill_listen", 8); assertOnePill("$name, again", reading = true); drag(-60, steps = 5); app { viewModel.nextChapter() }; settle(20)
             assertEquals("John 4", page()); assertOnePill("$name, the next chapter", reading = false)
         }
     }
@@ -294,5 +289,41 @@ class OnePillTest : ReadingTest() {
             app { viewModel.stopReading() }
         }
         RuntimeEnvironment.setFontScale(1f)
+    }
+}
+
+/** The reading's pill never hides what's being read: each verse is whole over it, or, one longer than the page there, its words as they're read. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = PHONE)
+class LongVersesTest : ReadingTest() {
+    @Test fun theWordsBeingReadAreSeen() {
+        open()
+        for ((name, window, letters) in listOf(
+            Triple("phone", PHONE, 1f), Triple("large", PHONE, 1.5f), Triple("sideways", "w852dp-h393dp-land-420dpi", 1f), Triple("blurred", PHONE, 1.2f)
+        )) {
+            RuntimeEnvironment.setFontScale(letters); turn(window); phoneBar(48)
+            if (name == "blurred") app { viewModel.toggleBlurMode() }
+            app { viewModel.loadChapter("Jeremiah", 44) }; settle(20)
+            app { viewModel.readChapterAloud("Jeremiah", 44, 11) }; settle(20)
+            var longer = 0
+            // The second is the longest; and by the third the page has been moved along it.
+            for (verse in 11..13) {
+                for (tenth in 0..9) {
+                    app { voice.reach(tenth / 10f) }
+                    assertEquals("Jeremiah 44:$verse", reading()); assertEquals(Status.PLAYING, status)
+                    val at = place(verse)!!; val high = at.endInclusive - at.start; val pill = topOf("read_aloud_bar")
+                    val words = at.start + high * tenth / 10
+                    if (high > pill - 40 * dp) longer++
+                    if (high <= pill - 40 * dp) assertTrue("$name, $verse: at $at, the pill at $pill", at.start >= 0 && at.endInclusive <= pill)
+                    else assertTrue("$name, $verse, $tenth tenths read: $words of $at, the pill at $pill", words >= -1 && (words <= pill - 60 * dp || at.endInclusive <= pill))
+                    if (verse == 12 && tenth in listOf(0, 9)) shot("198-long-verse-$name-$tenth")
+                }
+                app { voice.finish() }; settle(20)
+            }
+            assertTrue("$name: longer than the page", longer > 0)
+            app { viewModel.stopReading() }
+        }
+        app { viewModel.toggleBlurMode() }; RuntimeEnvironment.setFontScale(1f)
     }
 }

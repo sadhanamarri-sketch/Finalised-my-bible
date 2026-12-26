@@ -338,7 +338,6 @@ Next verse = తరువాతి వచనం
 Read from the start of the chapter = అధ్యాయం మొదటి నుండి చదువు
 Pause reading aloud = చదవడం ఆపు
 Go on reading aloud = చదవడం కొనసాగించు
-Reading aloud controls = వినిపించే బటన్లు
 Continue reading = ఆగకుండా చదువు
 Once a verse has been read, Verse Scroll moves on to the next card and reads it, hands-free, until you pause. = ఒక వచనం చదివాక దానంతటదే తరువాతి వచనానికి వెళ్ళి చదువుతుంది, మీరు ఆపే వరకు.
 A card is read once it's tapped. = వచనాన్ని తాకినప్పుడు దాన్ని చదివి వినిపిస్తుంది.

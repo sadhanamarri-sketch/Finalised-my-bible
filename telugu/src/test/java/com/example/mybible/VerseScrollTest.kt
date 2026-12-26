@@ -109,7 +109,7 @@ class ReadAloudTest : AppTest() {
 
         app { viewModel.selectTab(NavTab.READER); viewModel.loadChapter("John", 3) }
         app { viewModel.readChapterAloud("John", 3, 16) }; settle(20)
-        press("వినిపించే బటన్లు"); assertNoEnglish("the reading bar"); shot("52-bar")
+        assertNoEnglish("the reading's pill"); shot("52-bar")
         assertEquals(setOf(true), voice.said.map { it.second }.toSet())
         app { viewModel.sleepIn(15) }; assertNoEnglish("the bar with the sleep timer"); shot("53-sleep")
     }

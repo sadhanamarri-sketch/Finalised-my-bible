@@ -13,17 +13,16 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -150,8 +149,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * the button asks for the full bar ([onOpen]), as a video player's controls; [onUsed] is told of each touch
  * on the full bar, and [onMenu] whether the sleep timer's menu is open, so it's kept while it's in use.
  *
- * In the Telugu app it's a card, each button with its name under it (see ListeningButtons), and drawn in while it's
- * paused too, the page being looked around: its button then plays on.
+ * In the Telugu app it's a card, each button with its name under it (see ListeningButtons), and never drawn in.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -196,8 +194,7 @@ fun ReadAloudBar(
             sleepLeft = sleepLeft,
             onSleepIn = onSleepIn,
             onSleepAtChapterEnd = onSleepAtChapterEnd,
-            onCancelSleep = onCancelSleep,
-            onMenu = onMenu
+            onCancelSleep = onCancelSleep
         ) else Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
@@ -276,11 +273,10 @@ fun ReadAloudBar(
             }
         }
     }
-    if (compact == null) {
+    if (compact == null || Edition.TELUGU_ONLY) {
         Surface(shape = shape, color = color, border = edge, shadowElevation = 8.dp, modifier = modifier) { controls() }
     } else {
-        val playsOn = Edition.TELUGU_ONLY && state.status == ReadAloudState.Status.PAUSED
-        BarOrButton(compact, progress, playsOn, if (playsOn) onPlayPause else onOpen, onUsed, color, shape, edge, controls, modifier)
+        BarOrButton(compact, progress, onOpen, onUsed, color, controls, modifier)
     }
 }
 
@@ -288,25 +284,22 @@ fun ReadAloudBar(
 private const val BAR_MORPH_MS = 280
 
 /** The round button the bar draws in to, and its room from the right edge. */
-internal val READ_BUTTON_SIZE = 56.dp
+private val READ_BUTTON_SIZE = 56.dp
 private val READ_BUTTON_MARGIN = 16.dp
 
 /**
  * The bar across the width given, centred, or drawn in to a round button near the right ([compact]): its body
  * narrowing in from the left and growing to the button's height, the controls in it fading first (cut to
  * it as it narrows), the button's sign and ring fading in as it lands. Only what shows takes a tap: the
- * button's opens the bar, or [playsOn], plays the reading on ([onOpen]); each touch on the bar is [onUsed].
+ * button's opens the bar ([onOpen]); each touch on the bar is [onUsed].
  */
 @Composable
 private fun BarOrButton(
     compact: Boolean,
     progress: Float,
-    playsOn: Boolean,
     onOpen: () -> Unit,
     onUsed: () -> Unit,
     color: Color,
-    outline: Shape,
-    edge: BorderStroke?,
     controls: @Composable () -> Unit,
     modifier: Modifier
 ) {
@@ -321,7 +314,7 @@ private fun BarOrButton(
     val shape = remember { BarShape() }
     Layout(
         content = {
-            Surface(shape = outline, color = color, border = edge, shadowElevation = 8.dp) {}
+            Surface(shape = CircleShape, color = color, shadowElevation = 8.dp) {}
             Box(
                 Modifier
                     // Each touch on the bar, whatever it lands on, without taking it from what it's for.
@@ -335,16 +328,12 @@ private fun BarOrButton(
                     .graphicsLayer { alpha = (1f - time / 0.3f).coerceIn(0f, 1f) }
                     .drawWithContent {
                         val body = shape.body(FastOutSlowInEasing.transform(time)).translate(-shape.barLeft, -shape.barTop)
-                        val path = Path().apply {
-                            addOutline(outline.createOutline(body.size, layoutDirection, this@drawWithContent))
-                            translate(body.topLeft)
-                        }
+                        val path = Path().apply { addRoundRect(RoundRect(body, CornerRadius(body.height / 2f))) }
                         clipPath(path) { this@drawWithContent.drawContent() }
                     }
             ) { controls() }
             ReadAloudButton(
                 progress = { ring },
-                playsOn = playsOn,
                 onClick = onOpen,
                 modifier = Modifier.graphicsLayer { alpha = ((time - 0.6f) / 0.4f).coerceIn(0f, 1f) }
             )
@@ -363,11 +352,11 @@ private fun BarOrButton(
         shape.button = size
         shape.margin = READ_BUTTON_MARGIN.roundToPx()
         val body = shape.body(FastOutSlowInEasing.transform(time))
-        val card = measurables[0].measure(
+        val outline = measurables[0].measure(
             Constraints.fixed(body.width.roundToInt().coerceAtLeast(0), body.height.roundToInt().coerceAtLeast(0))
         )
         layout(width, height) {
-            card.place(body.left.roundToInt(), body.top.roundToInt())
+            outline.place(body.left.roundToInt(), body.top.roundToInt())
             if (time < 0.3f) bar.place(shape.barLeft.roundToInt(), shape.barTop.roundToInt())
             if (time > 0.6f) button.place(width - shape.margin - size, height - size)
         }
@@ -397,11 +386,10 @@ private class BarShape {
 
 /**
  * The bar drawn in to a button: a sign of reading, in a ring the gold of which goes round as far as the
- * chapter's been read ([progress], read as it's drawn). A tap brings the bar back ([onClick]); or, a sign to
- * play, it plays on ([playsOn]).
+ * chapter's been read ([progress], read as it's drawn). A tap brings the bar back ([onClick]).
  */
 @Composable
-private fun ReadAloudButton(progress: () -> Float, playsOn: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun ReadAloudButton(progress: () -> Float, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val track = MaterialTheme.colorScheme.outline.copy(alpha = 0.27f)
     val gold = MaterialTheme.colorScheme.tertiary
     Box(
@@ -423,8 +411,8 @@ private fun ReadAloudButton(progress: () -> Float, playsOn: Boolean, onClick: ()
             .testTag("read_aloud_button")
     ) {
         Icon(
-            imageVector = if (playsOn) Icons.Default.PlayArrow else Icons.Default.GraphicEq,
-            contentDescription = tr(if (playsOn) "Go on reading aloud" else "Reading aloud controls"),
+            imageVector = Icons.Default.GraphicEq,
+            contentDescription = tr("Reading aloud controls"),
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(28.dp)
         )

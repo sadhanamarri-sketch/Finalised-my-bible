@@ -18,6 +18,7 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -163,6 +164,9 @@ private val UNDER_LAST_VERSE = 16.dp
 // About a line of a verse: with less of it than that on the page, it's out of sight.
 private val A_LINE = 24.dp
 
+// Reading a verse longer than the page, how often the Telugu app looks how far down it the words have got.
+private const val WORDS_MS = 500L
+
 /**
  * A list's padding whose room at the bottom ([under]) is read as the list is laid out: as it changes little by little
  * (a reading's bar coming and going), only the list moves with it.
@@ -269,16 +273,8 @@ fun ReaderScreen(
     // times it was let go (a fling coming to rest).
     var lookingAround by remember { mutableStateOf(false) }
     var letGo by remember { mutableIntStateOf(0) }
-    // Whether the pill is away because the chapter's being read (see PILL_AWAY_MS), to come back once it isn't.
-    var pillAwayForReading by remember { mutableStateOf(false) }
-    // Whether the reading bar's first moment in full is over, and whether it's been brought back in full, how many
-    // times it's been touched since, and whether its sleep timer's menu is open (see compactBar).
-    var barIntroDone by remember { mutableStateOf(false) }
-    var barOpen by remember { mutableStateOf(false) }
-    var barTouches by remember { mutableIntStateOf(0) }
-    var barMenuOpen by remember { mutableStateOf(false) }
     // The Telugu app has one pill at a time: while its chapter's being read, playing or paused, the reading's own is in
-    // the main one's place, and that comes back once the reading's over.
+    // the main one's place, in full, and that comes back once the reading's over.
     val readingPillAlone = Edition.TELUGU_ONLY && readingInReader
     // Whether it's being read at this very moment, for what a hand on the page does ([listening] is a frame behind).
     fun readingNow(): Boolean = viewModel.readAloudState.value.let {
@@ -736,10 +732,11 @@ fun ReaderScreen(
     // a cross-reference back-bar is showing, a sheet/menu is open, or a
     // verse is selected (selection already swaps the pill for the action
     // toolbar, but this also covers the moment the toolbar is dismissing). On two pages the verse's
-    // colors aren't over the bars but beside them.
+    // colors aren't over the bars but beside them. The Telugu app's reading pill stays wherever the page is put, and
+    // the main one is there again after it.
     val canHideBars = shownDetour == null && !showReaderMenu && (selectedVerse == null || room == Room.WIDE) &&
         readerPickMode == ReaderPickMode.NONE &&
-        readerPickMode == ReaderPickMode.NONE
+        readerPickMode == ReaderPickMode.NONE && !readingPillAlone
 
     LaunchedEffect(canHideBars) {
         if (!canHideBars) barsHidden = false
@@ -773,14 +770,13 @@ fun ReaderScreen(
     }
 
     // Whether list item [index] is out of sight as the chapter's read (in the Telugu app): not a line of it on the page,
-    // over the reading's pill while that's in full.
+    // over the reading's pill.
     fun outOfSight(index: Int): Boolean {
         val layout = listState.layoutInfo
         // Not laid out yet (the page just built, the screen still off): not known to be.
         if (layout.visibleItemsInfo.isEmpty()) return false
         val aLine = with(density) { A_LINE.roundToPx() }
-        val pill = if (barIntroDone && !barOpen) 0 else with(density) { PILL_FROM_EDGE.roundToPx() } + readAloudBarHeightPx
-        val bottom = layout.viewportEndOffset - with(density) { phoneBar.roundToPx() } - pill
+        val bottom = layout.viewportEndOffset - with(density) { (phoneBar + PILL_FROM_EDGE).roundToPx() } - readAloudBarHeightPx
         return layout.visibleItemsInfo.none { it.index == index && it.offset + it.size >= aLine && it.offset + aLine <= bottom }
     }
 
@@ -801,11 +797,9 @@ fun ReaderScreen(
                     blurPicked = null
                     if (!Edition.TELUGU_ONLY || !readingNow()) lookingAround = true
                 }
-                // A scroll up brings back the pill: in the Telugu app, as it reads, the reading's, in full for a moment.
-                if (Edition.TELUGU_ONLY && available.y > hideShowThresholdPx && !barOpen && readingNow()) barOpen = true
                 if (!canHideBars) return Offset.Zero
                 // (At the chapter's end already, the Telugu app's stay, there with its last verse.)
-                if (available.y < -hideShowThresholdPx && Edition.TELUGU_ONLY && !listState.canScrollForward && !readingNow()) return Offset.Zero
+                if (available.y < -hideShowThresholdPx && Edition.TELUGU_ONLY && !listState.canScrollForward) return Offset.Zero
                 if (available.y < -hideShowThresholdPx) barsHidden = true
                 else if (available.y > hideShowThresholdPx) barsHidden = false
                 return Offset.Zero
@@ -832,9 +826,9 @@ fun ReaderScreen(
     // at something else isn't undone with every verse; the bar offers Follow to go back to it.
     var lastReadVerse by remember(currentBook, currentChapter) { mutableStateOf<Int?>(null) }
     // Whether list item [index] (a verse's index + 1) is wholly on screen, above the pill and the bar.
-    fun wholeInView(index: Int, underPx: Int = with(density) { bottomOverlayPaddingDp.roundToPx() }): Boolean {
+    fun wholeInView(index: Int): Boolean {
         val layout = listState.layoutInfo
-        val bottomEdge = layout.viewportEndOffset - underPx
+        val bottomEdge = layout.viewportEndOffset - with(density) { bottomOverlayPaddingDp.roundToPx() }
         val item = layout.visibleItemsInfo.firstOrNull { it.index == index }
         return item != null && item.offset >= layout.viewportStartOffset && item.offset + item.size <= bottomEdge
     }
@@ -867,6 +861,32 @@ fun ReaderScreen(
             layout.visibleItemsInfo.none { it.index == index && it.offset + it.size > 0 && it.offset < layout.viewportEndOffset - overlayPx }
         }
     }
+    // For the Telugu app's reading. The page ends over the reading's pill, which is there the whole time; and a verse
+    // longer than the page goes by its words: about how far down it those being read are.
+    fun pageEnd(): Int = listState.layoutInfo.viewportEndOffset - overlayPx
+    fun laidOut(index: Int): LazyListItemInfo? = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+    fun LazyListItemInfo.words(): Int = offset + (size * (viewModel.readAloud.progress()?.at ?: 0f)).toInt()
+    fun LazyListItemInfo.wordsLow(): Boolean = words() > pageEnd() * 3 / 4
+    // Whether the verse being read, list item [index], is well where it is: wholly on the page (but not in Blur Mode, where
+    // it goes to the middle); or longer than that, filling it, with the words being read there and more under them.
+    fun wellPlaced(index: Int): Boolean {
+        val item = laidOut(index) ?: return false
+        return if (item.size > pageEnd()) item.offset <= 0 && item.words() >= 0 && !item.wordsLow()
+            else !isBlurModeEnabled && item.offset >= listState.layoutInfo.viewportStartOffset && item.offset + item.size <= pageEnd()
+    }
+    // Brings it there: a sixth of the way down the page (in Blur Mode, to its middle), or as much higher as it takes for
+    // its end to be on it too. One longer than the page: its start to the top; or, the reading being further into it, the
+    // words being read a sixth of the way down.
+    suspend fun bringOverPill(index: Int) {
+        val sixth = listState.layoutInfo.viewportSize.height / 6
+        if (laidOut(index) == null) listState.animateScrollToItem(index, -sixth)
+        val item = laidOut(index) ?: return
+        val highest = pageEnd() - item.size
+        val middle = listState.layoutInfo.run { viewportStartOffset + viewportEndOffset - item.size } / 2
+        val top = if (highest < 0) (sixth - (item.words() - item.offset)).coerceIn(highest, 0)
+            else minOf(if (isBlurModeEnabled) middle else sixth, highest)
+        listState.animateScrollToItem(index, -top)
+    }
     // The Telugu app's page keeps to its reading: what takes it off the verse being read pauses that, so it's never
     // left reading somewhere else. Each verse it comes to is brought wholly on screen (in Blur Mode, to the middle) once
     // a hand on the page has let go; played again after a pause, so is the verse it's on, wherever the page has been put
@@ -884,22 +904,29 @@ fun ReaderScreen(
         withFrameNanos { }
         snapshotFlow { listState.isScrollInProgress }.first { !it }
         // (Each move on its own: a hand taking over from it ends only that.)
-        suspend fun bring() = coroutineScope<Unit> {
-            launch {
-                if (isBlurModeEnabled) centre(item)
-                else if (!wholeInView(item, overlayPx)) listState.animateScrollToItem(item, -(listState.layoutInfo.viewportSize.height / 6))
+        suspend fun bring() = coroutineScope<Unit> { launch { if (!wellPlaced(item)) bringOverPill(item) } }
+        bring()
+        if (!listening) return@LaunchedEffect
+        // One longer than the page: on with its words, as they get low on it. (But not where the page has been moved to
+        // another part of the verse by hand.)
+        launch {
+            var was: Pair<Int, Boolean>? = null
+            while (true) {
+                delay(WORDS_MS)
+                val verse = laidOut(item)?.takeIf { it.size > pageEnd() } ?: continue
+                val low = verse.wordsLow()
+                if (low && was == verse.offset to false) bring()
+                was = verse.offset to low
             }
         }
-        bring()
-        if (listening) snapshotFlow { !listState.isScrollInProgress && outOfSight(item) }.collect { if (it) bring() }
+        snapshotFlow { !listState.isScrollInProgress && outOfSight(item) }.collect { if (it) bring() }
     }
     // Read to its end, the chapter's last verse stays whole there, above what's offered over the pill too.
     LaunchedEffect(nextOffered) {
         if (!nextOffered) return@LaunchedEffect
         delay(PILLS_MS.toLong())
-        val layout = listState.layoutInfo
-        val last = layout.visibleItemsInfo.firstOrNull { it.index == verses.size } ?: return@LaunchedEffect
-        val under = last.offset + last.size - (layout.viewportEndOffset - overlayPx)
+        val last = laidOut(verses.size) ?: return@LaunchedEffect
+        val under = last.offset + last.size - pageEnd()
         if (under > 0 && !listState.isScrollInProgress) listState.animateScrollBy(under.toFloat())
     }
     // Followed along (the verse being read last seen in view) and not looked around: the reading going on
@@ -927,7 +954,8 @@ fun ReaderScreen(
             return
         }
         readerScope.launch {
-            if (isBlurModeEnabled) centre(index)
+            if (Edition.TELUGU_ONLY) bringOverPill(index)
+            else if (isBlurModeEnabled) centre(index)
             else if (always || !wholeInView(index)) listState.animateScrollToItem(index, -(listState.layoutInfo.viewportSize.height / 6))
         }
     }
@@ -966,11 +994,14 @@ fun ReaderScreen(
     }
 
     // The reading bar: in full for a moment as a reading starts, then, while it plays, drawn in to its round
-    // button; in full again while it's paused (in the Telugu app, until the page is scrolled on, as its pill is: then
-    // it's the round button, to play on with). The button's ring: how far through its chapter the reading is.
+    // button; in full again while it's paused. The button's ring: how far through its chapter the reading is.
     // A tap on the button brings the full bar back for a moment (BAR_OPEN_MS), kept while it's being used
-    // (each touch on it starting the moment again), its settings are open or its sleep timer's menu. (In the Telugu
-    // app a scroll up does too, kept while a hand's on the page.)
+    // (each touch on it starting the moment again), its settings are open or its sleep timer's menu.
+    // (The Telugu app's is in full from the reading's start until it's over.)
+    var barIntroDone by remember { mutableStateOf(false) }
+    var barOpen by remember { mutableStateOf(false) }
+    var barTouches by remember { mutableIntStateOf(0) }
+    var barMenuOpen by remember { mutableStateOf(false) }
     LaunchedEffect(readingInReader) {
         barIntroDone = false
         barOpen = false
@@ -978,25 +1009,23 @@ fun ReaderScreen(
         delay(BAR_INTRO_MS)
         barIntroDone = true
     }
-    val handOnPage = Edition.TELUGU_ONLY && dragged
-    LaunchedEffect(barOpen, barTouches, readAloudSheetOpen, barMenuOpen, handOnPage) {
-        if (!barOpen || readAloudSheetOpen || barMenuOpen || handOnPage) return@LaunchedEffect
+    LaunchedEffect(barOpen, barTouches, readAloudSheetOpen, barMenuOpen) {
+        if (!barOpen || readAloudSheetOpen || barMenuOpen) return@LaunchedEffect
         delay(BAR_OPEN_MS)
         barOpen = false
     }
-    val compactBar = if (listening) barIntroDone && !barOpen
-        else Edition.TELUGU_ONLY && readingInReader && barsHidden && (!pillAwayForReading || lookingAround)
+    val compactBar = !Edition.TELUGU_ONLY && listening && barIntroDone && !barOpen
     var barWasCompact by remember { mutableStateOf(false) }
     SideEffect { if (readingInReader) barWasCompact = compactBar }
 
     // Reading aloud, the pill drops away a moment after the reading starts or plays on (as the bar draws in to
     // its button), and the bar goes down into its place. A scroll up brings it back, to change chapter; it goes
     // again a moment after the page is let go. Paused or stopped, it's back. (In the Telugu app it's away from the
-    // reading's start until it's over, and this is what the reading's own pill does, paused: in full, but not when it
-    // was the page scrolled on that paused it.)
+    // reading's start until it's over: see readingPillAlone.)
+    var pillAwayForReading by remember { mutableStateOf(false) }
     LaunchedEffect(listening, barsHidden, canHideBars, dragged, letGo) {
         if (!listening) {
-            if (pillAwayForReading && !(Edition.TELUGU_ONLY && lookingAround)) barsHidden = false
+            if (pillAwayForReading) barsHidden = false
             pillAwayForReading = false
             return@LaunchedEffect
         }
@@ -2047,7 +2076,8 @@ fun ReaderScreen(
             // the bar offers for now: the one-time hint, Next chapter once a chapter's been read through, Back
             // and Read here while another chapter is on screen, Follow when the verse being read is scrolled
             // out of view, and Undo after a tap moved the reading. (In the Telugu app, only Next chapter, over the
-            // main pill: its reading pauses rather than be left behind, and its bar's in that pill's place.)
+            // main pill: its reading pauses rather than be left behind, and its bar's in that pill's place, always
+            // in full.)
             val nextChapterOffer = chapterReadThrough?.takeIf { !readingInReader }
             val pillHeight = with(density) { bottomOverlayHeightPx.toDp() }
             // (Of this branch alone: as a verse's sheet closes, the pill's there, or away, at once.)

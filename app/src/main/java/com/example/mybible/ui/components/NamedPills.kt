@@ -77,8 +77,8 @@ import com.example.mybible.ui.Room
 // it, on a solid card about as wide as a phone (My Bible's are smaller, with pictures alone). The names are as
 // large as the phone's own letter size asks, as far as there's room (see PillPlan), so that none is ever cut.
 
-/** The corner of both cards: that of the round button the listening one draws in to (see ReadAloudBar). */
-internal val PILL_CORNER = READ_BUTTON_SIZE / 2
+/** The corner of both cards. */
+internal val PILL_CORNER = 28.dp
 
 /** A card's edge, telling it from the words behind it. */
 @Composable
@@ -292,8 +292,7 @@ internal fun ListeningButtons(
     sleepLeft: () -> Long?,
     onSleepIn: (Int) -> Unit,
     onSleepAtChapterEnd: () -> Unit,
-    onCancelSleep: () -> Unit,
-    onMenu: (Boolean) -> Unit
+    onCancelSleep: () -> Unit
 ) {
     val size = pillSize
     val widths = rememberNameWidths()
@@ -335,7 +334,7 @@ internal fun ListeningButtons(
                     Modifier.weight(next).testTag("read_aloud_next"), does = "Next verse", onClick = onNext
                 )
                 // With one set, the time left in its name's place.
-                SleepTimerButton(state, sleepLeft, onSleepIn, onSleepAtChapterEnd, onCancelSleep, Modifier.weight(timer), onMenu) { left, open ->
+                SleepTimerButton(state, sleepLeft, onSleepIn, onSleepAtChapterEnd, onCancelSleep, Modifier.weight(timer)) { left, open ->
                     PillButton(
                         Icons.Outlined.Bedtime, left ?: "Timer", timer, plan.letters, widths,
                         Modifier.fillMaxWidth().testTag("read_aloud_timer"), on = left != null, does = "Sleep timer", onClick = open

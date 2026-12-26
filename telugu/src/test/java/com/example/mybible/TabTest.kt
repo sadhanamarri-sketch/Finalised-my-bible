@@ -467,8 +467,7 @@ class OpenThroughATurnTest : TabScrollTest() {
 
         app { viewModel.selectTab(NavTab.READER); viewModel.loadChapter("John", 3) }; settle(20)
         app { viewModel.readChapterAloud("John", 3, 5) }; settle(20)
-        // (By now the reading bar has drawn in to its button.)
-        press("వినిపించే బటన్లు"); press("స్వరం"); stays("ట్యాబ్ స్వరం సెట్టింగులు")
+        press("స్వరం"); stays("ట్యాబ్ స్వరం సెట్టింగులు")
         app { viewModel.stopReading() }
 
         // Which verses to scroll; and a picture shown large on the Pictures page, which Back closes first.

@@ -222,8 +222,7 @@ class PillsAtWorkTest : ReadingTest() {
         ui.onNodeWithTag("reader_verses_list").performTouchInput { swipeUp(durationMillis = 300) }; settle(20)
         ui.onNodeWithTag("reader_verses_list").performTouchInput { swipeUp(durationMillis = 300) }; settle(40)
         val seen = { ui.onAllNodes(hasTestTag("verse_item_1")).fetchSemanticsNodes().any { it.boundsInRoot.height > 0 } }
-        assertFalse(seen()); assertTrue("drawn in, out of the way", tagged("read_aloud_button")); pullDown()
-        tap("read_aloud_verse", 40); assertTrue(seen())
+        assertFalse(seen()); tap("read_aloud_verse", 40); assertTrue(seen())
 
         // Another chapter gone to: the reading's over, and Listen reads that one.
         app { viewModel.loadChapter("Psalms", 23) }; settle(20)
