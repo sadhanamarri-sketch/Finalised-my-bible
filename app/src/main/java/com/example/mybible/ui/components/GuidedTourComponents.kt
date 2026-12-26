@@ -81,6 +81,9 @@ private val TELUGU_CURATED_STEPS: List<TourStep> get() = listOf(
     )
 )
 
+// Its Verse Scroll stop where the Reader's pill has no room for Scroll (a small phone, in large letters).
+private const val SCROLL_FROM_MENU = "One verse at a time, over pictures: swipe up for the next. Open it from the menu at the bottom. Its own settings, at the top, make its letters larger or smaller."
+
 private val TELUGU_MORE_STEPS: List<TourStep> get() = listOf(
     TourStep(
         NavTab.READER,
@@ -284,7 +287,7 @@ fun GuidedTourOverlay(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = step.description,
+                    text = if (Edition.TELUGU_ONLY && step.title == "Verse Scroll" && scrollInMenu()) SCROLL_FROM_MENU else step.description,
                     fontSize = 14.5.sp,
                     lineHeight = 20.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

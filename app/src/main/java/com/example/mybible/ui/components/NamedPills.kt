@@ -216,6 +216,26 @@ private val LONGEST_PLACES: List<String> by lazy {
     BIBLE_BOOKS.map { "$it ${BOOK_CHAPTER_COUNTS[it] ?: 1}" }.sortedByDescending { tr(it).length }.take(6)
 }
 
+/** How the chapter's pill is shared out in a space [width] wide: with Verse Scroll on it, or where there's no room for that, without. */
+@Composable
+private fun readerPlan(width: Dp, widths: NameWidths): PillPlan {
+    val card = cardWidth(width, pillSize.widest)
+    val asked = with(LocalDensity.current) { pillSize.letters.toDp().value }
+    return remember(card, asked, widths) {
+        val room = (card - INSET * 2).value
+        val longest = LONGEST_PLACES.maxOf { widths[it] }
+        listOf(listOf("Listen", "Search", "Scroll", "Menu"), listOf("Listen", "Search", "Menu"))
+            .firstNotNullOfOrNull { names -> PillPlan.of(room, names.map { widths[it] }, asked, longest) }
+            ?: PillPlan.squeezed(room, names = 3, asked, book = true)
+    }
+}
+
+private val PillPlan.scrollInMenu get() = buttons.size < 4
+
+/** Whether Verse Scroll is in the chapter's pill's menu here, not on the pill. */
+@Composable
+internal fun scrollInMenu(): Boolean = readerPlan(LocalConfiguration.current.screenWidthDp.dp, rememberNameWidths()).scrollInMenu
+
 /**
  * The chapter's pill: its book and chapter ([place], "John 3") for the list of them, Listen, Search, Verse Scroll,
  * and a menu of the rest. In a very narrow window, or with very large letters, Verse Scroll is in the menu too. It's
@@ -236,26 +256,16 @@ fun ReaderPill(
     onSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val size = pillSize
     val widths = rememberNameWidths()
-    val asked = with(LocalDensity.current) { size.letters.toDp().value }
     BoxWithConstraints(contentAlignment = Alignment.BottomCenter, modifier = modifier) {
-        val card = cardWidth(maxWidth, size.widest)
-        val plan = remember(card, asked, widths) {
-            val room = (card - INSET * 2).value
-            val longest = LONGEST_PLACES.maxOf { widths[it] }
-            listOf(listOf("Listen", "Search", "Scroll", "Menu"), listOf("Listen", "Search", "Menu"))
-                .firstNotNullOfOrNull { names -> PillPlan.of(room, names.map { widths[it] }, asked, longest) }
-                ?: PillPlan.squeezed(room, names = 3, asked, book = true)
-        }
-        val scrollInMenu = plan.buttons.size < 4
+        val plan = readerPlan(maxWidth, widths)
         val close = { onMenu(false) }
         Surface(
             shape = RoundedCornerShape(PILL_CORNER),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             border = pillEdge(),
             shadowElevation = 8.dp,
-            modifier = Modifier.width(card)
+            modifier = Modifier.width(cardWidth(maxWidth, pillSize.widest))
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(INSET)) {
                 PillButton(
@@ -271,7 +281,7 @@ fun ReaderPill(
                 }
                 each.next().let { PillButton(Icons.Default.Search, "Search", it, plan.letters, widths, Modifier.weight(it).testTag("pill_search"), onClick = onSearch) }
                 // One verse at a time, full screen: see VerseScrollScreen.
-                if (!scrollInMenu) each.next().let {
+                if (!plan.scrollInMenu) each.next().let {
                     PillButton(
                         Icons.Default.SwipeUp, "Scroll", it, plan.letters, widths,
                         Modifier.weight(it).testTag("pill_verse_scroll"), does = "Verse Scroll", onClick = onVerseScroll
@@ -281,7 +291,7 @@ fun ReaderPill(
                     Box(Modifier.weight(it)) {
                         PillButton(Icons.Default.Menu, "Menu", it, plan.letters, widths, Modifier.fillMaxWidth().testTag("pill_menu")) { onMenu(true) }
                         PillMenu(menuOpen, close) {
-                            if (scrollInMenu) PillMenuRow(Icons.Default.SwipeUp, "Verse Scroll", Modifier.testTag("pill_verse_scroll")) { close(); onVerseScroll() }
+                            if (plan.scrollInMenu) PillMenuRow(Icons.Default.SwipeUp, "Verse Scroll", Modifier.testTag("pill_verse_scroll")) { close(); onVerseScroll() }
                             PillMenuRow(Icons.Default.Highlight, "Highlighted Verses", Modifier.testTag("pill_highlights")) { close(); onColors() }
                             PillMenuRow(Icons.Default.BlurOn, "Blur mode", Modifier.testTag("pill_blur_toggle"), on = blurOn) { close(); onBlur() }
                             PillMenuRow(Icons.Default.Settings, "Settings", Modifier.testTag("pill_settings")) { close(); onSettings() }

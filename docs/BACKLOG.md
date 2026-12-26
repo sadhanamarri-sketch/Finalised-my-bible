@@ -1478,8 +1478,9 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
       shows its buttons only once there's room for them under the chapter; "ఫోన్" in the wording shows as
       "ట్యాబ్" (a line starting "Tab: " is a Tab's own).
     - Turning a phone now keeps an open sheet or page open too (in the Telugu app; My Bible closes it).
-    - Not joined: a phone's highlights and a Tab's are each its own until Google Drive backup is on (a backup
-      file opened on the other adds them), and the recordings' folder is copied to each.
+    - Not joined: a phone's highlights and a Tab's are each its own (a backup file opened on the other adds them), and
+      the recordings' folder is copied to each. Google Drive backup, which would join them, isn't wanted: "no need of
+      backup" (26 Dec).
     *The Reader's pills, a name under every button (built 25 Dec, to try):* "let's make the pills easy to operate on
     reader... give suggestions" — three shown in pictures (the same pill bigger; Listen and Search on it; a name
     under every button) — "3". This app's alone: My Bible's are as they were. ui/components/NamedPills.kt.
@@ -1554,8 +1555,7 @@ Seen on My Bible (Dev), the build of 23 Oct. Noted only; nothing built yet.
     - *The tour in large letters on a small phone* (seen on the way): the words of its longest step pushed all its buttons
       off the card, so there was no way on, and ముందుకు was broken in three. The words scroll now, and a button with no
       room beside the others goes under them.
-    - Seen on the way, not changed: on such a phone Scroll is in the menu, there being no room for it on the pill, and the
-      tour still says it's at the bottom.
+      On such a phone Scroll is in the menu, there being no room for it on the pill, and the tour now says that.
 
 ## Noted 30 Oct 2026
 

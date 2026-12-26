@@ -132,6 +132,8 @@ class TourTest : AppTest() {
         open(tour = true); press("అన్నీ")
         FULL_TOUR_STEPS.forEachIndexed { i, step ->
             settle(20); shot("96-tour-small-${i + 1}")
+            // (There, the pill has no room for Scroll: it's in the menu, and the tour says so.)
+            if (step.title == "Verse Scroll") { assertFalse(tagged("pill_verse_scroll")); assertTrue(shows("కింద ఉన్న మెనూ నుండి", substring = true)); assertFalse(shows(tr(step.description))) }
             val onward = if (i == FULL_TOUR_STEPS.lastIndex) "అయింది" else "ముందుకు"
             for (name in listOfNotNull("వదిలేయి", "వెనక్కి".takeIf { i > 0 }, onward)) {
                 val button = ui.onNode(hasText(name) and hasClickAction()).fetchSemanticsNode(); val dp = context.resources.displayMetrics.density
